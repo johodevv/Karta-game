@@ -2,12 +2,24 @@
 
 Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL), 5-bosqichdan boshlab ishlatiladi. UptimeRobot `/health` manzilini tekshirib turadi va bepul Render xizmati uxlab qolmaydi.
 
+## Holat (2026-12-20)
+
+| Qism | Holat |
+|---|---|
+| Neon | Yaratildi: loyiha `kartaxona` (`odd-hat-27740973`), Frankfurt, PostgreSQL 17, baza `kartaxona`, rol `kartaxona_app` |
+| Render | Kutilmoqda: Render hisobi GitHub’dagi yopiq `johodevv/Karta-game` repoga kira olmayapti |
+| `BOT_TOKEN` | Render xizmati ochilgach egasi o‘zi kiritadi |
+| `DATABASE_URL` | Render xizmati ochilgach Neon’dan qo‘shiladi |
+| UptimeRobot | Render manzili paydo bo‘lgach `/health` uchun ochiladi |
+
+Render’ga GitHub ruxsatini berish: Render → Account Settings → Git Deployment Credentials → GitHub ulash, keyin GitHub’da Render ilovasiga `Karta-game` repoga ruxsat berish.
+
 ## Render: veb-xizmat
 
 | Sozlama | Qiymat |
 |---|---|
 | Turi | Web Service, runtime `docker` |
-| Repo | `johodevv/karta-game` |
+| Repo | `johodevv/Karta-game` |
 | Branch | `main` (hozircha `claude/rust-yadro`, PR qo‘shilgach `main` ga almashtiriladi) |
 | Root Directory | `server` |
 | Dockerfile | `./Dockerfile` |
