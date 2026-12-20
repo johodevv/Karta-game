@@ -1,7 +1,7 @@
 # KartaXona
 
 **Telegram Mini App uchun texnik topshiriq va mahsulot rejasi**  
-1.1-nashr · 2026-yil 20-dekabr · Burkozel uslubi va yotiq o‘yin tasdiqlangan
+1.2-nashr · 2026-yil 20-dekabr · Burkozel uslubi va yotiq o‘yin tasdiqlangan · ichki ziddiyatlar tuzatildi
 
 **Maqsad** — dunyoning turli mamlakatlaridagi bir million odam o‘ynaydigan, birinchi yurishni tushunish oson va do‘stlar bilan qayta o‘ynash qulay bo‘lgan karta o‘yinlari ilovasini yaratish.
 
@@ -21,15 +21,18 @@
 | K08 | Tasdiqlangan | KartaXona Premium sotib olish imkoniyati. Narx va imtiyozlar sinov orqali tanlanadi. |
 | K09 | Tasdiqlangan | Yangi o‘yinchi birinchi ro‘yxatdan o‘tganida bir martalik tanga bonusi oladi. |
 | K10 | Tasdiqlangan | Do‘st taklif qilgan o‘yinchiga o‘yin tangasi beriladi. Mukofot sharti oldindan ko‘rinadi. |
-| K11 | Tasdiqlangan | Minimalistik interfeys. Menyu va oynalarda yengil glassmorfizm, o‘yinda an’anaviy Bura stoli, sokin fon, tiniq kartalar va aniq navbat. |
+| K11 | Bekor qilingan | ~~Minimalistik interfeys. Menyu va oynalarda yengil glassmorfizm, o‘yinda an’anaviy Bura stoli, sokin fon, tiniq kartalar va aniq navbat.~~ Foydalanuvchi bu ko‘rinishni rad etdi. O‘rniga K14 amal qiladi. |
 | K12 | Tasdiqlangan | Rust, Tokio, Axum va TypeScript asosidagi texnik tavsiya qabul qilindi. Aniq kutubxona versiyalari ish boshlashda belgilanadi. |
 | K13 | Tasdiqlangan | Foydalanuvchi barcha taqdim etilgan tavsiyalarni va qolgan tanlovlarni loyiha doirasida yakunlashni ma’qulladi. Quyidagi 12-bo‘lim yangi asos hisoblanadi. |
+| K14 | Tasdiqlangan | Burkozel’da kuzatilgan rang va joylashuv asosidagi dizayn, telefonda faqat yotiq holatda o‘ynash, klassik 36 kartalik SVG koloda. Tafsilotlar 17-bo‘limda. K11 ni almashtiradi. |
+
+**Ustunlik tartibi.** Bo‘limlar bir-biriga zid kelsa, keyingi qaror ustun. Dizayn bo‘yicha 17-bo‘lim, qoidalar bo‘yicha 12-bo‘lim amal qiladi. 2–5 va 16-bo‘limlar tarix va asos sifatida saqlanadi, eskirgan joylari belgilangan.
 
 Quyidagi bo‘limlarda **taklif** sinov yoki muhokama uchun g‘oyani, **ochiq** esa hali tanlov qilinmagan masalani bildiradi. Faqat tasdiqlangan bandlar majburiy talab hisoblanadi.
 
 ## 2. Mavjud o‘yinlardan nimani o‘rganamiz?
 
-**Birinchi tahlil.** Ochiq tavsiflar, yordam sahifalari va do‘kon ma’lumotlari ko‘rildi. Ilovalar ichida o‘ynab ko‘rilmadi. Quyidagi imkoniyatlar manbalarda keltirilgan. Ularning qulayligi, tezligi va foydalanuvchini qaytarish samarasi hali tekshirilmagan.
+**Birinchi tahlil.** Ochiq tavsiflar, yordam sahifalari va do‘kon ma’lumotlari ko‘rildi. Bu bosqichda ilovalar ichida o‘ynab ko‘rilmadi. Keyin Elvista Burkozel va Durak Online telefonda amalda sinaldi, natijalar [Burkozel tahlili](Burkozel-tahlil.md) va [Durak tahlili](Durak-tahlil.md)da. Quyidagi imkoniyatlar manbalarda keltirilgan. Ularning qulayligi, tezligi va foydalanuvchini qaytarish samarasi hali tekshirilmagan.
 
 | Namuna va manba | Manbada ko‘rsatilgan imkoniyat | KartaXona uchun taklif | Birga tekshiramiz |
 |---|---|---|---|
@@ -50,9 +53,9 @@ Quyidagi bo‘limlarda **taklif** sinov yoki muhokama uchun g‘oyani, **ochiq**
 
 **Taklif.** [To‘rt kartali variant](https://help.igrafan.com/help/bkozel.html?lang=ru) va [yurish qoidalari](https://minigames.mail.ru/info/article/pravila_burkozla) asosida 36 kartalik dasta. A = 11, 10 = 10, K = 4, Q = 3, J = 2, 9 dan 6 gacha = 0. Bir mastda 30 ochko, to‘rt mastda 120.
 
-Bir karta yoki bir xil mastdan 2–3 karta bilan yuriladi. Boshqalar shuncha karta beradi. Yutish uchun hozir ustun turgan o‘yinchining barcha kartalarini yopish kerak. Yutgan odam birinchi karta oladi va keyingi yurishni boshlaydi.
+Bir mastdan 1–4 karta bilan yuriladi. Boshqalar shuncha karta beradi. Yutish uchun hozir ustun turgan o‘yinchining barcha kartalarini yopish kerak. Yutgan odam birinchi karta oladi va keyingi yurishni boshlaydi.
 
-**Ochiq B01–B04**
+**Hal qilingan B01–B04** — javoblar 12-bo‘limda (hisob va jarima jadvali, kombinatsiyalar, 4 kishilik rejim, seriya yakuni). Savollar tarix uchun saqlanadi.
 
 1. Barcha kartalar tugaganda eng ko‘p ochko yutadimi? Masalan, uch kishi 48, 40, 32 olsa, 48 yutadimi? Hisob teng bo‘lsa nima bo‘ladi?
 2. To‘rtta kozir darhol g‘alabami yoki navbatsiz yurish huquqimi? Boshqa maxsus kombinatsiyalar bormi?
@@ -61,7 +64,7 @@ Bir karta yoki bir xil mastdan 2–3 karta bilan yuriladi. Boshqalar shuncha kar
 
 ### 6 krit
 
-**Ochiq.** Ishchi nomi «6 krit». [Durak qoidalari](https://durakcardgame.com/uz/rules/) va [Pagat](https://www.pagat.com/beating/podkidnoy_durak.html) taqqoslash uchun olindi. Mahalliy variant bilan to‘liq mosligi tekshiriladi.
+**Hal qilingan.** Ishchi nomi «6 krit / Durak». Boshlang‘ich qoidalar va D01–D04 javoblari 12-bo‘limda. Quyidagi matn tarix uchun saqlanadi. [Durak qoidalari](https://durakcardgame.com/uz/rules/) va [Pagat](https://www.pagat.com/beating/podkidnoy_durak.html) taqqoslash uchun olindi. Mahalliy variant bilan to‘liq mosligi tekshiriladi.
 
 **Taklif.** 36 kartadan 6 tadan tarqatiladi. Eng kichik kozir egasi boshlaydi. Karta o‘z mastidagi kattaroq karta yoki kozir bilan yopiladi. Yopilmasa himoyachi oladi va navbatni o‘tkazadi. Dasta tugagach oxirida qo‘lida karta qolgan o‘yinchi yutqazadi.
 
@@ -88,11 +91,13 @@ Bir karta yoki bir xil mastdan 2–3 karta bilan yuriladi. Boshqalar shuncha kar
 
 ## 5. Premium UX/UI va tillar
 
+**Eskirgan qism.** Shisha effekti, yashil/ko‘k stol eskizlari va vertikal joylashuv haqidagi bandlar K14 va 17-bo‘lim bilan almashtirilgan. 44 piksel, kichik ekran va tillar bo‘yicha talablar amal qiladi.
+
 K11 asosida shisha effekti faqat menyu va yordamchi qatlamlarda qo‘llanadi. Kartalar, hisob va tugmalarda to‘liq kontrast saqlanadi. Tanlov soni «Yurish · 2» kabi ko‘rinadi. Past quvvatli qurilmada xiralashtirish o‘rniga bir xil tusdagi fon ishlatiladi. Quyidagi ranglar va tillar sinov uchun taklif.
 
 - **Stol.** Birinchi eskiz uchun to‘q yashil mato, och rangli kartalar, kam miqdorda oltin bezak. Ikkinchi eskiz uchun sokin ko‘k fon va yuqori kontrast. Ikkalasini bir xil o‘yin holatida sinaymiz. Ranglar hali tanlanmagan.
 - **Boshqaruv.** O‘z kartalari pastda, raqiblar tepada, yurish markazda. Muhim tugmalar kamida 44 × 44 CSS piksel. Tanlov rang, ko‘tarilish va belgi bilan ifodalanadi. Ovoz, tebranish va harakatni kamaytirish sozlanadi.
-- **Kichik ekran.** 360 × 640 va 390 × 844 o‘lchamlarda 4 o‘yinchi, uzun ism, 12 yoki undan ko‘p karta bilan tekshirish. Kartani surmasdan ham tanlash mumkin. Telegram boshqaruvlari tugmalarni yopmasligi kerak.
+- **Kichik ekran.** Menyu uchun 360 × 640 va 390 × 844, o‘yin stoli uchun yotiq 640 × 360 va 844 × 390 o‘lchamlarda 4 o‘yinchi, uzun ism, 12 yoki undan ko‘p karta bilan tekshirish. Kartani surmasdan ham tanlash mumkin. Telegram boshqaruvlari tugmalarni yopmasligi kerak.
 - **Tillar.** Birinchi sinovga O‘zbekcha, English va Русский. Keyingi tillarni talabga qarab tanlaymiz. Til nomlari o‘z yozuvida ko‘rsatiladi. Telegram tili dastlabki tavsiya bo‘ladi. Qo‘lda tanlangan til ustun turadi.
 - **Bir stol, turli tillar.** Server hamma uchun bir xil yurish hodisasini beradi. Bot buyruqlari, Mini App, qoidalar, xatolar va natijalar foydalanuvchi tilida chiqadi. Umumiy guruh taklifida o‘yin nomi va o‘rinlar soni ko‘rinadi. Tarjima yetishmasa inglizcha matn chiqadi.
 - **Xalqaro nomlar.** Qoidalar mosligi aniqlangach «6 krit / Durak» nomini sinash. O‘ngdan chapga yoziladigan tillar uchun joylashuvni moslash imkonini saqlash.
@@ -112,8 +117,8 @@ K11 asosida shisha effekti faqat menyu va yordamchi qatlamlarda qo‘llanadi. Ka
 
 ## 7. Ish tartibi
 
-1. **Hozir.** Mavjud o‘yinlarni birga ko‘rish, yaxshi va noqulay joylarini qayd qilish, B01–B04 hamda D01–D04 ni kelishish.
-2. **Keyin.** Ikki ko‘rinishdagi ekran eskizlari va bosib ko‘riladigan prototipni muhokama qilish. Til tanlash, taklif va birinchi yurishni tekshirish.
+1. **Bajarildi.** Mavjud o‘yinlarni birga ko‘rish, yaxshi va noqulay joylarini qayd qilish, B01–B04 hamda D01–D04 ni kelishish.
+2. **Bajarildi.** Ikki ko‘rinishdagi ekran eskizlari va bosib ko‘riladigan prototipni muhokama qilish. Til tanlash, taklif va birinchi yurishni tekshirish. Tanlangan yo‘nalish 17-bo‘limda.
 3. **Kelishuvdan so‘ng.** Bot bilan mashq, yopiq stol, jonli o‘yin, qayta ulanish va natija. Ikkala o‘yinni 2, 3 va 4 kishida alohida tekshirish.
 4. **Sinovdan keyin.** Ochiq raqib qidirish, reyting, mavsumlar, turnirlar va karta bezaklarini ma’lumotga qarab ustuvorlashtirish.
 
@@ -200,13 +205,13 @@ Foydalanuvchi barcha tavsiyalarni ma’qulladi. Quyidagi boshlang‘ich sozlamal
 |---|---|
 | Bura | 36 karta, qo‘lda 4 ta, jami 120 ochko. Bir mastdan 1–4 karta yurish. Standart seriya 12 jarimagacha, qo‘shimcha tanlovlar 6 va 8. |
 | Bura hisobi | 2 kishida 0 ochko uchun 6, 1–30 uchun 4, 31–59 uchun 2 jarima. 61 va undan ko‘p uchun 0. 60–60 durangda keyingi yutqazganga qo‘shimcha 4 jarima, ketma-ket durangda qarz saqlanadi. 3–4 kishida 0 uchun 6, 1–20 uchun 4, 21–39 uchun 2, 40+ uchun 0. |
-| Bura kombinatsiyasi | To‘rtta kozir navbatsiz yurish huquqi. Molodka, kozir tuzi bor uch tuz, to‘rtalasi A/10 dan iborat to‘plam ham qo‘llanadi. Teng da’voda navbat bo‘yicha yaqin o‘yinchi ustun. |
+| Bura kombinatsiyasi | To‘rtta kozir navbatsiz yurish huquqi. Molodka (kozir bo‘lmagan bitta mastdagi to‘rt karta), kozir tuzi bor uch tuz, to‘rtalasi A/10 dan iborat to‘plam ham qo‘llanadi. Teng da’voda navbat bo‘yicha yaqin o‘yinchi ustun. |
 | 4 kishilik Bura | Har kim o‘zi uchun va alohida 2×2. Sheriklar qarama-qarshi o‘tiradi. Juftning ochkolari birlashtiriladi va ikki tomonlik jarima jadvali ishlaydi. Standart ochiq tashlash, yopiq variant stol sozlamasida. Har kim o‘z to‘plagan ochkosini, hamma umumiy jarimalarni ko‘radi. |
 | Seriya yakuni | Limitga yetganlar chiqadi, qolganlar davom etadi. Bir nechta odam limitga yetsa avval kamroq jarima, keyin oxirgi tarqatishda ko‘proq ochko ustun. To‘liq teng natijada o‘rin bo‘linadi. Ikki tomonlik teng limitda bitta hal qiluvchi tarqatish, tenglik bo‘lsa takrorlanadi. |
 | Durak | 36 karta, 6 tadan. Standart ustiga tashlash, qo‘shimcha o‘tkazish varianti. Himoyachidan boshqa qatnashchilar mos qiymat qo‘shadi, asosiy hujumchi birinchi. |
 | Durak chegaralari | Birinchi hujum 5, keyingilari 6, har doim himoyachining hujum boshidagi kartalar sonidan oshmaydi. «Olaman»dan keyin ham shu chegarada qo‘shish mumkin. Himoya boshlanmasdan mos qiymat bilan o‘tkaziladi, keyingi himoyachida yetarli karta bo‘lishi kerak. |
 | Durak maxsus holatlari | Kozir 6 ni almashtirish va so‘nggi 6 uchun maxsus jarima standartda o‘chiq. Oxirgi ikki o‘yinchi bitta yakuniy muvaffaqiyatli himoyada kartasiz qolsa durang. Oxirgi kartali o‘yinchi yutqazadi. |
-| Tillar va ko‘rinish | O‘zbekcha, inglizcha, ruscha. Boshlang‘ich stol to‘q yashil, och kartalar, oz miqdorda oltin bezak. Yengil shisha effektli menyu. Ko‘k stol keyingi bezak varianti. |
+| Tillar va ko‘rinish | O‘zbekcha, inglizcha, ruscha. Ko‘rinish K14 va 17-bo‘lim bo‘yicha: Burkozel uslubi, yotiq stol, klassik koloda. Oldingi «to‘q yashil stol va shisha effektli menyu» tanlovi bekor qilingan. |
 | Bonuslar | Sinov davri uchun kirish 5 000, faol do‘st 2 000, kanal 1 000 tanga. Miqdor sozlanadi. Reklama videosi, reyting, mavsum va turnirlar keyingi bosqich doirasiga qabul qilindi. |
 | Premium | Dastlab bitta tarif. Bezaklar, batafsil statistika, reklamasiz interfeys va qo‘shimcha mukofotlar. Oylik narx xarajat hisobidan keyin belgilanadi, tarixda hali taklif qilinmagan narx tasdiqlangan deb yozilmaydi. |
 | O‘sish maqsadi | Kamida bir partiya tugatgan 1 mln noyob o‘yinchi. Oy va kunlik faollik alohida o‘lchanadi. Kafolatlangan muddat belgilanmagan. |
@@ -280,6 +285,8 @@ Bosqichni tayyor deb hisoblash uchun kod mavjudligi yetmaydi. Ikki haqiqiy Teleg
 
 ## 16. Birinchi interaktiv dizayn
 
+**Tarix.** Bu bo‘limdagi birinchi ko‘rinish rad etilgan va 17-bo‘lim bilan almashtirilgan. Kodi work/dizayn-v1 ichida saqlanadi.
+
 Foydalanuvchining professional dizayn yaratish topshirig‘i asosida [prototip](KartaXona-dizayn/index.html) tayyorlandi. [Ko‘rish va sinash yo‘li](KartaXona-dizayn/README.md) alohida yozildi.
 
 - Telefon va kompyuterga mos bosh sahifa, Bura va 6 Krit tanlovi, uch tildagi muhim matnlar.
@@ -318,3 +325,4 @@ Tekshiruv Chromium’da 1440 × 900, 844 × 390, 640 × 360, 390 × 844 va 360 �
 | Sana | Nashr | O‘zgarish |
 |---|---|---|
 | 2026-12-20 | 1.1 | Burkozel asosidagi dizayn, majburiy yotiq stol, to‘liq klassik 36 karta va Durak boshqaruvi |
+| 2026-12-20 | 1.2 | Ichki ziddiyatlar tuzatildi. K11 bekor qilindi, K14 qo‘shildi. Bura yurishi hamma joyda 1–4 karta. B01–B04 va D01–D04 hal qilingan deb belgilandi. 5-, 12- va 16-bo‘limlardagi eskirgan dizayn bandlari belgilandi. Molodka izohi qo‘shildi. |

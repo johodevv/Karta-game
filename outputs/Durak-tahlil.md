@@ -11,7 +11,7 @@ Tekshiruv doirasi o‘yin yaratish va karta boshqaruvi bilan cheklangan. Do‘ko
 | Bosh sahifa | «Quick game» katta tugma. Pastki panelda profil, ochiq stollar, yopiq o‘yinlar va stol yaratish doim ko‘rinadi | «Tez o‘yin», «Do‘stlar bilan» va «Bot bilan»ni bevosita ochish |
 | Stol yaratish | Summa slayderi va tanlangan qiymat, 2–6 kishi, 24/36/52 karta, tezlik, qoida belgisi, yopiq stol va yaratish tugmasi | KartaXonada kelishilgan 2/3/4 kishi va 36 karta. Standart qoidani tayyor tanlash. Qo‘shimcha sozlama alohida |
 | Qoida tanlash | Throw-in/passing, neighbors/all, with tricks, classic/fair play/draw yozuvlari va tasdiq belgilari | «Ustiga tashlash» yoki «O‘tkazish»ni matn va bitta yurish misoli bilan tushuntirish. Ko‘plab belgilar yangi odamga noaniq |
-| Vertikal ekran | Bir qo‘lda boshqarishga mos portret tartibi | KartaXonada ham vertikal stol asosiy. Karta soni ko‘payganda pastki qismni tekshirish |
+| Vertikal ekran | Bir qo‘lda boshqarishga mos portret tartibi | Dastlab vertikal stol taklif qilingan edi. Keyingi qaror (TZ K14, 17-bo‘lim) bo‘yicha KartaXona stoli faqat yotiq holatda. Karta soni ko‘payganda pastki qismni tekshirish |
 
 Belgilar izohi hali ochilmagan. «With tricks» va «fair play» ma’nosi taxmin bilan qoidaga kiritilmaydi.
 
