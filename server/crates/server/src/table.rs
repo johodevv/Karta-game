@@ -628,13 +628,19 @@ impl TableState {
             your_req: you.and_then(|i| self.seats[i].as_ref()).map_or(0, |s| s.last_req),
             pending: self.pending(),
             deadline_ms: self.deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64),
-            game,
+            play: game,
         }
     }
 
     fn bura_view(&self, g: &BuraGame, you: Option<usize>) -> BuraView {
         let n = self.seats.len();
         let map = |d: usize| g.deal_seats[d];
+        let remap_trick = |t: TrickView| TrickView {
+            leader: map(t.leader),
+            combination: t.combination,
+            best_seat: map(t.best_seat),
+            plays: t.plays.into_iter().map(|p| PlayView { seat: map(p.seat), ..p }).collect(),
+        };
         let own = you.and_then(|t| g.deal_seats.iter().position(|&s| s == t));
         let v = g.deal.view(own.unwrap_or(usize::MAX));
         let mut hand_counts = vec![0; n];
@@ -649,12 +655,8 @@ impl TableState {
             trump_card: v.trump_card,
             stock: v.stock,
             turn: map(v.turn),
-            trick: v.trick.map(|t| TrickView {
-                leader: map(t.leader),
-                combination: t.combination,
-                best_seat: map(t.best_seat),
-                plays: t.plays.into_iter().map(|p| PlayView { seat: map(p.seat), ..p }).collect(),
-            }),
+            trick: v.trick.map(remap_trick),
+            last_trick: v.last_trick.map(remap_trick),
             combination_claimant: v.combination_claimant.map(map),
             finished: v.finished,
         };
@@ -777,7 +779,7 @@ mod tests {
         t.join(&ali, now).unwrap();
         run_until_human(&mut t, &mut now);
         let v = t.view(Some(1), now);
-        let GameView::Bura(b) = v.game.as_ref().unwrap() else { panic!() };
+        let GameView::Bura(b) = v.play.as_ref().unwrap() else { panic!() };
         let mv = GameMove::Bura { cards: bot::bura_move(&b.deal).unwrap() };
         assert_eq!(t.apply(1, v.rev + 1, 1, mv.clone(), now).unwrap_err().code, ErrorCode::Stale);
         t.apply(1, v.rev, 1, mv.clone(), now).unwrap();
@@ -797,7 +799,7 @@ mod tests {
                 .unwrap();
         t.join(&ali, now).unwrap();
         t.join(&vali, now).unwrap();
-        let hand = |v: &TableView| match v.game.as_ref().unwrap() {
+        let hand = |v: &TableView| match v.play.as_ref().unwrap() {
             GameView::Durak(d) => d.view.hand.clone(),
             _ => panic!(),
         };
@@ -816,7 +818,7 @@ mod tests {
     }
 
     fn t_trump(v: &TableView) -> Card {
-        match v.game.as_ref().unwrap() {
+        match v.play.as_ref().unwrap() {
             GameView::Durak(d) => d.view.trump_card,
             GameView::Bura(b) => b.deal.trump_card,
         }
@@ -838,7 +840,7 @@ mod tests {
                 return t;
             }
             let v = t.view(Some(1), now);
-            let mv = match v.game.as_ref().unwrap() {
+            let mv = match v.play.as_ref().unwrap() {
                 GameView::Bura(b) => bot::bura_move(&b.deal).map(|cards| GameMove::Bura { cards }),
                 GameView::Durak(d) => bot::durak_move(&d.view).map(|action| GameMove::Durak { action }),
             };
@@ -858,7 +860,7 @@ mod tests {
                     let v = t.view(Some(1), Instant::now());
                     assert_eq!(v.stage, Stage::Finished);
                     assert!(v.pending.is_empty() && v.deadline_ms.is_none());
-                    if let Some(GameView::Bura(b)) = &v.game {
+                    if let Some(GameView::Bura(b)) = &v.play {
                         let st = b.standings.as_ref().unwrap();
                         assert_eq!(st.iter().map(|s| s.seats.len()).sum::<usize>(), players);
                         assert!(b.last_deal.is_some());
@@ -979,7 +981,7 @@ mod tests {
                     break;
                 }
                 let v = t.view(Some(1), now);
-                let GameView::Bura(b) = v.game.as_ref().unwrap() else { panic!() };
+                let GameView::Bura(b) = v.play.as_ref().unwrap() else { panic!() };
                 if b.out[0] && b.last_deal.is_none() || b.out[0] && !b.deal.finished {
                     assert!(b.deal.hand.is_empty());
                     assert_eq!(b.deal.hand_counts[0], 0);

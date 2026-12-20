@@ -9,7 +9,8 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 | Render | Ishlayapti: `https://kartaxona-server.onrender.com` (xizmat `kartaxona-server`, Frankfurt, free, Docker). `/health` 200, WebSocket 101 |
 | Neon | Loyiha `kartaxona` (`odd-hat-27740973`), Frankfurt, PostgreSQL 17, baza `kartaxona`, rol `kartaxona_app`. Render’da `DATABASE_URL` sifatida saqlangan |
 | UptimeRobot | `KartaXona server /health`: har 5 daqiqada `"ok":true` kalit so‘zini tekshiradi, 5 daqiqa ishlamasa egasining pochtasiga xabar |
-| `BOT_TOKEN` | Egasi Render → `kartaxona-server` → Environment bo‘limiga o‘zi kiritadi. Shu paytgacha Telegram orqali kirish o‘chiq |
+| Mini App | Server o‘zi beradi: `https://kartaxona-server.onrender.com/` |
+| `BOT_TOKEN` | Egasi Render → `kartaxona-server` → Environment bo‘limiga o‘zi kiritadi. Shu paytgacha bot va Telegram orqali kirish o‘chiq |
 | Redis | Ochilmadi, quyida sababi |
 
 Render GitHub’ga ulangan: `claude/rust-yadro` branchidagi `server/` papkasiga tushgan har bir commit avtomatik deploy qilinadi. PR qo‘shilgach Render’da branch `main` ga almashtiriladi.
@@ -33,16 +34,27 @@ Muhit o‘zgaruvchilari (Render → xizmat → Environment):
 |---|---|---|
 | `BOT_TOKEN` | @BotFather bergan token | Egasi o‘zi, faqat Render sozlamasida |
 | `DATABASE_URL` | Neon ulanish satri | Neon’dan, Render sozlamasida |
+| `MINI_APP_NAME` | @BotFather `/newapp` dagi qisqa nom | ixtiyoriy, bir bosishda stolga taklif uchun |
 | `TURN_TIMEOUT_SECS` | `30` | ixtiyoriy |
 | `RUST_LOG` | `info,tower_http=warn` | ixtiyoriy |
 
-`DEV_LOGIN` ishchi serverda **yoqilmaydi**. `PORT` ni Render o‘zi beradi.
+`DEV_LOGIN` ishchi serverda **yoqilmaydi**. `PORT` va `RENDER_EXTERNAL_URL` ni Render o‘zi beradi; server ochiq manzilni shundan oladi, `PUBLIC_URL` ni qo‘lda yozish shart emas.
 
 Token haqida:
 
 - Nomi aynan `BOT_TOKEN`, katta harflarda.
 - Token chatga, kodga yoki repoga yozilmaydi. Tasodifan ochilib qolsa @BotFather → `/revoke` va yangisini Render’ga qo‘yish kerak.
 - Claude Code muhitining «Environment variables» bo‘limi serverga ta’sir qilmaydi: u faqat Claude sessiyasi uchun. Server tokenni Render’dan oladi.
+
+## Telegram bot
+
+1. @BotFather → `/newbot` (bot allaqachon bo‘lsa bu qadam kerak emas). Eski token ochilib qolgan bo‘lsa `/revoke` bilan yangilang.
+2. Tokenni Render → `kartaxona-server` → Environment → `BOT_TOKEN` ga qo‘ying va saqlang. Render xizmatni qayta ishga tushiradi.
+3. Server o‘zi: webhook’ni `https://kartaxona-server.onrender.com/telegram/webhook` ga o‘rnatadi, `/start` va `/help` buyruqlarini uch tilda yozadi, chat pastiga «KartaXona» Mini App tugmasini qo‘yadi. Qo‘lda `setWebhook` qilish kerak emas.
+4. Tekshirish: Render jurnalida `Telegram bot sozlandi` qatori, `https://kartaxona-server.onrender.com/api/config` da bot nomi. Botga `/start` yozing: «🃏 O‘ynash» tugmasi chiqadi.
+5. Ixtiyoriy: @BotFather → `/newapp` → botni tanlang, manzil `https://kartaxona-server.onrender.com/`, qisqa nom (masalan `play`). Shu nomni Render’ga `MINI_APP_NAME` qilib qo‘ying. Shunda taklif havolasi `t.me/<bot>/play?startapp=join_KOD` bo‘ladi va do‘st bosishi bilan to‘g‘ri stolga tushadi. Bo‘lmasa havola botga olib boradi va bot «Stolga qo‘shilish» tugmasini yuboradi.
+
+Bot boshqa joyda (masalan polling bilan) ishlab turgan bo‘lsa uni to‘xtating: bitta token bilan webhook va polling birga ishlamaydi.
 
 ## Neon: baza
 

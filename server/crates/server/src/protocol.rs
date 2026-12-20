@@ -197,7 +197,9 @@ pub struct TableView {
     pub pending: Vec<usize>,
     /// Navbatdagi yurish uchun qolgan vaqt, millisekund.
     pub deadline_ms: Option<u64>,
-    pub game: Option<GameView>,
+    /// O'yin holati. Sozlamadagi `game` (o'yin turi) bilan to'qnashmasligi
+    /// uchun alohida nom: JSON'da bitta kalit ikki marta chiqmasin.
+    pub play: Option<GameView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

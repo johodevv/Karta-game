@@ -139,6 +139,18 @@ fn closed_discards_hide_losing_cards_from_others() {
     open.play(0, &cs(&["AH"])).unwrap();
     open.play(1, &cs(&["10D"])).unwrap();
     assert_eq!(open.view(2).trick.unwrap().plays[1].cards, Some(cs(&["10D"])));
+
+    // Yurish olingandan keyin ham oxirgi yurish shu qoida bilan ko'rinadi.
+    assert!(deal.view(2).last_trick.is_none());
+    deal.play(2, &cs(&["6H"])).unwrap();
+    let after = deal.view(2);
+    assert!(after.trick.is_none(), "yurish olindi");
+    let last = after.last_trick.expect("oxirgi yurish ko'rinadi");
+    assert_eq!(last.plays.len(), 3);
+    assert_eq!(last.best_seat, 0);
+    assert_eq!(last.plays[1].cards, None, "yopiq javob olingandan keyin ham yopiq");
+    assert_eq!(last.plays[2].cards, Some(cs(&["6H"])), "o'z kartasi");
+    assert_eq!(deal.view(1).last_trick.unwrap().plays[1].cards, Some(cs(&["10D"])));
 }
 
 #[test]

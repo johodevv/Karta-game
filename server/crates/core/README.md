@@ -22,6 +22,7 @@ Manba — [TZ 12-bo‘lim](../../../outputs/KartaXona-TZ.md) va [Burkozel tahlil
 | Seriya 6, 8 yoki 12 jarimagacha. Chegaraga yetgan chiqadi, qolganlar davom etadi | `Series` |
 | Bir vaqtda chiqqanlar: kamroq jarima, keyin oxirgi tarqatishda ko‘proq ochko ustun. To‘liq tenglikda o‘rin bo‘linadi | `Series::standings` |
 | Har bir o‘yinchiga faqat o‘z qo‘li va o‘z ochkosi yuboriladi | `Deal::view` |
+| Oxirgi olingan yurish keyingisi boshlanguncha ko‘rinadi (yopiq tashlashda yutmagan kartalar yashirin) | `DealView::last_trick` |
 
 ## Qoidalar bo‘yicha qabul qilingan taxminlar
 

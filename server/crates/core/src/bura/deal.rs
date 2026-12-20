@@ -80,6 +80,9 @@ pub struct Deal {
     stock: VecDeque<Card>,
     taken: Vec<Vec<Card>>,
     trick: Option<Trick>,
+    /// Oxirgi olingan yurish: mijoz javob kartalarini ko'rib ulgurishi uchun.
+    #[serde(default)]
+    last_trick: Option<Trick>,
     turn: usize,
     last_trick_winner: Option<usize>,
     finished: bool,
@@ -117,6 +120,7 @@ impl Deal {
             stock,
             taken: vec![Vec::new(); n],
             trick: None,
+            last_trick: None,
             turn: leader,
             last_trick_winner: None,
             finished: false,
@@ -281,6 +285,7 @@ impl Deal {
         let trick = self.trick.take().expect("olish faqat yurish oxirida");
         let winner = trick.plays[trick.best].seat;
         let cards: Vec<Card> = trick.plays.iter().flat_map(|p| p.cards.iter().copied()).collect();
+        self.last_trick = Some(trick);
         let points = sum_points(&cards);
         self.taken[winner].extend(cards);
         self.last_trick_winner = Some(winner);
@@ -311,8 +316,8 @@ impl Deal {
 
     /// Bitta o'yinchiga yuboriladigan holat. Boshqalarning qo'li va dasta
     /// tarkibi yuborilmaydi. Yopiq tashlashda yutmagan javoblar yashiriladi.
-    pub fn view(&self, viewer: usize) -> DealView {
-        let trick = self.trick.as_ref().map(|t| TrickView {
+    fn trick_view(&self, t: &Trick, viewer: usize) -> TrickView {
+        TrickView {
             leader: t.leader,
             combination: t.combination,
             best_seat: t.plays[t.best].seat,
@@ -329,7 +334,11 @@ impl Deal {
                     }
                 })
                 .collect(),
-        });
+        }
+    }
+
+    pub fn view(&self, viewer: usize) -> DealView {
+        let trick = self.trick.as_ref().map(|t| self.trick_view(t, viewer));
         DealView {
             seat: viewer,
             hand: self.hands.get(viewer).cloned().unwrap_or_default(),
@@ -339,6 +348,7 @@ impl Deal {
             stock: self.stock.len(),
             turn: self.turn,
             trick,
+            last_trick: self.last_trick.as_ref().map(|t| self.trick_view(t, viewer)),
             combination_claimant: self.combination_claimant().map(|(s, _)| s),
             finished: self.finished,
         }
@@ -382,6 +392,8 @@ pub struct DealView {
     pub stock: usize,
     pub turn: usize,
     pub trick: Option<TrickView>,
+    /// Oxirgi olingan yurish (yangi yurish boshlanguncha ko'rsatish uchun).
+    pub last_trick: Option<TrickView>,
     pub combination_claimant: Option<usize>,
     pub finished: bool,
 }

@@ -30,7 +30,7 @@ pub struct Session {
     pub start_param: Option<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct AuthConfig {
     /// @BotFather bergan token. Yo'q bo'lsa Telegram orqali kirish ishlamaydi.
     pub bot_token: Option<String>,
@@ -38,6 +38,16 @@ pub struct AuthConfig {
     pub dev_login: bool,
     /// initData necha soniyagacha amal qiladi.
     pub max_age_secs: u64,
+}
+
+impl fmt::Debug for AuthConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthConfig")
+            .field("bot_token", &self.bot_token.as_ref().map(|_| "***"))
+            .field("dev_login", &self.dev_login)
+            .field("max_age_secs", &self.max_age_secs)
+            .finish()
+    }
 }
 
 impl Default for AuthConfig {

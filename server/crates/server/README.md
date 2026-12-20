@@ -1,6 +1,6 @@
 # kartaxona-server
 
-O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, botlar va qayta ulanish. Qoidalar `kartaxona-core` da, bu yerda faqat stol boshqaruvi.
+O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, botlar, qayta ulanish va Telegram bot (webhook). Mini App fayllarini ham shu server beradi (`server/web`, [web/README.md](../../web/README.md)). Qoidalar `kartaxona-core` da, bu yerda faqat stol boshqaruvi.
 
 ## Tuzilma
 
@@ -12,6 +12,8 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `actor.rs` | Har stol alohida tokio vazifasi: buyruqlar navbat bilan bajariladi |
 | `registry.rs` | Stol kodlari, ochiq stollar ro‘yxati |
 | `ws.rs` | WebSocket ulanishi: kirish, cheklovlar, xabarlarni stolga uzatish |
+| `telegram.rs` | Telegram bot: webhook o‘rnatish, buyruqlar menyusi, «O‘ynash» tugmasi, `/start join_KOD` taklifi |
+| `config.rs` | Muhit o‘zgaruvchilarini o‘qish |
 | `app.rs`, `main.rs` | HTTP marshrutlar va ishga tushirish |
 
 ## Sozlama (muhit o‘zgaruvchilari)
@@ -24,10 +26,13 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `DEV_LOGIN` | o‘chiq | `1` bo‘lsa `dev:7:Ism` bilan kirish mumkin. Faqat mahalliy sinov uchun |
 | `TURN_TIMEOUT_SECS` | 30 | Yurish vaqti, 10–120 |
 | `MAX_TABLES` | 2000 | Bir vaqtdagi stollar chegarasi |
-| `STATIC_DIR` | yo‘q | Berilsa shu papka `/` da beriladi (Mini App fayllari uchun) |
+| `STATIC_DIR` | yo‘q (Docker’da `/app/web`) | Berilsa shu papka `/` da beriladi: Mini App fayllari |
+| `PUBLIC_URL` | `RENDER_EXTERNAL_URL` | Serverning ochiq `https://` manzili. Bot webhook va Mini App tugmasi shu manzilga yo‘naltiriladi. Render’da o‘zi topiladi |
+| `MINI_APP_NAME` | yo‘q | @BotFather `/newapp` da berilgan qisqa nom. Berilsa taklif havolasi `t.me/<bot>/<nom>?startapp=join_KOD` bo‘ladi va do‘st bir bosishda stolga tushadi |
+| `TELEGRAM_API` | `https://api.telegram.org` | Bot API manzili. Faqat testlar uchun almashtiriladi |
 | `RUST_LOG` | `info,tower_http=warn` | Jurnal darajasi |
 
-Token nomi aynan `BOT_TOKEN`, katta harflarda.
+Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil ikkalasi bo‘lganda yoqiladi.
 
 ## Marshrutlar
 
@@ -35,7 +40,29 @@ Token nomi aynan `BOT_TOKEN`, katta harflarda.
 |---|---|
 | `GET /health` | `{"ok":true,"version":"0.1.0","tables":N}`. UptimeRobot va Render tekshiruvi uchun |
 | `GET /ws` | WebSocket |
+| `GET /api/config` | `{"bot":"KartaXonaBot","app":null}`: Mini App taklif havolasini yasash uchun. Maxfiy narsa yo‘q |
+| `POST /telegram/webhook` | Telegram yangilanishlari. `X-Telegram-Bot-Api-Secret-Token` sarlavhasi tekshiriladi, noto‘g‘ri bo‘lsa 401. Bot o‘chiq bo‘lsa 404 |
 | `GET /` | `STATIC_DIR` bo‘lsa Mini App, bo‘lmasa qisqa matn |
+
+## Telegram bot
+
+Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozlaydi, 5 martagacha qayta urinadi:
+
+1. `getMe`: bot nomi (`/api/config` uchun).
+2. `setWebhook`: `<PUBLIC_URL>/telegram/webhook`, maxfiy kalit tokendan hosil qilinadi (`sha256("kartaxona-webhook:" + token)` ning boshi), tokenning o‘zi yuborilmaydi.
+3. `setMyCommands`: `/start`, `/help`, o‘zbek (standart), rus va ingliz tillarida.
+4. `setChatMenuButton`: chat pastidagi «KartaXona» tugmasi Mini App’ni ochadi.
+
+Bot faqat shaxsiy chatda javob beradi:
+
+| Xabar | Javob |
+|---|---|
+| `/start` | Salomlashish va «🃏 O‘ynash» tugmasi (Mini App) |
+| `/start join_AB23CD` | «Sizni AB23CD stoliga taklif qilishdi» va «Stolga qo‘shilish» tugmasi. Tugma Mini App’ni `?join=AB23CD` bilan ochadi |
+| `/help` | Qisqa yordam va tugma |
+| Boshqa matn | «Tugmani bosing» degan eslatma |
+
+Til Telegram’dagi `language_code` bo‘yicha: `ru` → rus, `uz` yoki noma’lum → o‘zbek, qolgani → ingliz. Xatolar jurnalga tokensiz yoziladi.
 
 ## Protokol
 
@@ -105,14 +132,15 @@ Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `du
   "stage": "playing", "rev": 17,
   "seats": [{"name":"Ali","bot":false,"autopilot":false,"connected":true,"ready":false}, null],
   "you": 0, "your_req": 4, "pending": [1], "deadline_ms": 27400,
-  "game": {"game":"bura", "...": "..."}
+  "play": {"game":"bura", "...": "..."}
 }
 ```
 
 - `stage`: `waiting`, `playing`, `finished`.
 - `pending` — kimning yurishi kutilmoqda, `deadline_ms` — unga qolgan vaqt.
-- `game` Bura uchun: `deal_no`, `penalties`, `draw_debt`, `out` (seriyadan chiqqanlar), `deal` (o‘z qo‘li, boshqalarning karta soni, kozir, dasta, joriy yurish), `last_deal` (oxirgi tarqatish ochkolari va jarimalari), `standings` (tugaganda). Barcha o‘rin raqamlari stol o‘rinlari.
-- `game` Durak uchun: `view` (o‘z qo‘li, stol juftliklari, hujumchi, himoyachi, chegara, `taking`, `done`, `out`, `loser`).
+- `game` — o‘yin turi (sozlama), `play` — o‘yin holati. Ular alohida kalitlar: avval ikkalasi `game` deb chiqib, JSON’da bitta kalit ikki marta takrorlanardi.
+- `play` Bura uchun: `deal_no`, `penalties`, `draw_debt`, `out` (seriyadan chiqqanlar), `deal` (o‘z qo‘li, boshqalarning karta soni, kozir, dasta, joriy yurish `trick`, oxirgi olingan yurish `last_trick`), `last_deal` (oxirgi tarqatish ochkolari va jarimalari), `standings` (tugaganda). Barcha o‘rin raqamlari stol o‘rinlari.
+- `play` Durak uchun: `view` (o‘z qo‘li, stol juftliklari, hujumchi, himoyachi, chegara, `taking`, `done`, `out`, `loser`).
 - Boshqa o‘yinchining qo‘li hech qachon yuborilmaydi. Yopiq tashlashda yutmagan kartalar ham yashiriladi.
 
 ## Stol qoidalari
@@ -158,3 +186,12 @@ Testlar:
 - `src/table.rs` — stol to‘lishi, chiqish, eskirgan va takroriy yurish, yashirin qo‘llar, 72 ta to‘liq o‘yin (Bura va Durak, 2–4 kishi), taymer va avtopilot, qayta o‘yin, seriyadan chiqqan o‘yinchi ko‘rinishi.
 - `src/auth.rs` — imzo, eskirgan va soxta ma’lumot, takroriy maydon, `dev:` faqat yoqilganda.
 - `tests/ws.rs` — haqiqiy WebSocket: kirish, `/health`, stol ochish, ochiq ro‘yxat, qo‘shilish, yurish, `stale`, `duplicate`, `illegal`, chiqish, bot stoli, qayta ulanish.
+- `tests/telegram.rs` — soxta Bot API serveri bilan: sozlash chaqiruvlari tartibi, webhook manzili va maxfiy kaliti, `/api/config`, noto‘g‘ri kalitga 401, `/start join_KOD` javobidagi Mini App havolasi; token yo‘q bo‘lsa webhook o‘chiq.
+
+Mini App’ni mahalliy ko‘rish:
+
+```bash
+cd server
+DEV_LOGIN=1 STATIC_DIR=web cargo run -p kartaxona-server
+# brauzerda: http://localhost:8080/?dev=1:Ali  (ikkinchi o‘yinchi: ?dev=2:Vali)
+```

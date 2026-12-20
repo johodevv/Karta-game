@@ -1,0 +1,385 @@
+//! Telegram bot: webhook, `/start`, `/help` va Mini App tugmasi.
+//!
+//! Bot alohida jarayon emas: server ishga tushganda Telegram'ga webhook
+//! manzilini aytadi, Telegram esa xabarlarni `POST /telegram/webhook` ga
+//! yuboradi. Shu sababli bir vaqtda ikki nusxa ishlasa ham ziddiyat yo'q.
+//! Token hech qachon jurnalga yozilmaydi.
+
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::registry::normalize_code;
+
+#[derive(Clone)]
+pub struct TelegramConfig {
+    pub token: String,
+    /// Serverning ochiq manzili, masalan `https://kartaxona-server.onrender.com`.
+    pub public_url: String,
+    /// Bot API manzili. Testda soxta server beriladi.
+    pub api_base: String,
+    /// BotFather'da `/newapp` bilan ochilgan Mini App qisqa nomi (ixtiyoriy).
+    /// Bo'lsa taklif havolasi bir bosishda stolni ochadi.
+    pub mini_app: Option<String>,
+}
+
+impl std::fmt::Debug for TelegramConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TelegramConfig")
+            .field("token", &"***")
+            .field("public_url", &self.public_url)
+            .field("api_base", &self.api_base)
+            .field("mini_app", &self.mini_app)
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Uz,
+    Ru,
+    En,
+}
+
+impl Lang {
+    /// Telegram tili. Til ko'rsatilmagan bo'lsa o'zbekcha, tarjima yo'q
+    /// tillarda inglizcha (TZ 5-bo'lim).
+    pub fn from_code(code: Option<&str>) -> Lang {
+        match code.map(|c| c.get(..2).unwrap_or(c).to_ascii_lowercase()) {
+            None => Lang::Uz,
+            Some(c) if c == "uz" => Lang::Uz,
+            Some(c) if c == "ru" => Lang::Ru,
+            Some(_) => Lang::En,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Update {
+    pub message: Option<Message>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Message {
+    pub chat: Chat,
+    pub from: Option<User>,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Chat {
+    pub id: i64,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct User {
+    #[serde(default)]
+    pub first_name: String,
+    pub language_code: Option<String>,
+}
+
+/// Bot javobi: matn va bitta Mini App tugmasi.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub chat_id: i64,
+    pub text: String,
+    pub button: String,
+    /// Mini App ochilganda qo'shiladigan stol kodi.
+    pub join: Option<String>,
+}
+
+fn first_word(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    match text.split_once(char::is_whitespace) {
+        Some((cmd, rest)) => (cmd, rest.trim()),
+        None => (text, ""),
+    }
+}
+
+/// Kelgan xabarga javob. Faqat shaxsiy chat: guruhlarda Mini App tugmasi ishlamaydi.
+pub fn reply_for(update: &Update) -> Option<Reply> {
+    let msg = update.message.as_ref()?;
+    if msg.chat.kind != "private" {
+        return None;
+    }
+    let lang = Lang::from_code(msg.from.as_ref().and_then(|u| u.language_code.as_deref()));
+    let name: String = msg.from.as_ref().map(|u| u.first_name.trim()).unwrap_or("").chars().take(32).collect();
+    let (cmd, arg) = first_word(msg.text.as_deref().unwrap_or(""));
+    let cmd = cmd.split('@').next().unwrap_or("");
+    let play = match lang {
+        Lang::Uz => "🃏 O‘ynash",
+        Lang::Ru => "🃏 Играть",
+        Lang::En => "🃏 Play",
+    };
+    let (text, button, join) = match cmd {
+        "/start" => match arg.strip_prefix("join_").and_then(normalize_code) {
+            Some(code) => (
+                match lang {
+                    Lang::Uz => format!("Sizni {code} stoliga taklif qilishdi. Qo‘shilish uchun tugmani bosing."),
+                    Lang::Ru => format!("Вас пригласили за стол {code}. Нажмите кнопку, чтобы присоединиться."),
+                    Lang::En => format!("You are invited to table {code}. Tap the button to join."),
+                },
+                match lang {
+                    Lang::Uz => "🃏 Stolga qo‘shilish",
+                    Lang::Ru => "🃏 За стол",
+                    Lang::En => "🃏 Join the table",
+                },
+                Some(code),
+            ),
+            None => (
+                match lang {
+                    Lang::Uz => format!(
+                        "Salom{}! KartaXona’ga xush kelibsiz.\n\nBura va 6 krit (Durak) shu yerda, Telegram ichida. Bot bilan mashq qiling yoki do‘stlaringizni stolga chaqiring.",
+                        comma(&name)
+                    ),
+                    Lang::Ru => format!(
+                        "Привет{}! Добро пожаловать в KartaXona.\n\nБура и Дурак прямо в Telegram. Тренируйтесь с ботом или зовите друзей за стол.",
+                        comma(&name)
+                    ),
+                    Lang::En => format!(
+                        "Hi{}! Welcome to KartaXona.\n\nBura and Durak right inside Telegram. Practise with a bot or invite friends to your table.",
+                        comma(&name)
+                    ),
+                },
+                play,
+                None,
+            ),
+        },
+        "/help" => (
+            match lang {
+                Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki 6 kritni tanlang.\n3. «Bot bilan» — darhol mashq. «Do‘stlar bilan» — stol ochib, havolani do‘stingizga yuboring.\n\nKartani bosib tanlaysiz, pastdagi tugma bilan yurasiz.",
+                Lang::Ru => "Как играть:\n1. Нажмите «Играть».\n2. Выберите Буру или Дурака.\n3. «С ботом» — сразу тренировка. «С друзьями» — откройте стол и отправьте ссылку другу.\n\nКарты выбираются нажатием, ход — кнопкой внизу.",
+                Lang::En => "How to play:\n1. Tap «Play».\n2. Choose Bura or Durak.\n3. «With a bot» starts practice at once. «With friends» opens a table; send the link to a friend.\n\nTap cards to select them, then use the button below to move.",
+            }
+            .to_string(),
+            play,
+            None,
+        ),
+        _ => (
+            match lang {
+                Lang::Uz => "O‘yinni ochish uchun tugmani bosing.",
+                Lang::Ru => "Нажмите кнопку, чтобы открыть игру.",
+                Lang::En => "Tap the button to open the game.",
+            }
+            .to_string(),
+            play,
+            None,
+        ),
+    };
+    Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join })
+}
+
+fn comma(name: &str) -> String {
+    if name.is_empty() {
+        String::new()
+    } else {
+        format!(", {name}")
+    }
+}
+
+/// Webhook so'rovini tekshirish uchun maxfiy satr. Tokendan hosil qilinadi,
+/// shuning uchun alohida sozlama kerak emas, token almashsa u ham almashadi.
+pub fn webhook_secret(token: &str) -> String {
+    let digest = Sha256::digest(format!("kartaxona-webhook:{token}").as_bytes());
+    hex::encode(&digest[..20])
+}
+
+/// Vaqtga bog'liq bo'lmagan taqqoslash.
+pub fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+pub struct Telegram {
+    config: TelegramConfig,
+    http: reqwest::Client,
+    secret: String,
+    username: RwLock<Option<String>>,
+}
+
+impl Telegram {
+    pub fn new(config: TelegramConfig) -> Arc<Telegram> {
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("HTTP mijoz");
+        Arc::new(Telegram { secret: webhook_secret(&config.token), config, http, username: RwLock::new(None) })
+    }
+
+    pub fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    pub fn username(&self) -> Option<String> {
+        self.username.read().expect("qulf").clone()
+    }
+
+    pub fn mini_app(&self) -> Option<String> {
+        self.config.mini_app.clone()
+    }
+
+    pub fn app_url(&self, join: Option<&str>) -> String {
+        let base = self.config.public_url.trim_end_matches('/');
+        match join {
+            Some(code) => format!("{base}/?join={code}"),
+            None => format!("{base}/"),
+        }
+    }
+
+    async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
+        let url = format!("{}/bot{}/{method}", self.config.api_base.trim_end_matches('/'), self.config.token);
+        let resp =
+            self.http.post(url).json(&body).send().await.map_err(|e| format!("{method}: {}", e.without_url()))?;
+        let value: Value = resp.json().await.map_err(|e| format!("{method}: {}", e.without_url()))?;
+        if value.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(value.get("result").cloned().unwrap_or(Value::Null))
+        } else {
+            Err(format!("{method}: {}", value.get("description").and_then(Value::as_str).unwrap_or("noma'lum xato")))
+        }
+    }
+
+    /// Ishga tushganda: bot nomini olish, webhook, buyruqlar va menyu tugmasi.
+    pub async fn setup(&self) -> Result<(), String> {
+        let me = self.call("getMe", json!({})).await?;
+        let username = me.get("username").and_then(Value::as_str).map(str::to_string);
+        *self.username.write().expect("qulf") = username.clone();
+        let base = self.config.public_url.trim_end_matches('/');
+        self.call(
+            "setWebhook",
+            json!({
+                "url": format!("{base}/telegram/webhook"),
+                "secret_token": self.secret,
+                "allowed_updates": ["message"],
+                "max_connections": 20,
+            }),
+        )
+        .await?;
+        for (lang, start, help) in [
+            (None, "O‘yinni ochish", "Qanday o‘ynaladi"),
+            (Some("ru"), "Открыть игру", "Как играть"),
+            (Some("en"), "Open the game", "How to play"),
+        ] {
+            let mut body = json!({"commands": [
+                {"command": "start", "description": start},
+                {"command": "help", "description": help},
+            ]});
+            if let Some(l) = lang {
+                body["language_code"] = json!(l);
+            }
+            self.call("setMyCommands", body).await?;
+        }
+        self.call(
+            "setChatMenuButton",
+            json!({"menu_button": {"type": "web_app", "text": "KartaXona", "web_app": {"url": self.app_url(None)}}}),
+        )
+        .await?;
+        tracing::info!(bot = username.as_deref().unwrap_or("?"), "Telegram bot sozlandi");
+        Ok(())
+    }
+
+    /// Bir necha urinish bilan sozlash (tarmoq vaqtincha ishlamasa).
+    pub async fn setup_with_retry(self: Arc<Self>) {
+        for attempt in 1..=5u32 {
+            match self.setup().await {
+                Ok(()) => return,
+                Err(e) => {
+                    tracing::warn!(attempt, error = %e, "Telegram sozlanmadi");
+                    tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
+                }
+            }
+        }
+        tracing::error!("Telegram bot sozlanmadi: BOT_TOKEN va PUBLIC_URL ni tekshiring");
+    }
+
+    pub async fn handle(&self, update: Update) {
+        let Some(reply) = reply_for(&update) else { return };
+        let body = json!({
+            "chat_id": reply.chat_id,
+            "text": reply.text,
+            "reply_markup": {"inline_keyboard": [[{
+                "text": reply.button,
+                "web_app": {"url": self.app_url(reply.join.as_deref())},
+            }]]},
+        });
+        if let Err(e) = self.call("sendMessage", body).await {
+            tracing::warn!(error = %e, "javob yuborilmadi");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn update(chat: &str, lang: Option<&str>, text: &str) -> Update {
+        serde_json::from_value(json!({
+            "update_id": 1,
+            "message": {
+                "message_id": 5,
+                "chat": {"id": 42, "type": chat},
+                "from": {"id": 42, "first_name": "Ali", "language_code": lang},
+                "text": text,
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn start_replies_in_user_language() {
+        let r = reply_for(&update("private", Some("uz"), "/start")).unwrap();
+        assert!(r.text.starts_with("Salom, Ali!"));
+        assert_eq!(r.button, "🃏 O‘ynash");
+        assert_eq!(r.join, None);
+        let r = reply_for(&update("private", Some("ru-RU"), "/start")).unwrap();
+        assert!(r.text.starts_with("Привет, Ali!"));
+        let r = reply_for(&update("private", Some("de"), "/start")).unwrap();
+        assert!(r.text.starts_with("Hi, Ali!"), "tarjima yo'q tilda inglizcha");
+        let r = reply_for(&update("private", None, "/start")).unwrap();
+        assert!(r.text.starts_with("Salom"), "til yo'q bo'lsa o'zbekcha");
+    }
+
+    #[test]
+    fn invite_payload_opens_table() {
+        let r = reply_for(&update("private", Some("en"), "/start join_ab23cd")).unwrap();
+        assert_eq!(r.join.as_deref(), Some("AB23CD"));
+        assert!(r.text.contains("AB23CD"));
+        let r = reply_for(&update("private", Some("en"), "/start join_xx")).unwrap();
+        assert_eq!(r.join, None, "noto'g'ri kod oddiy salomga aylanadi");
+        let r = reply_for(&update("private", Some("uz"), "/start@KartaXonaBot join_AB23CD")).unwrap();
+        assert_eq!(r.join.as_deref(), Some("AB23CD"));
+    }
+
+    #[test]
+    fn groups_and_empty_updates_are_ignored() {
+        assert_eq!(reply_for(&update("group", Some("uz"), "/start")), None);
+        assert_eq!(reply_for(&Update { message: None }), None);
+        let r = reply_for(&update("private", Some("uz"), "salom")).unwrap();
+        assert_eq!(r.text, "O‘yinni ochish uchun tugmani bosing.");
+        assert!(reply_for(&update("private", Some("ru"), "/help")).unwrap().text.starts_with("Как играть"));
+    }
+
+    #[test]
+    fn secret_is_stable_and_safe() {
+        let s = webhook_secret("123:abc");
+        assert_eq!(s, webhook_secret("123:abc"));
+        assert_ne!(s, webhook_secret("123:abd"));
+        assert_eq!(s.len(), 40);
+        assert!(s.chars().all(|c| c.is_ascii_hexdigit()), "Telegram faqat A-Z, a-z, 0-9, _ va - qabul qiladi");
+        assert!(!s.contains("abc"));
+        assert!(same_secret(&s, &s.clone()));
+        assert!(!same_secret(&s, &webhook_secret("x")));
+        assert!(!same_secret(&s, ""));
+    }
+
+    #[test]
+    fn debug_hides_token() {
+        let c = TelegramConfig {
+            token: "123:SECRET".into(),
+            public_url: "https://x".into(),
+            api_base: "https://api.telegram.org".into(),
+            mini_app: None,
+        };
+        assert!(!format!("{c:?}").contains("SECRET"));
+    }
+}

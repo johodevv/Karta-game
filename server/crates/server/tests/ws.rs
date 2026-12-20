@@ -28,6 +28,7 @@ async fn start() -> SocketAddr {
             afk_takeover: 2,
         },
         max_tables: 10,
+        telegram: None,
     };
     let state = app::state(&config);
     let router = app::router(state, &config);
@@ -118,10 +119,13 @@ async fn friends_play_durak_over_websocket() {
     let sv = recv_until(&mut vali, "o'yin boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
     let sa = recv_until(&mut ali, "o'yin boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
     assert_eq!(sv["table"]["you"], 1);
+    // O'yin turi va o'yin holati alohida kalitlarda (avval ikkalasi `game` edi).
+    assert_eq!(sv["table"]["game"], "durak");
+    assert_eq!(sv["table"]["play"]["game"], "durak");
 
     // Begona qo'l ko'rinmaydi.
-    let hand_a = sa["table"]["game"]["view"]["hand"].as_array().unwrap().clone();
-    let hand_v = sv["table"]["game"]["view"]["hand"].as_array().unwrap().clone();
+    let hand_a = sa["table"]["play"]["view"]["hand"].as_array().unwrap().clone();
+    let hand_v = sv["table"]["play"]["view"]["hand"].as_array().unwrap().clone();
     assert_eq!(hand_a.len(), 6);
     assert!(hand_a.iter().all(|c| !hand_v.contains(c)));
 
@@ -129,7 +133,7 @@ async fn friends_play_durak_over_websocket() {
     let pending = sa["table"]["pending"][0].as_u64().unwrap();
     let (ws, st) = if pending == 0 { (&mut ali, &sa) } else { (&mut vali, &sv) };
     let rev = st["table"]["rev"].as_u64().unwrap();
-    let card = st["table"]["game"]["view"]["hand"][0].clone();
+    let card = st["table"]["play"]["view"]["hand"][0].clone();
     let mv = json!({"game": "durak", "action": {"attack": [card]}});
 
     send(ws, json!({"type": "action", "code": code, "rev": rev + 5, "req": 1, "move": mv})).await;
@@ -140,7 +144,7 @@ async fn friends_play_durak_over_websocket() {
     send(ws, json!({"type": "action", "code": code, "rev": rev, "req": 1, "move": mv})).await;
     let after = recv_until(ws, "yurishdan keyin", |v| is_state(v) && v["table"]["rev"].as_u64().unwrap() > rev).await;
     assert_eq!(after["table"]["your_req"], 1);
-    assert_eq!(after["table"]["game"]["view"]["table"][0]["attack"], card);
+    assert_eq!(after["table"]["play"]["view"]["table"][0]["attack"], card);
 
     send(ws, json!({"type": "action", "code": code, "rev": after["table"]["rev"], "req": 1, "move": mv})).await;
     let e = recv_until(ws, "takroriy", |v| v["type"] == "error").await;
@@ -149,7 +153,7 @@ async fn friends_play_durak_over_websocket() {
     // Noqonuniy yurish: navbati bo'lmagan o'yinchi hujum qiladi.
     let (other, other_state) = if pending == 0 { (&mut vali, &sv) } else { (&mut ali, &sa) };
     let fresh = recv_until(other, "raqib yurishi", |v| is_state(v) && v["table"]["rev"].as_u64().unwrap() > rev).await;
-    let card = other_state["table"]["game"]["view"]["hand"][0].clone();
+    let card = other_state["table"]["play"]["view"]["hand"][0].clone();
     send(
         other,
         json!({"type": "action", "code": code, "rev": fresh["table"]["rev"], "req": 1, "move": {"game": "durak", "action": {"attack": [card]}}}),

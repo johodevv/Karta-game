@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::auth::AuthConfig;
 use crate::table::Timing;
+use crate::telegram::TelegramConfig;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -15,6 +16,8 @@ pub struct Config {
     pub static_dir: Option<PathBuf>,
     pub timing: Timing,
     pub max_tables: usize,
+    /// Bot tokeni va ochiq manzil bo'lsa Telegram bot yoqiladi.
+    pub telegram: Option<TelegramConfig>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -33,8 +36,25 @@ impl Config {
         }
         let max_tables: usize = var("MAX_TABLES")
             .map_or(Ok(2000), |v| v.parse().map_err(|_| "MAX_TABLES raqam bo'lishi kerak".to_string()))?;
+        // Render ochiq manzilni RENDER_EXTERNAL_URL orqali o'zi beradi.
+        let public_url = var("PUBLIC_URL").or_else(|| var("RENDER_EXTERNAL_URL"));
+        if let Some(url) = &public_url {
+            if !url.starts_with("https://") && !url.starts_with("http://localhost") {
+                return Err(format!("PUBLIC_URL https:// bilan boshlanishi kerak: {url}"));
+            }
+        }
+        let telegram = match (var("BOT_TOKEN"), public_url) {
+            (Some(token), Some(public_url)) => Some(TelegramConfig {
+                token,
+                public_url,
+                api_base: var("TELEGRAM_API").unwrap_or_else(|| "https://api.telegram.org".into()),
+                mini_app: var("MINI_APP_NAME"),
+            }),
+            _ => None,
+        };
         Ok(Config {
             addr,
+            telegram,
             auth: AuthConfig {
                 bot_token: var("BOT_TOKEN"),
                 dev_login: var("DEV_LOGIN").as_deref() == Some("1"),

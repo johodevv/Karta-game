@@ -20,7 +20,13 @@ async fn main() {
     if config.auth.dev_login {
         tracing::warn!("DEV_LOGIN=1 yoqilgan: faqat mahalliy sinov uchun, ishchi serverda o'chiring");
     }
+    if config.telegram.is_none() && config.auth.bot_token.is_some() {
+        tracing::warn!("BOT_TOKEN bor, lekin PUBLIC_URL yo'q: Telegram bot sozlanmaydi");
+    }
     let state = app::state(&config);
+    if let Some(tg) = state.telegram.clone() {
+        tokio::spawn(tg.setup_with_retry());
+    }
     let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap_or_else(|e| {
         eprintln!("{} manzilini ochib bo'lmadi: {e}", config.addr);

@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
-use axum::routing::get;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use tower_http::services::ServeDir;
@@ -12,15 +13,21 @@ use tower_http::trace::TraceLayer;
 use crate::auth::AuthConfig;
 use crate::config::Config;
 use crate::registry::Registry;
+use crate::telegram::{same_secret, Telegram, Update};
 use crate::ws;
 
 pub struct AppState {
     pub auth: AuthConfig,
     pub registry: Arc<Registry>,
+    pub telegram: Option<Arc<Telegram>>,
 }
 
 pub fn state(config: &Config) -> Arc<AppState> {
-    Arc::new(AppState { auth: config.auth.clone(), registry: Registry::new(config.timing, config.max_tables) })
+    Arc::new(AppState {
+        auth: config.auth.clone(),
+        registry: Registry::new(config.timing, config.max_tables),
+        telegram: config.telegram.clone().map(Telegram::new),
+    })
 }
 
 /// UptimeRobot va Render tekshiruvi uchun. Maxfiy narsa qaytarmaydi.
@@ -28,8 +35,35 @@ async fn health(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
     Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "tables": app.registry.len() }))
 }
 
+/// Mini App uchun ochiq sozlama: taklif havolasini yasashga bot nomi kerak.
+async fn client_config(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let tg = app.telegram.as_ref();
+    Json(json!({
+        "bot": tg.and_then(|t| t.username()),
+        "app": tg.and_then(|t| t.mini_app()),
+    }))
+}
+
+/// Telegram xabarlari. Maxfiy sarlavha mos kelmasa 401. Javob darhol
+/// qaytadi, botning javobi alohida vazifada yuboriladi.
+async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axum::body::Bytes) -> StatusCode {
+    let Some(tg) = app.telegram.clone() else { return StatusCode::NOT_FOUND };
+    let given = headers.get("x-telegram-bot-api-secret-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !same_secret(given, tg.secret()) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    if let Ok(update) = serde_json::from_slice::<Update>(&body) {
+        tokio::spawn(async move { tg.handle(update).await });
+    }
+    StatusCode::OK
+}
+
 pub fn router(app: Arc<AppState>, config: &Config) -> Router {
-    let mut router = Router::new().route("/health", get(health)).route("/ws", get(ws::handler));
+    let mut router = Router::new()
+        .route("/health", get(health))
+        .route("/ws", get(ws::handler))
+        .route("/api/config", get(client_config))
+        .route("/telegram/webhook", post(webhook).layer(DefaultBodyLimit::max(256 * 1024)));
     match &config.static_dir {
         Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
         None => router = router.route("/", get(|| async { "KartaXona server ishlayapti. Holat: /health" })),
