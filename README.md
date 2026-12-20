@@ -2,7 +2,7 @@
 
 Telegram Mini App uchun Bura va 6 Krit / Durak loyihasi.
 
-Hozirgi holat — dizayn prototipi, texnik topshiriq, ilovalar tahlili va tadqiqot materiallari. Haqiqiy Telegram bot, Rust serveri, jonli multiplayer va to‘lovlar hali ulanmagan.
+Hozirgi holat — dizayn prototipi, texnik topshiriq, ilovalar tahlili va Rust’dagi o‘yin qoidalari dvigatelining birinchi qismi (Bura). Telegram bot, o‘yin serveri, jonli multiplayer va to‘lovlar hali ulanmagan. Qurilish holati [server/README.md](server/README.md) da.
 
 ## Ko‘rish
 
@@ -36,6 +36,7 @@ Brauzerda http://127.0.0.1:8765 manzilini oching.
 - work/telefon — Durak va Burkozel’dan olingan kuzatuv skrinshotlari.
 - work/dizayn-qa — brauzer tekshiruvlari, dalillar va dizayn surati tarixi.
 - work/dizayn-v1 — rad etilgan dastlabki ko‘rinish kodi.
+- server — Rust: qoidalar dvigateli (crates/core), keyin server va bot.
 - work/Dasta — dastlabki Python qoralamasi, yakuniy server emas.
 
 BOSHLASH.html va SKRINSHOTLAR.html fayllari lokal papkada yo‘lko‘rsatkich va qidiriladigan suratlar galereyasini ochadi.

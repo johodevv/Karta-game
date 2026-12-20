@@ -1,7 +1,7 @@
 # KartaXona
 
 **Telegram Mini App uchun texnik topshiriq va mahsulot rejasi**  
-1.2-nashr · 2026-yil 20-dekabr · Burkozel uslubi va yotiq o‘yin tasdiqlangan · ichki ziddiyatlar tuzatildi
+1.3-nashr · 2026-yil 20-dekabr · Rust’da qurilish boshlandi, tikish, ligalar va turnirlar qo‘shildi
 
 **Maqsad** — dunyoning turli mamlakatlaridagi bir million odam o‘ynaydigan, birinchi yurishni tushunish oson va do‘stlar bilan qayta o‘ynash qulay bo‘lgan karta o‘yinlari ilovasini yaratish.
 
@@ -25,6 +25,11 @@
 | K12 | Tasdiqlangan | Rust, Tokio, Axum va TypeScript asosidagi texnik tavsiya qabul qilindi. Aniq kutubxona versiyalari ish boshlashda belgilanadi. |
 | K13 | Tasdiqlangan | Foydalanuvchi barcha taqdim etilgan tavsiyalarni va qolgan tanlovlarni loyiha doirasida yakunlashni ma’qulladi. Quyidagi 12-bo‘lim yangi asos hisoblanadi. |
 | K14 | Tasdiqlangan | Burkozel’da kuzatilgan rang va joylashuv asosidagi dizayn, telefonda faqat yotiq holatda o‘ynash, klassik 36 kartalik SVG koloda. Tafsilotlar 17-bo‘limda. K11 ni almashtiradi. |
+| K15 | Tasdiqlangan | Qurilish Rust’da boshlanadi (K12 ni aniqlashtiradi). work/Dasta dagi Python qoralamasi faqat tarix. Kod server/ papkasida. Tafsilotlar 18-bo‘limda. |
+| K16 | Tasdiqlangan | Stollarda o‘yin tangasi tikiladi, Burkozel’dagidek. G‘olib bankni oladi, server kichik komissiya ushlaydi. Tanga haqiqiy pulga yoki Stars’ga qaytarilmaydi. |
+| K17 | Tasdiqlangan | Ligalar va mavsumlar bo‘ladi. |
+| K18 | Tasdiqlangan | Turnirlar uyushtiriladi: tizim turnirlari va foydalanuvchi o‘zi ochadigan turnirlar. |
+| K19 | O‘zgartirilgan | Foydalanuvchi Telegram Stars tikib o‘ynashni so‘radi. Bu yutgan odamga qiymat o‘tkazadigan qimor bo‘lib qoladi, shuning uchun to‘g‘ridan to‘g‘ri bajarilmaydi. Stars bilan tanga, Premium va turnir chiptasi sotib olinadi. Sabab va muqobil yo‘l 18-bo‘limda. |
 
 **Ustunlik tartibi.** Bo‘limlar bir-biriga zid kelsa, keyingi qaror ustun. Dizayn bo‘yicha 17-bo‘lim, qoidalar bo‘yicha 12-bo‘lim amal qiladi. 2–5 va 16-bo‘limlar tarix va asos sifatida saqlanadi, eskirgan joylari belgilangan.
 
@@ -326,3 +331,62 @@ Tekshiruv Chromium’da 1440 × 900, 844 × 390, 640 × 360, 390 × 844 va 360 �
 |---|---|---|
 | 2026-12-20 | 1.1 | Burkozel asosidagi dizayn, majburiy yotiq stol, to‘liq klassik 36 karta va Durak boshqaruvi |
 | 2026-12-20 | 1.2 | Ichki ziddiyatlar tuzatildi. K11 bekor qilindi, K14 qo‘shildi. Bura yurishi hamma joyda 1–4 karta. B01–B04 va D01–D04 hal qilingan deb belgilandi. 5-, 12- va 16-bo‘limlardagi eskirgan dizayn bandlari belgilandi. Molodka izohi qo‘shildi. |
+
+## 18. Qurilish boshlanishi, ligalar, turnirlar va Stars
+
+Foydalanuvchi botni yaratishni boshlashni, Rust’da qilishni, o‘yinni tanga tikib o‘ynashni, Stars bilan ham o‘ynashni, ligalar va turnirlarni so‘radi. Quyidagi bandlar shu so‘rov va agent maslahatlaridan iborat.
+
+### Stars va «pul bilan o‘ynash» chegarasi
+
+- O‘yinchilar o‘zaro **o‘yin tangasi** tikadi. Tanga kirish bonusi, kunlik sovg‘a, vazifalar, do‘st taklifi, kanal topshirig‘i va Stars xaridi orqali keladi.
+- **Stars faqat bir tomonga ishlaydi.** Stars → tanga, Premium, bezak yoki turnir chiptasi. Tanga yoki yutuq hech qachon Stars’ga, pulga yoki boshqa qiymatga qaytarilmaydi, o‘yinchilar o‘rtasida sotilmaydi.
+- **Stars’ni to‘g‘ridan to‘g‘ri tikish bajarilmaydi.** Sabablar: (1) yutgan odam haqiqiy qiymat oladi, bu ko‘p mamlakatlarda, jumladan O‘zbekistonda, litsenziyasiz qimor hisoblanadi; (2) Telegram Stars faqat raqamli tovar va xizmat uchun, qimor uchun ishlatilmaydi va bunday bot bloklanishi mumkin; (3) Bot API Stars’ni o‘yinchiga yutuq sifatida o‘tkazish yo‘lini bermaydi. Shu sabab qaror K19 sifatida o‘zgartirildi.
+- Natijada o‘yinchi uchun tajriba Burkozel’dagidek qoladi: katta summali stollar, ko‘p tanga yutish, Stars bilan tanga to‘ldirish.
+- Yoshga oid cheklov, xarid chegarasi va javobgar o‘yin eslatmalari joylashtirishdan oldin aniqlanadi. Tangalar iqtisodi (bonuslar, komissiya, inflyatsiya) yopiq sinovda o‘lchanadi.
+
+### Tikishli stollar
+
+- Stol yaratishda tikish summasi tanlanadi. Boshlang‘ich qatorlar 100, 500, 1 000, 5 000, 10 000 tanga. Balans yetmasa stolga kirilmaydi.
+- O‘yin boshlanganda har bir o‘yinchidan tikish «muzlatiladi». Natijada g‘olib(lar) bankni oladi, komissiya chegirilgan holda. Taklif: 5%, Premium uchun bir xil — Burkozel’dagi tarifga bog‘liq komissiya pullik ustunlik bo‘lgani uchun olinmaydi.
+- Chiqib ketgan yoki uzilib qaytmagan o‘yinchi mag‘lub hisoblanadi. Balans o‘zgarishi har doim bir marta yoziladi (idempotent tranzaksiya).
+- Bot bilan mashq tikishsiz.
+
+### Ligalar va mavsumlar
+
+- Har bir o‘yin uchun alohida reyting (Elo/Glicko turidagi ball). Faqat tikishli jonli partiyalar hisoblanadi, bot bilan mashq hisoblanmaydi.
+- Ligalar: Bronza, Kumush, Oltin, Platina, Olmos, Usta. Mavsum 4 hafta. Oxirida yuqori qism ko‘tariladi, pastki qism tushadi. Mavsum mukofoti: tanga, bezak, nishon.
+- Bir hisob bilan ikki marta o‘ynash va kelishilgan o‘yin (bir odamning ikki hisobi) bo‘yicha kuzatish: bir xil juftlik bilan kuniga hisoblanadigan partiyalar soni cheklanadi.
+
+### Turnirlar
+
+- **Tizim turnirlari:** jadval bo‘yicha, masalan har kuni kechqurun. Kirish tanga yoki Stars bilan sotib olingan chipta. Mukofot tanga, bezak, nishon, Premium kunlari — qaytarib bo‘lmaydigan qiymatlar.
+- **Foydalanuvchi turnirlari:** do‘stlar yoki kanal uchun yopiq turnir. Egasi o‘yin, odam soni (8/16/32), kirish summasi va boshlanish vaqtini tanlaydi. Taklif havolasi orqali yoziladi.
+- Format: birinchi versiyada olimpiya tizimi (yutqazgan chiqadi), juftliklar bo‘yicha seriya. Keyin «Shveytsariya» tizimi.
+- Kelmagan o‘yinchi texnik mag‘lubiyat oladi. Turnir to‘xtab qolmasligi uchun har bir bosqichga vaqt chegarasi.
+
+### Texnik tuzilma
+
+| Qism | Joy | Holat |
+|---|---|---|
+| O‘yin qoidalari dvigateli | server/crates/core | Bura boshlandi, testlar bilan |
+| O‘yin serveri (Axum, WebSocket) | server/crates/server | Rejada |
+| Telegram bot (Teloxide) | server/crates/bot | Rejada |
+| Tanga daftari, liga, turnir | PostgreSQL + server | Rejada |
+| Mini App | outputs/KartaXona-dizayn → React/TypeScript | Rejada |
+
+Har bir qismning yo‘riqnomasi o‘z papkasidagi README.md da. Qurilish holati server/README.md da yuritiladi.
+
+### Agent maslahatlari
+
+1. **Qoidalar avval.** Server, bot va to‘lov qoidalar dvigateli testlardan o‘tgandan keyin quriladi. Bura → Durak tartibida.
+2. **Server hakam.** Mini App faqat ko‘rsatadi va so‘rov yuboradi. Karta tarqatish, yurishni tekshirish, tanga hisobi faqat serverda.
+3. **Birinchi tez quvonch.** /start → bitta tugma → 10 soniyada bot bilan o‘yin. Ro‘yxat, bonus va til bir oynada.
+4. **Har kuni qaytish sababi.** Kunlik tanga, 1–3 ta oddiy vazifa, liga jadvali, kechki turnir.
+5. **Revansh va do‘st.** Natijadan keyin «Revansh» asosiy tugma. Do‘st havolasi aynan o‘sha stolga olib kiradi.
+6. **Pullik ustunlik yo‘q.** Premium bezak, statistika va qulaylik beradi. Qolgan kartalar jadvali yoki komissiya chegirmasi pullik bo‘lmaydi.
+7. **Firibgarlikka qarshi.** Bir nechta hisob, kelishilgan o‘yin, bot dasturlar. Tikish va liga ballari shunga qarab cheklanadi.
+8. **Tokenni chatga yozmaslik.** Bot tokeni va baza paroli faqat hosting sozlamalarida saqlanadi.
+
+| Sana | Nashr | O‘zgarish |
+|---|---|---|
+| 2026-12-20 | 1.3 | K15–K19. Rust’da qurilish boshlandi. Tikishli stollar, ligalar, turnirlar. Stars faqat xarid uchun. Agent maslahatlari. |
