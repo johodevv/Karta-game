@@ -13,8 +13,6 @@ Bu qo‘llanma ish stolidagi kartaxona papkasidan foydalanish uchun.
 | Grafik manbalar va yaratish promptlari | outputs/KartaXona-dizayn/assets |
 | Burkozel’ning amaliy tahlili | outputs/Burkozel-tahlil.md |
 | Durak’ning amaliy tahlili | outputs/Durak-tahlil.md |
-| Ilovalar suratlari galereyasi | SKRINSHOTLAR.html |
-| Barcha telefon skrinshotlari | work/telefon |
 | Dizaynlar, sinov rasmlari va tekshiruv skriptlari | work/dizayn-qa |
 | Rad etilgan birinchi dizaynning dastlabki kodi | work/dizayn-v1 |
 | Dastlabki Python qoralamasi | work/Dasta |
@@ -39,4 +37,4 @@ Shundan keyin http://127.0.0.1:8765 manzili shu kompyuterda ochiladi. Bu manzil 
 
 **Asl nusxalar** — Documents/Codex ichidagi boshlang‘ich papka saqlanadi. Ish stolidagi to‘plam unga to‘liq nusxa va qo‘shimcha yo‘lko‘rsatkichlar sifatida tuzilgan.
 
-Telefon suratlarida sinovda ochilgan haqiqiy hisoblarning ismlari va balanslari ko‘rinishi mumkin. Bu ichki loyiha ma’lumotlari, ommaviy reklama materiallari emas.
+Raqib ilovalarning telefon suratlari repodan olib tashlangan: ularda haqiqiy o‘yinchilarning ismlari va balanslari bor edi. Kuzatuv natijalari tahlil fayllarida yozilgan.

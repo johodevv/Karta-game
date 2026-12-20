@@ -33,12 +33,11 @@ Brauzerda http://127.0.0.1:8765 manzilini oching.
 ## Tuzilma
 
 - outputs/KartaXona-dizayn — amaldagi Burkozel uslubidagi prototip, 36 ta SVG karta va fonlar.
-- work/telefon — Durak va Burkozel’dan olingan kuzatuv skrinshotlari.
 - work/dizayn-qa — brauzer tekshiruvlari, dalillar va dizayn surati tarixi.
 - work/dizayn-v1 — rad etilgan dastlabki ko‘rinish kodi.
 - work/Dasta — dastlabki Python qoralamasi, yakuniy server emas.
 
-BOSHLASH.html va SKRINSHOTLAR.html fayllari lokal papkada yo‘lko‘rsatkich va qidiriladigan suratlar galereyasini ochadi.
+BOSHLASH.html lokal papkada yo‘lko‘rsatkichni ochadi. Raqib ilovalarning telefon suratlari repodan olib tashlangan: ularda haqiqiy o‘yinchilarning ismlari va balanslari bor edi. Kuzatuv natijalari tahlil fayllarida yozilgan.
 
 ## Rejalashtirilgan texnologiyalar
 
