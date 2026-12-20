@@ -9,3 +9,25 @@
  .classic-turn{bottom:29%;left:13%;font-size:10px}
  .classic-myhand{bottom:12%}
 }
+/* Fixes: readable names, turn status in the move bar, 44px touch targets, no overlaps on small landscape phones. */
+.classic-opponent b{white-space:nowrap}
+.classic-turnlabel{color:#f3d78a;font-weight:700}
+.classic-board{flex-wrap:nowrap}
+.table-menu .classic-round,.classic-table-help .classic-round{width:44px;height:44px}
+.classic-trump{min-width:44px;min-height:44px}
+.classic-smallbtn{min-height:44px}
+@media(orientation:landscape) and (max-height:600px){
+ .classic-turn{display:none}
+ .classic-table-score{left:72px;right:auto;top:14px;bottom:auto;display:block;line-height:1.7;font-size:10px;z-index:6}
+ .classic-table-score>span{display:block}
+ .classic-table-score b{font-size:12px}
+ .classic-table-help{bottom:calc(12% + 4px)}
+ .classic-board>.playing-card{width:72px;height:105px}
+ .classic-board{gap:4px}
+ .classic-board>.playing-card:nth-child(3){transform:rotate(-4deg);margin-left:6px}
+ .classic-board>.playing-card:nth-child(4){transform:rotate(5deg)}
+}
+@media(orientation:landscape) and (max-height:420px){
+ .classic-board{top:24%}
+ .classic-board>.playing-card{width:66px;height:96px}
+}

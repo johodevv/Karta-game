@@ -41,7 +41,8 @@ with sync_playwright() as p:
     expect(page.locator('[data-action="selectcard"][data-index="0"]')).to_have_attribute('aria-pressed','true')
     click('[data-action="selectcard"][data-index="1"]')
     click('[data-action="play"]')
-    expect(page.locator('.classic-board .playing-card')).to_have_count(2)
+    # Two led cards plus the opponent's two-card reply.
+    expect(page.locator('.classic-board .playing-card')).to_have_count(4)
     snap('classic-bura-play')
     click('[data-action="play"]')
     expect(page.locator('.resultstats')).to_be_visible()

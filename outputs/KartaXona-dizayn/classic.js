@@ -18,7 +18,13 @@ Object.assign(words,{
  classicInfo:["Burkozel uslubidagi dizayn namunasi. Fonlar yangidan tayyorlangan, yozuvlar va boshqaruv KartaXona uchun moslangan.","A classic Burkozel-inspired design. Background artwork is newly generated; text and controls are adapted for KartaXona.","Дизайн в духе Буркозла. Фоны созданы заново, надписи и управление адаптированы для KartaXona."],
  backMenu:["Asosiy menyu","Main menu","Главное меню"], lobby:["Davra yig‘ilyapti","Gather your friends","Собираем друзей"]
 });
-state.rankTab='season';state.roomTab='open';state.passed=false;
+state.rankTab='season';state.roomTab='open';state.passed=false;state.teams=false;state.penalty=12;
+Object.assign(words,{
+ passBeatWrong:["8♣ bilan 8♥ ni yopib bo‘lmaydi. «O‘tkazish»ni bosing yoki 10♥ ni tanlang.","8♣ cannot beat 8♥. Tap Pass on, or select 10♥ to beat.","8♣ не бьёт 8♥. Нажмите «Перевести» или выберите 10♥."],
+ scoring:["Hisob turi","Scoring","Режим счёта"],solo4:["Har kim o‘zi uchun","Free for all","Каждый за себя"],teams:["Juftlikda · 2×2","Teams · 2×2","Пара на пару · 2×2"],
+ penaltyLimit:["Jarima chegarasi","Penalty limit","Лимит штрафов"],partner:["sherik","partner","партнёр"],
+ closedShort:["yopiq tashlash","closed discards","закрытый сброс"]
+});
 Object.assign(words,{
  rotateTitle:["Telefonni yotiq aylantiring","Turn your phone sideways","Поверните телефон"],
  rotateText:["KartaXona stoli gorizontal holatda o‘ynaladi. Kartalaringiz va mashq jarayoni saqlanadi.","KartaXona is played in landscape. Your cards and practice progress will stay in place.","За столом KartaXona играют горизонтально. Карты и прогресс сохранятся."],
@@ -27,13 +33,6 @@ Object.assign(words,{
 function orientationGate(){return '<div class="orientation-gate" role="status"><div class="rotate-device">'+icon('cards',38)+'</div><h1>'+t('rotateTitle')+'</h1><p>'+t('rotateText')+'</p><small>'+t('rotateSmall')+'</small><button class="classic-smallbtn" data-action="home">'+t('backMenu')+'</button></div>';}
 function syncOrientation(){const portrait=matchMedia('(orientation:portrait) and (max-width:900px)').matches;const table=$('.classic-table');if(table){table.inert=portrait;table.setAttribute('aria-hidden',String(portrait));}}
 matchMedia('(orientation:portrait) and (max-width:900px)').addEventListener('change',syncOrientation);
-const pipPositions={
- '6':[[25,24],[75,24],[25,50],[75,50],[25,76],[75,76]],
- '7':[[25,21],[75,21],[50,35],[25,50],[75,50],[25,79],[75,79]],
- '8':[[25,20],[75,20],[50,34],[25,50],[75,50],[50,66],[25,80],[75,80]],
- '9':[[25,18],[75,18],[25,39],[75,39],[50,50],[25,61],[75,61],[25,82],[75,82]],
- '10':[[25,17],[75,17],[50,27],[25,39],[75,39],[25,61],[75,61],[50,73],[25,83],[75,83]]
-};
 const originalCard=card;
 card=function(rank='A',suit='S',back=false){
  if(back)return originalCard(rank,suit,true);
@@ -59,10 +58,21 @@ function onlinePage(){
  return '<section class="classic-online"><div class="classic-online-grid"><div class="classic-ranking"><div class="classic-tabs">'+[['today','today'],['season','season'],['all','allTime']].map(([id,key])=>'<button data-action="rank-tab" data-tab="'+id+'" class="'+(state.rankTab===id?'active':'')+'">'+t(key)+'</button>').join('')+'</div><div class="rank-list"><div class="rank-heading"><span>'+t('ranking')+'</span><span>XP</span></div>'+ranks.map(([name,n],i)=>'<div class="rank-line '+(name==='Aziz'?'isyou':'')+'"><span class="rank-number">'+(i+1)+'</span>'+icon(i===0?'crown':'user',17)+'<span>'+name+(name==='Aziz'?' · '+t('you'):'')+'</span><b>'+number(n)+'</b></div>').join('')+'<div class="rank-divider"></div><div class="rank-caption">'+icon('trophy',26)+'<p>'+t('rankingsub')+'</p></div></div><div class="rank-myline"><span>4 · Aziz</span><span>'+t('demo')+'</span></div></div><div class="classic-rooms"><div class="room-header"><div class="classic-tabs">'+[['open','openTables'],['private','privateTables']].map(([id,key])=>'<button data-action="room-tab" data-tab="'+id+'" class="'+(state.roomTab===id?'active':'')+'">'+icon(id==='open'?'users':'lock',16)+' '+t(key)+'</button>').join('')+'</div>'+roundButton('classic-filter','info',t('filter'))+'</div><div class="room-list">'+rooms.map(([name,count,max,bet])=>'<button class="room-row" data-action="room-preview" data-n="'+max+'"><div><b>'+name+'</b><small>'+icon(state.roomTab==='private'?'lock':'users',13)+' '+count+'/'+max+' · '+(state.game==='bura'?'Bura · 120':t('throwin'))+'</small></div><strong>'+number(bet)+' <span class="classic-coin">♠</span></strong>'+icon('chevron',17)+'</button>').join('')+'</div><button class="classic-mainbtn green" data-action="setup-friends">'+icon('plus',21)+' '+t('create')+'</button></div></div><p class="classic-online-note">'+t('sampleLobbyNote')+'</p></section>';
 }
 tablePage = function(){
- const b=state.game==='bura',passing=!b&&state.variant==='other';
+ const b=state.game==='bura',passing=!b&&state.variant==='other',teams=b&&state.players===4&&state.teams,closed=b&&state.variant==='other';
+ const played=state.step>0?(b?[0,1]:state.passed?[0]:[1]):[];
  const hand=b?[['A','S'],['10','S'],['K','H'],['9','C']]:[passing?['8','C']:['7','H'],['10','H'],['K','S'],['A','C']];
  const bot=(cls,letter,name,n)=>'<div class="classic-opponent '+cls+'">'+avatar(letter,'other')+'<div><b>'+name+'</b><small>0 '+t('points')+'</small></div><div class="classic-opponent-hand" aria-hidden="true">'+Array.from({length:n},()=>card('A','S',true)).join('')+'</div></div>';
- return '<section class="classic-table"><div class="table-menu">'+roundButton('table-menu','home',t('menu'))+'</div><div class="table-topnote">'+(b?'BURA':'6 KRIT / DURAK')+' · '+t('guided')+'</div><button class="classic-trump" data-action="table-help" aria-label="'+t('trump')+' '+(b?'♠':'♥')+'">'+(b?'♠':'♥')+'<small>'+t('trump')+'</small></button>'+bot('top-player','K','KartaXona bot',4)+(state.players>2?bot('left-player','S','Sardor · '+t('demo'),4):'')+(state.players>3?bot('right-player','M','Madina · '+t('demo'),4):'')+'<div class="classic-stock">'+card('6',b?'S':'H')+card('A','S',true)+'<span>24</span></div><div class="classic-board" data-drop-zone="true">'+(b?(state.step>0?card('A','S')+card('10','S'):'<div class="classic-board-empty">♠</div>'):card('8','H')+(state.step>0&&!state.passed?card('10','H'):state.passed?card('8','C'):''))+'</div><div class="classic-self">'+avatar('A')+'<span><b>'+t('you')+'</b><small>'+t('guided')+'</small></span></div><div class="classic-myhand">'+hand.map(([r,s],i)=>'<button class="handbtn '+(state.selected.includes(i)?'selected':'')+'" style="--r:'+((i-1.5)*3)+'deg" data-action="selectcard" data-index="'+i+'" aria-pressed="'+state.selected.includes(i)+'" aria-label="'+r+suitMap[s]+' · '+t('handLabel')+'" draggable="true">'+card(r,s)+'</button>').join('')+'</div><div class="classic-table-score"><span>'+t('points')+' <b>'+(state.step>0?(b?21:0):0)+'</b></span><span>'+t('penalty')+' <b>0</b></span></div><div class="classic-turn"><span class="dot"></span>'+t('turn')+'</div><div class="classic-table-help">'+roundButton('connection','wifi',t('connection'))+roundButton('table-help','book',t('tableHelp'))+'</div><div class="classic-movebar"><div class="classic-movehint" role="status">'+(state.step>0?(state.passed?t('passed'):(b?t('resultBura'):t('hint2'))):(b?t('hintBura'):(passing?t('passingHint'):t('hint0'))))+'</div><div class="classic-game-actions">'+(!b?'<button class="classic-smallbtn" data-action="take">'+t('take')+'</button>':'')+(passing&&state.step===0?'<button class="classic-smallbtn" data-action="pass-demo">'+t('movePass')+'</button>':'')+'<button class="classic-smallbtn gold" data-action="play">'+(state.step>0?t('done'):(b?t('play')+(state.selected.length?' · '+state.selected.length:''):t('beat')))+'</button></div></div><span class="classic-table-demo">'+t('demo')+'</span></section>';
+ return '<section class="classic-table"><div class="table-menu">'+roundButton('table-menu','home',t('menu'))+'</div><div class="table-topnote">'+(b?'BURA'+(teams?' · 2×2':'')+' · '+state.penalty+' '+t('penalty').toLowerCase()+(closed?' · '+t('closedShort'):''):'6 KRIT / DURAK')+' · '+t('guided')+'</div><button class="classic-trump" data-action="table-help" aria-label="'+t('trump')+' '+(b?'♠':'♥')+'">'+(b?'♠':'♥')+'<small>'+t('trump')+'</small></button>'+bot('top-player','K','KartaXona bot'+(teams?' · '+t('partner'):''),4)+(state.players>2?bot('left-player','S','Sardor',4):'')+(state.players>3?bot('right-player','M','Madina',4):'')+'<div class="classic-stock">'+card('6',b?'S':'H')+card('A','S',true)+'<span>24</span></div><div class="classic-board" data-drop-zone="true">'+(b?(state.step>0?card('A','S')+card('10','S')+(closed?card('A','S',true)+card('A','S',true):card('7','H')+card('9','D')):'<div class="classic-board-empty">♠</div>'):card('8','H')+(state.step>0&&!state.passed?card('10','H'):state.passed?card('8','C'):''))+'</div><div class="classic-self">'+avatar('A')+'<span><b>'+t('you')+'</b><small>'+t('guided')+'</small></span></div><div class="classic-myhand">'+hand.map(([r,s],i)=>played.includes(i)?'':'<button class="handbtn '+(state.selected.includes(i)?'selected':'')+'" style="--r:'+((i-1.5)*3)+'deg" data-action="selectcard" data-index="'+i+'" aria-pressed="'+state.selected.includes(i)+'" aria-label="'+r+suitMap[s]+' · '+t('handLabel')+'" draggable="true">'+card(r,s)+'</button>').join('')+'</div><div class="classic-table-score"><span>'+t('points')+' <b>'+(state.step>0?(b?21:0):0)+'</b></span><span>'+t('penalty')+' <b>0</b></span></div><div class="classic-turn"><span class="dot"></span>'+t('turn')+'</div><div class="classic-table-help">'+roundButton('connection','wifi',t('connection'))+roundButton('table-help','book',t('tableHelp'))+'</div><div class="classic-movebar"><div class="classic-movehint" role="status">'+(state.step>0?'':'<b class="classic-turnlabel">'+t('turn')+' · </b>')+(state.step>0?(state.passed?t('passed'):(b?t('resultBura'):t('hint2'))):(b?t('hintBura'):(passing?t('passingHint'):t('hint0'))))+'</div><div class="classic-game-actions">'+(!b?'<button class="classic-smallbtn" data-action="take">'+t('take')+'</button>':'')+(passing&&state.step===0?'<button class="classic-smallbtn" data-action="pass-demo">'+t('movePass')+'</button>':'')+'<button class="classic-smallbtn gold" data-action="play">'+(state.step>0?t('done'):(b?t('play')+(state.selected.length?' · '+state.selected.length:''):t('beat')))+'</button></div></div><span class="classic-table-demo">'+t('demo')+'</span></section>';
+};
+const originalSetup=setupModal;
+setupModal=function(){
+ originalSetup();
+ if(state.game!=='bura')return;
+ const seg=(label,items)=>'<label>'+label+'</label><div class="segmented">'+items.join('')+'</div>';
+ const btn=(action,attr,val,text,on)=>'<button data-action="'+action+'" data-'+attr+'="'+val+'" class="'+(on?'selected':'')+'" aria-pressed="'+on+'">'+text+'</button>';
+ let extra=seg(t('penaltyLimit'),[6,8,12].map(n=>btn('penalty','n',n,n,state.penalty===n)));
+ if(state.players===4)extra=seg(t('scoring'),[btn('teams','teams','0',t('solo4'),!state.teams),btn('teams','teams','1',t('teams'),state.teams)])+extra;
+ $('.sheet [data-action="launch"]').insertAdjacentHTML('beforebegin',extra);
 };
 const previousHandle=handle;
 handle=async function(action,el){
@@ -81,7 +91,10 @@ handle=async function(action,el){
  case 'pass-demo':if(state.selected.includes(0)){state.passed=true;state.step=1;state.selected=[];render();toast(t('passed'));}else toast(t('passWrong'));return;
  case 'tutorial':state.passed=false;state.game='durak';state.variant='standard';startTable();return;
  case 'repeat':case 'launch':case 'found-demo':case 'practice-search':state.passed=false;break;
- case 'play':if(state.game==='durak'&&state.variant==='other'&&state.selected.includes(0)&&state.step===0){toast(t('passWrong'));return;}break;
+ case 'play':if(state.game==='durak'&&state.variant==='other'&&state.selected.includes(0)&&state.step===0){toast(t('passBeatWrong'));return;}break;
+ case 'teams':state.teams=el.dataset.teams==='1';setupModal();return;
+ case 'penalty':state.penalty=Number(el.dataset.n);setupModal();return;
+ case 'players':state.players=Number(el.dataset.n);if(state.players!==4)state.teams=false;setupModal();return;
  }
  await previousHandle(action,el);
 };
