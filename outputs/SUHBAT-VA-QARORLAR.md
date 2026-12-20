@@ -58,7 +58,7 @@ Premium, VIP, Elite tariflari, haftalik/oylik/yillik narxlar va imtiyozlar ko‘
 
 Kunlik, haftalik va muddatsiz vazifalar, daraja mukofotlari, kunlik sovg‘a va video bosqichlari ko‘rildi. 7 000 tangali videodan keyin interaktiv reklamada yopish chiqmay qoldi. Ilova qayta ochilgach 7 000 mukofot tushmagan edi. Bu bitta urinish natijasi.
 
-To‘liq tahlil outputs/Burkozel-tahlil.md ichida. Barcha xom suratlar work/telefon ichida.
+To‘liq tahlil outputs/Burkozel-tahlil.md ichida. Xom telefon suratlari shaxsiy ma’lumot sababli repodan olib tashlangan.
 
 ### Durak Online
 
