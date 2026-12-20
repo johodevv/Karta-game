@@ -6,7 +6,7 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 
 | Papka | Vazifa | Holat |
 |---|---|---|
-| [crates/core](crates/core/README.md) | O‘yin qoidalari: Bura, keyin Durak | Bura tayyor, testlar bilan |
+| [crates/core](crates/core/README.md) | O‘yin qoidalari va bot: Bura, Durak | Tayyor, testlar bilan. Bura 2×2 qoldi |
 | crates/server | Axum + WebSocket: stollar, navbat, taymer, qayta ulanish, tikish | Rejada |
 | crates/bot | Teloxide: /start, til, Mini App tugmasi, taklif havolalari, Stars to‘lovi | Rejada |
 | migrations | PostgreSQL: hisoblar, tanga daftari, liga, turnir | Rejada |
@@ -16,8 +16,9 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 | Bosqich | Natija | Holat |
 |---|---|---|
 | 1 | Bura qoidalari va seriya, testlar | Bajarildi |
-| 2 | Bura 2×2, bot uchun yurish tanlash | Navbatda |
-| 3 | Durak qoidalari (ustiga tashlash, o‘tkazish) | Navbatda |
+| 2 | Bot uchun yurish tanlash (Bura, Durak) | Bajarildi |
+| 2a | Bura 2×2 | Navbatda |
+| 3 | Durak qoidalari (ustiga tashlash, o‘tkazish) | Bajarildi |
 | 4 | Server: stol yaratish, qo‘shilish, WebSocket, holat versiyasi, qayta ulanish | Navbatda |
 | 5 | Tanga daftari: bonus, tikish muzlatish, bank, komissiya, aynan bir marta yozish | Navbatda |
 | 6 | Telegram bot va Mini App kirishi (initData tekshiruvi) | Navbatda |

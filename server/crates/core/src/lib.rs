@@ -5,7 +5,9 @@
 //! chaqiruvchining vazifasi: dvigatel tayyor tartibdagi dastani qabul qiladi,
 //! shuning uchun testlar va qayta tiklash aniq takrorlanadi.
 
+pub mod bot;
 pub mod bura;
 pub mod card;
+pub mod durak;
 
 pub use card::{Card, CardParseError, Rank, Suit};
