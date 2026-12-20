@@ -12,7 +12,7 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 | `BOT_TOKEN` | Egasi Render → `kartaxona-server` → Environment bo‘limiga o‘zi kiritadi. Shu paytgacha Telegram orqali kirish o‘chiq |
 | Redis | Ochilmadi, quyida sababi |
 
-Render repoga GitHub ruxsati orqali emas, ochiq havola orqali ulanib turibdi. Repo yana yopiq qilinsa, avval Render → Account Settings → Git Deployment Credentials’da GitHub’ni ulab, `Karta-game` repoga ruxsat berish kerak, aks holda keyingi deploylar ishlamaydi.
+Render repoga GitHub ruxsati orqali emas, ochiq havola orqali ulanib turibdi. Shu sababli yangi commit avtomatik deploy qilinmaydi: Render’da «Manual Deploy» bosish kerak. Repo yana yopiq qilinsa, avval Render → Account Settings → Git Deployment Credentials’da GitHub’ni ulab, `Karta-game` repoga ruxsat berish kerak, aks holda keyingi deploylar ishlamaydi.
 
 ## Render: veb-xizmat
 
