@@ -6,13 +6,13 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 
 | Qism | Holat |
 |---|---|
-| Neon | Yaratildi: loyiha `kartaxona` (`odd-hat-27740973`), Frankfurt, PostgreSQL 17, baza `kartaxona`, rol `kartaxona_app` |
-| Render | Kutilmoqda: Render hisobi GitHub’dagi yopiq `johodevv/Karta-game` repoga kira olmayapti |
-| `BOT_TOKEN` | Render xizmati ochilgach egasi o‘zi kiritadi |
-| `DATABASE_URL` | Render xizmati ochilgach Neon’dan qo‘shiladi |
-| UptimeRobot | Render manzili paydo bo‘lgach `/health` uchun ochiladi |
+| Render | Ishlayapti: `https://kartaxona-server.onrender.com` (xizmat `kartaxona-server`, Frankfurt, free, Docker). `/health` 200, WebSocket 101 |
+| Neon | Loyiha `kartaxona` (`odd-hat-27740973`), Frankfurt, PostgreSQL 17, baza `kartaxona`, rol `kartaxona_app`. Render’da `DATABASE_URL` sifatida saqlangan |
+| UptimeRobot | `KartaXona server /health`: har 5 daqiqada `"ok":true` kalit so‘zini tekshiradi, 5 daqiqa ishlamasa egasining pochtasiga xabar |
+| `BOT_TOKEN` | Egasi Render → `kartaxona-server` → Environment bo‘limiga o‘zi kiritadi. Shu paytgacha Telegram orqali kirish o‘chiq |
+| Redis | Ochilmadi, quyida sababi |
 
-Render’ga GitHub ruxsatini berish: Render → Account Settings → Git Deployment Credentials → GitHub ulash, keyin GitHub’da Render ilovasiga `Karta-game` repoga ruxsat berish.
+Render repoga GitHub ruxsati orqali emas, ochiq havola orqali ulanib turibdi. Repo yana yopiq qilinsa, avval Render → Account Settings → Git Deployment Credentials’da GitHub’ni ulab, `Karta-game` repoga ruxsat berish kerak, aks holda keyingi deploylar ishlamaydi.
 
 ## Render: veb-xizmat
 
