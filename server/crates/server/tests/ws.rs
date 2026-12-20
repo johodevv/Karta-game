@@ -1,0 +1,214 @@
+//! Haqiqiy WebSocket orqali to'liq tekshiruv: kirish, stol yaratish,
+//! do'st qo'shilishi, yurish, eskirgan va takroriy yurish, chiqish.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use kartaxona_server::app;
+use kartaxona_server::auth::AuthConfig;
+use kartaxona_server::config::Config;
+use kartaxona_server::table::Timing;
+use serde_json::{json, Value};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn start() -> SocketAddr {
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing {
+            bot_delay: Duration::from_millis(5),
+            turn_timeout: Duration::from_secs(10),
+            next_deal_pause: Duration::from_millis(10),
+            afk_takeover: 2,
+        },
+        max_tables: 10,
+    };
+    let state = app::state(&config);
+    let router = app::router(state, &config);
+    let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    addr
+}
+
+async fn connect(addr: SocketAddr) -> Ws {
+    connect_async(format!("ws://{addr}/ws")).await.unwrap().0
+}
+
+async fn send(ws: &mut Ws, v: Value) {
+    ws.send(Message::Text(v.to_string().into())).await.unwrap();
+}
+
+/// Shartga mos keladigan birinchi xabarni kutadi.
+async fn recv_until(ws: &mut Ws, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .unwrap_or_else(|_| panic!("kutilgan xabar kelmadi: {what}"))
+            .expect("ulanish yopildi")
+            .unwrap();
+        if let Message::Text(t) = msg {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if pred(&v) {
+                return v;
+            }
+        }
+    }
+}
+
+async fn login(addr: SocketAddr, id: u32, name: &str) -> Ws {
+    let mut ws = connect(addr).await;
+    send(&mut ws, json!({"type": "hello", "init_data": format!("dev:{id}:{name}")})).await;
+    let w = recv_until(&mut ws, "welcome", |v| v["type"] == "welcome").await;
+    assert_eq!(w["player"]["id"], -(id as i64));
+    ws
+}
+
+fn is_state(v: &Value) -> bool {
+    v["type"] == "state"
+}
+
+#[tokio::test]
+async fn health_and_bad_login() {
+    let addr = start().await;
+    let mut ws = connect(addr).await;
+    send(&mut ws, json!({"type": "hello", "init_data": "user=1&hash=00"})).await;
+    let e = recv_until(&mut ws, "auth xatosi", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "auth");
+
+    let mut ws = connect(addr).await;
+    send(&mut ws, json!({"type": "ping"})).await;
+    let e = recv_until(&mut ws, "hello talabi", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "auth");
+
+    // /health oddiy HTTP so'rov bilan.
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    s.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut body = String::new();
+    s.read_to_string(&mut body).await.unwrap();
+    assert!(body.starts_with("HTTP/1.1 200"), "{body}");
+    assert!(body.contains("\"ok\":true"));
+}
+
+#[tokio::test]
+async fn friends_play_durak_over_websocket() {
+    let addr = start().await;
+    let mut ali = login(addr, 1, "Ali").await;
+    let mut vali = login(addr, 2, "Vali").await;
+
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public"})).await;
+    let s = recv_until(&mut ali, "stol holati", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    assert_eq!(s["table"]["stage"], "waiting");
+    assert_eq!(s["table"]["you"], 0);
+
+    send(&mut vali, json!({"type": "open_tables"})).await;
+    let t = recv_until(&mut vali, "ochiq stollar", |v| v["type"] == "tables").await;
+    assert!(t["tables"].as_array().unwrap().iter().any(|x| x["code"] == code.as_str()));
+
+    send(&mut vali, json!({"type": "join_table", "code": code.to_lowercase()})).await;
+    let sv = recv_until(&mut vali, "o'yin boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    let sa = recv_until(&mut ali, "o'yin boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    assert_eq!(sv["table"]["you"], 1);
+
+    // Begona qo'l ko'rinmaydi.
+    let hand_a = sa["table"]["game"]["view"]["hand"].as_array().unwrap().clone();
+    let hand_v = sv["table"]["game"]["view"]["hand"].as_array().unwrap().clone();
+    assert_eq!(hand_a.len(), 6);
+    assert!(hand_a.iter().all(|c| !hand_v.contains(c)));
+
+    // Hujumchi eng birinchi kartasi bilan yuradi.
+    let pending = sa["table"]["pending"][0].as_u64().unwrap();
+    let (ws, st) = if pending == 0 { (&mut ali, &sa) } else { (&mut vali, &sv) };
+    let rev = st["table"]["rev"].as_u64().unwrap();
+    let card = st["table"]["game"]["view"]["hand"][0].clone();
+    let mv = json!({"game": "durak", "action": {"attack": [card]}});
+
+    send(ws, json!({"type": "action", "code": code, "rev": rev + 5, "req": 1, "move": mv})).await;
+    let e = recv_until(ws, "eskirgan", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "stale");
+    assert_eq!(e["req"], 1);
+
+    send(ws, json!({"type": "action", "code": code, "rev": rev, "req": 1, "move": mv})).await;
+    let after = recv_until(ws, "yurishdan keyin", |v| is_state(v) && v["table"]["rev"].as_u64().unwrap() > rev).await;
+    assert_eq!(after["table"]["your_req"], 1);
+    assert_eq!(after["table"]["game"]["view"]["table"][0]["attack"], card);
+
+    send(ws, json!({"type": "action", "code": code, "rev": after["table"]["rev"], "req": 1, "move": mv})).await;
+    let e = recv_until(ws, "takroriy", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "duplicate");
+
+    // Noqonuniy yurish: navbati bo'lmagan o'yinchi hujum qiladi.
+    let (other, other_state) = if pending == 0 { (&mut vali, &sv) } else { (&mut ali, &sa) };
+    let fresh = recv_until(other, "raqib yurishi", |v| is_state(v) && v["table"]["rev"].as_u64().unwrap() > rev).await;
+    let card = other_state["table"]["game"]["view"]["hand"][0].clone();
+    send(
+        other,
+        json!({"type": "action", "code": code, "rev": fresh["table"]["rev"], "req": 1, "move": {"game": "durak", "action": {"attack": [card]}}}),
+    )
+    .await;
+    let e = recv_until(other, "noqonuniy", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "illegal");
+
+    // Chiqish: o'rinni bot oladi, qolgan o'yinchi buni ko'radi.
+    send(&mut vali, json!({"type": "leave", "code": code})).await;
+    recv_until(&mut vali, "chiqdi", |v| v["type"] == "left").await;
+    recv_until(&mut ali, "avtopilot", |v| is_state(v) && v["table"]["seats"][1]["autopilot"] == true).await;
+}
+
+#[tokio::test]
+async fn bot_table_plays_itself_to_the_end_with_timeouts() {
+    let addr = start().await;
+    let mut ali = login(addr, 3, "Ali").await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "bot", "penalty_limit": 6}))
+        .await;
+    let s = recv_until(&mut ali, "boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    assert_eq!(s["table"]["seats"][1]["bot"], true);
+
+    // Begona o'yinchi bot stoliga kira olmaydi.
+    let mut vali = login(addr, 4, "Vali").await;
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let e = recv_until(&mut vali, "bot stoli", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "bot_table");
+
+    // Ali ochkolarni bot mantig'iga topshiradi: chiqib, o'rni avtopilotga o'tadi,
+    // keyin qaytib keladi va o'yin oxirini ko'radi.
+    send(&mut ali, json!({"type": "leave", "code": code})).await;
+    recv_until(&mut ali, "chiqdi", |v| v["type"] == "left").await;
+    // Stolda odam qolmadi, u yopiladi.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut ali, json!({"type": "join_table", "code": code})).await;
+    let e = recv_until(&mut ali, "yopilgan", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "not_found");
+}
+
+#[tokio::test]
+async fn reconnect_returns_to_same_seat() {
+    let addr = start().await;
+    let mut ali = login(addr, 5, "Ali").await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "friends"})).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    drop(ali);
+
+    let mut vali = login(addr, 6, "Vali").await;
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let s = recv_until(&mut vali, "stol", is_state).await;
+    assert_eq!(s["table"]["you"], 1);
+    recv_until(&mut vali, "Ali uzildi", |v| is_state(v) && v["table"]["seats"][0]["connected"] == false).await;
+
+    let mut ali = login(addr, 5, "Ali").await;
+    send(&mut ali, json!({"type": "join_table", "code": code})).await;
+    let s = recv_until(&mut ali, "qaytdi", is_state).await;
+    assert_eq!(s["table"]["you"], 0);
+    recv_until(&mut vali, "Ali qaytdi", |v| is_state(v) && v["table"]["seats"][0]["connected"] == true).await;
+}

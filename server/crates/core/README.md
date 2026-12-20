@@ -60,12 +60,14 @@ Manba — [TZ 12-bo‘lim](../../../outputs/KartaXona-TZ.md). Modul: `durak`.
 2. O‘tkazishda yangi chegara keyingi himoyachining o‘sha paytdagi qo‘li bo‘yicha hisoblanadi. Ikki kishida hujum dastlabki hujumchiga qaytib o‘tishi mumkin.
 3. Ustiga tashlash himoyachi yopayotgan paytda ham mumkin (navbat kutilmaydi).
 
+`Durak::awaiting()` o‘yin kimning javobini kutayotganini qaytaradi: bo‘sh stolda asosiy hujumchi, yopilmagan karta bo‘lsa himoyachi, aks holda hali «tamom» demagan hujumchilar. Server taymeri shundan foydalanadi.
+
 ## Bot
 
 Modul: `bot`. Bot faqat o‘z ko‘rinishini (`DealView`, `DurakView`) oladi, shuning uchun raqiblarning yopiq kartalarini va dasta tartibini tuzilishi bo‘yicha ko‘ra olmaydi.
 
 - **Bura:** arzon kartadan yuradi, kombinatsiya bo‘lsa uni ishlatadi. Ochkoli yurishni eng arzon to‘plam bilan yopadi, kozirni faqat kamida 10 ochkolik yurish uchun sarflaydi, aks holda eng arzon kartalarni tashlaydi.
-- **Durak:** eng kichik kartadan hujum qiladi, Q dan past kozir bo‘lmagan kartalarni ustiga tashlaydi. Himoyada hamma kartani yopish rejasi tuzadi, bo‘lmasa oladi. O‘tkazish variantida arzon mos karta bo‘lsa o‘tkazadi.
+- **Durak:** eng kichik kartadan hujum qiladi, Q dan past kozir bo‘lmagan kartalarni ustiga tashlaydi. Faqat o‘yin uni kutayotganda yuradi. Himoyada hamma kartani yopish rejasi tuzadi, bo‘lmasa oladi. O‘tkazish variantida arzon mos karta bo‘lsa o‘tkazadi.
 
 Bu boshlang‘ich daraja. Keyin «oson» va «qiyin» bot qo‘shiladi.
 

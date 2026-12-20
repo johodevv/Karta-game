@@ -50,17 +50,8 @@ pub enum Rank {
 }
 
 impl Rank {
-    pub const ALL: [Rank; 9] = [
-        Rank::Six,
-        Rank::Seven,
-        Rank::Eight,
-        Rank::Nine,
-        Rank::Ten,
-        Rank::Jack,
-        Rank::Queen,
-        Rank::King,
-        Rank::Ace,
-    ];
+    pub const ALL: [Rank; 9] =
+        [Rank::Six, Rank::Seven, Rank::Eight, Rank::Nine, Rank::Ten, Rank::Jack, Rank::Queen, Rank::King, Rank::Ace];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -124,10 +115,7 @@ impl FromStr for Card {
             "C" => Suit::Clubs,
             _ => return Err(err()),
         };
-        let rank = Rank::ALL
-            .into_iter()
-            .find(|r| r.code() == rank_part)
-            .ok_or_else(err)?;
+        let rank = Rank::ALL.into_iter().find(|r| r.code() == rank_part).ok_or_else(err)?;
         Ok(Card { rank, suit })
     }
 }
@@ -147,10 +135,7 @@ impl<'de> Deserialize<'de> for Card {
 
 /// Tartiblangan 36 kartalik dasta. Aralashtirish chaqiruvchida.
 pub fn deck36() -> Vec<Card> {
-    Suit::ALL
-        .into_iter()
-        .flat_map(|suit| Rank::ALL.into_iter().map(move |rank| Card { rank, suit }))
-        .collect()
+    Suit::ALL.into_iter().flat_map(|suit| Rank::ALL.into_iter().map(move |rank| Card { rank, suit })).collect()
 }
 
 /// Dasta to'liq va takrorsiz 36 kartadan iboratligini tekshiradi.

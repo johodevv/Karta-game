@@ -18,12 +18,15 @@ pub fn penalty_for(points: u32, players: usize) -> u32 {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SeriesStatus {
     InProgress,
     /// Bir nechta o'yinchi bir vaqtda chegaraga yetdi va to'liq teng.
     /// Faqat shu o'rinlar o'rtasida hal qiluvchi tarqatish o'ynaladi.
     Decider(Vec<usize>),
-    Finished { winner: usize },
+    Finished {
+        winner: usize,
+    },
 }
 
 /// Yakuniy o'rin. Bir nechta o'rin to'liq teng bo'lsa, o'rin bo'linadi.
@@ -146,11 +149,8 @@ impl Series {
             let top: Vec<usize> = reached.iter().copied().filter(|&i| keys[i] == best).map(|i| before[i]).collect();
             self.eliminate(&before, &rest, &keys);
             self.active = top.clone();
-            self.status = if top.len() == 1 {
-                SeriesStatus::Finished { winner: top[0] }
-            } else {
-                SeriesStatus::Decider(top)
-            };
+            self.status =
+                if top.len() == 1 { SeriesStatus::Finished { winner: top[0] } } else { SeriesStatus::Decider(top) };
         } else {
             self.eliminate(&before, &reached, &keys);
             if self.active.len() == 1 {
@@ -184,10 +184,8 @@ impl Series {
         let leaders: Vec<usize> = (0..points.len()).filter(|&i| points[i] == max).collect();
         if leaders.len() == 1 {
             let winner = self.active[leaders[0]];
-            let mut losers: Vec<(u32, usize)> = (0..points.len())
-                .filter(|&i| i != leaders[0])
-                .map(|i| (points[i], self.active[i]))
-                .collect();
+            let mut losers: Vec<(u32, usize)> =
+                (0..points.len()).filter(|&i| i != leaders[0]).map(|i| (points[i], self.active[i])).collect();
             losers.sort();
             for (_, seat) in losers {
                 self.out_from_bottom.push(vec![seat]);

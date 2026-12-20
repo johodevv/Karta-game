@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 
 /// Navbatsiz yurish huquqini beradigan qo'llar (TZ 12-bo'lim).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Combination {
     /// To'rtta kozir.
     FourTrumps,
@@ -62,6 +63,7 @@ struct Trick {
 
 /// Yurishdan keyin nima bo'lgani. Server bundan animatsiya va xabarlar yasaydi.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Event {
     Led { seat: usize, count: usize, combination: Option<Combination> },
     Responded { seat: usize, beat: bool },

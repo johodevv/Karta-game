@@ -198,10 +198,7 @@ fn combination_holder_leads_out_of_turn() {
 
 #[test]
 fn closest_claimant_wins_tie() {
-    let deck = deck_with(
-        &[["6C", "7C", "8C", "9D"], ["10H", "AH", "AC", "10C"], ["6H", "7H", "8H", "9H"]],
-        "AS",
-    );
+    let deck = deck_with(&[["6C", "7C", "8C", "9D"], ["10H", "AH", "AC", "10C"], ["6H", "7H", "8H", "9H"]], "AS");
     let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: false };
     let deal = Deal::new(config, deck, Some(0)).unwrap();
     assert_eq!(deal.combination_claimant(), Some((1, Combination::AcesAndTens)));
@@ -210,7 +207,19 @@ fn closest_claimant_wins_tie() {
 
 #[test]
 fn penalty_tables() {
-    for (p, two, many) in [(0, 6, 6), (1, 4, 4), (20, 4, 4), (21, 4, 2), (30, 4, 2), (31, 2, 2), (39, 2, 2), (40, 2, 0), (59, 2, 0), (61, 0, 0), (120, 0, 0)] {
+    for (p, two, many) in [
+        (0, 6, 6),
+        (1, 4, 4),
+        (20, 4, 4),
+        (21, 4, 2),
+        (30, 4, 2),
+        (31, 2, 2),
+        (39, 2, 2),
+        (40, 2, 0),
+        (59, 2, 0),
+        (61, 0, 0),
+        (120, 0, 0),
+    ] {
         assert_eq!(penalty_for(p, 2), two, "2 kishi, {p} ochko");
         assert_eq!(penalty_for(p, 3), many, "3 kishi, {p} ochko");
         assert_eq!(penalty_for(p, 4), many, "4 kishi, {p} ochko");

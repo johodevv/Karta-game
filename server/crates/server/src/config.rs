@@ -1,0 +1,48 @@
+//! Muhit o'zgaruvchilaridan sozlama o'qish. Maxfiy qiymatlar (bot tokeni)
+//! faqat muhitdan keladi: kodda ham, repoda ham saqlanmaydi.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use crate::auth::AuthConfig;
+use crate::table::Timing;
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub addr: SocketAddr,
+    pub auth: AuthConfig,
+    pub static_dir: Option<PathBuf>,
+    pub timing: Timing,
+    pub max_tables: usize,
+}
+
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+impl Config {
+    pub fn from_env() -> Result<Config, String> {
+        let port: u16 = var("PORT").map_or(Ok(8080), |p| p.parse().map_err(|_| format!("PORT noto'g'ri: {p}")))?;
+        let bind = var("BIND").unwrap_or_else(|| "0.0.0.0".into());
+        let addr: SocketAddr = format!("{bind}:{port}").parse().map_err(|_| format!("BIND noto'g'ri: {bind}"))?;
+        let turn: u64 = var("TURN_TIMEOUT_SECS")
+            .map_or(Ok(30), |v| v.parse().map_err(|_| "TURN_TIMEOUT_SECS raqam bo'lishi kerak".to_string()))?;
+        if !(10..=120).contains(&turn) {
+            return Err("TURN_TIMEOUT_SECS 10 dan 120 gacha bo'lishi kerak".into());
+        }
+        let max_tables: usize = var("MAX_TABLES")
+            .map_or(Ok(2000), |v| v.parse().map_err(|_| "MAX_TABLES raqam bo'lishi kerak".to_string()))?;
+        Ok(Config {
+            addr,
+            auth: AuthConfig {
+                bot_token: var("BOT_TOKEN"),
+                dev_login: var("DEV_LOGIN").as_deref() == Some("1"),
+                ..AuthConfig::default()
+            },
+            static_dir: var("STATIC_DIR").map(PathBuf::from),
+            timing: Timing { turn_timeout: Duration::from_secs(turn), ..Timing::default() },
+            max_tables,
+        })
+    }
+}

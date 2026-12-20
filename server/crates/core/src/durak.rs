@@ -32,6 +32,7 @@ impl Default for DurakConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DurakAction {
     /// Birinchi hujum yoki ustiga tashlash. Birinchi hujumda kartalar bir xil
     /// qiymatda bo'ladi, ustiga tashlashda har bir karta qiymati stolda bo'lishi kerak.
@@ -103,6 +104,7 @@ impl fmt::Display for DurakError {
 impl std::error::Error for DurakError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RoundOutcome {
     /// Hamma karta yopildi, kartalar o'yindan chiqdi.
     Discarded,
@@ -111,17 +113,43 @@ pub enum RoundOutcome {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DurakEvent {
-    Attacked { seat: usize, cards: Vec<Card> },
-    Beaten { attack: Card, with: Card },
-    Transferred { from: usize, to: usize, cards: Vec<Card> },
-    Taking { seat: usize },
-    Done { seat: usize },
-    RoundEnded { outcome: RoundOutcome, drawn: Vec<usize> },
-    PlayerOut { seat: usize },
-    NewRound { attacker: usize, defender: usize, limit: usize },
+    Attacked {
+        seat: usize,
+        cards: Vec<Card>,
+    },
+    Beaten {
+        attack: Card,
+        with: Card,
+    },
+    Transferred {
+        from: usize,
+        to: usize,
+        cards: Vec<Card>,
+    },
+    Taking {
+        seat: usize,
+    },
+    Done {
+        seat: usize,
+    },
+    RoundEnded {
+        outcome: RoundOutcome,
+        drawn: Vec<usize>,
+    },
+    PlayerOut {
+        seat: usize,
+    },
+    NewRound {
+        attacker: usize,
+        defender: usize,
+        limit: usize,
+    },
     /// `loser: None` — durang.
-    GameOver { loser: Option<usize> },
+    GameOver {
+        loser: Option<usize>,
+    },
 }
 
 /// Bitta kartaning boshqasini yopishi: o'sha mastdagi kattaroq yoki kozir.
@@ -254,6 +282,24 @@ impl Durak {
     }
     pub fn discarded(&self) -> usize {
         self.discarded
+    }
+
+    /// O'yin kimning javobini kutayapti. Taymer va mijozdagi "navbat"
+    /// belgisi shundan olinadi. Himoya paytida hujumchilar ham karta
+    /// qo'shishi mumkin, lekin o'yin ularni kutmaydi.
+    pub fn awaiting(&self) -> Vec<usize> {
+        if self.finished {
+            return Vec::new();
+        }
+        if self.table.is_empty() {
+            return vec![self.attacker];
+        }
+        if !self.taking && !self.all_beaten() {
+            return vec![self.defender];
+        }
+        (0..self.config.players)
+            .filter(|&s| self.is_attacker_side(s) && !self.done[s] && !self.needs_no_answer(s))
+            .collect()
     }
 
     fn next_active(&self, seat: usize) -> usize {
@@ -463,9 +509,8 @@ impl Durak {
             return Vec::new();
         }
         let n = self.config.players;
-        let everyone_answered = (0..n)
-            .filter(|&s| self.is_attacker_side(s))
-            .all(|s| self.done[s] || self.needs_no_answer(s));
+        let everyone_answered =
+            (0..n).filter(|&s| self.is_attacker_side(s)).all(|s| self.done[s] || self.needs_no_answer(s));
         if !everyone_answered {
             return Vec::new();
         }

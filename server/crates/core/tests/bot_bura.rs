@@ -37,7 +37,8 @@ fn bots_play_full_bura_series() {
     for players in 2..=4 {
         for seed in 0..60u64 {
             let mut rng = Lcg(seed * 13 + players as u64);
-            let mut series = Series::new(BuraConfig { players, penalty_limit: 12, closed_discards: seed % 2 == 1 }).unwrap();
+            let mut series =
+                Series::new(BuraConfig { players, penalty_limit: 12, closed_discards: seed % 2 == 1 }).unwrap();
             let mut deals = 0;
             while !matches!(series.status(), SeriesStatus::Finished { .. }) {
                 let mut deck = deck36();
@@ -59,7 +60,8 @@ fn bots_play_full_bura_series() {
 #[test]
 fn bot_takes_a_valuable_trick() {
     // Raqib A♥ bilan yurdi, botda 10♥ va kozir 6♠ bor. Tuzni kozir bilan oladi.
-    let mut deck: Vec<Card> = ["AH", "6S", "6C", "7C", "7D", "8C", "8D", "9C"].iter().map(|s| s.parse().unwrap()).collect();
+    let mut deck: Vec<Card> =
+        ["AH", "6S", "6C", "7C", "7D", "8C", "8D", "9C"].iter().map(|s| s.parse().unwrap()).collect();
     deck.push("AS".parse().unwrap());
     for card in deck36() {
         if !deck.contains(&card) {

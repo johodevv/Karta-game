@@ -1,0 +1,996 @@
+//! Bitta stolning holati: o'rinlar, o'yin, taymerlar va botlar.
+//!
+//! Bu modulda tarmoq ham, tokio ham yo'q. Vaqt `now` parametri bilan
+//! beriladi, shuning uchun hamma qoida testda to'g'ridan-to'g'ri tekshiriladi.
+//! Tarmoq bilan bog'lash `actor.rs` da.
+
+use std::time::{Duration, Instant};
+
+use kartaxona_core::bot;
+use kartaxona_core::bura::{BuraConfig, Deal, DealView, PlayView, Series, SeriesStatus, TrickView};
+use kartaxona_core::card::deck36;
+use kartaxona_core::durak::{Durak, DurakAction, DurakConfig};
+use kartaxona_core::Card;
+use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
+use rand::SeedableRng;
+
+use crate::auth::PlayerInfo;
+use crate::protocol::{
+    ApiError, BuraView, DealResult, DurakTableView, ErrorCode, GameKind, GameMove, GameView, SeatView, Stage,
+    TableMode, TableSettings, TableSummary, TableView,
+};
+
+/// Vaqt sozlamalari.
+#[derive(Clone, Copy, Debug)]
+pub struct Timing {
+    /// Bot yurishidan oldingi pauza: o'yinchi nima bo'lganini ko'rib ulgursin.
+    pub bot_delay: Duration,
+    /// Odam yurishi uchun vaqt. Tugasa server o'zi xavfsiz yurish qiladi.
+    pub turn_timeout: Duration,
+    /// Bura'da tarqatish natijasini ko'rsatish uchun pauza.
+    pub next_deal_pause: Duration,
+    /// Ketma-ket shuncha marta vaqt tugasa o'rinni bot boshqaradi.
+    pub afk_takeover: u32,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Timing {
+            bot_delay: Duration::from_millis(900),
+            turn_timeout: Duration::from_secs(30),
+            next_deal_pause: Duration::from_millis(2500),
+            afk_takeover: 2,
+        }
+    }
+}
+
+const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
+
+#[derive(Clone, Debug)]
+enum Occupant {
+    Human(PlayerInfo),
+    Bot(String),
+}
+
+#[derive(Clone, Debug)]
+struct Seat {
+    occupant: Occupant,
+    /// O'rinni vaqtincha bot boshqaryapti (chiqib ketgan yoki javob bermayapti).
+    autopilot: bool,
+    /// O'yinchi stolni tark etgan.
+    left: bool,
+    connected: bool,
+    ready: bool,
+    last_req: u64,
+    timeouts: u32,
+}
+
+impl Seat {
+    fn human(player: PlayerInfo) -> Seat {
+        Seat {
+            occupant: Occupant::Human(player),
+            autopilot: false,
+            left: false,
+            connected: true,
+            ready: false,
+            last_req: 0,
+            timeouts: 0,
+        }
+    }
+    fn bot(name: &str) -> Seat {
+        Seat {
+            occupant: Occupant::Bot(name.to_string()),
+            connected: true,
+            ..Seat::human(PlayerInfo { id: 0, name: String::new() })
+        }
+    }
+    fn player_id(&self) -> Option<i64> {
+        match &self.occupant {
+            Occupant::Human(p) => Some(p.id),
+            Occupant::Bot(_) => None,
+        }
+    }
+    fn is_bot(&self) -> bool {
+        matches!(self.occupant, Occupant::Bot(_))
+    }
+    /// Bu o'rinda server o'zi yuradimi.
+    fn driven_by_server(&self) -> bool {
+        self.is_bot() || self.autopilot
+    }
+    fn name(&self) -> &str {
+        match &self.occupant {
+            Occupant::Human(p) => &p.name,
+            Occupant::Bot(n) => n,
+        }
+    }
+}
+
+struct BuraGame {
+    series: Series,
+    deal: Deal,
+    /// Joriy tarqatishda qatnashayotgan stol o'rinlari: tarqatishdagi
+    /// `i`-o'rin = `deal_seats[i]` stol o'rni.
+    deal_seats: Vec<usize>,
+    deal_no: u32,
+    recorded: bool,
+    last: Option<DealResult>,
+    next_deal_at: Option<Instant>,
+}
+
+enum Game {
+    Bura(Box<BuraGame>),
+    Durak(Box<Durak>),
+}
+
+pub struct TableState {
+    code: String,
+    settings: TableSettings,
+    timing: Timing,
+    host: String,
+    stage: Stage,
+    rev: u64,
+    seats: Vec<Option<Seat>>,
+    game: Option<Game>,
+    rng: StdRng,
+    bot_at: Option<Instant>,
+    deadline: Option<Instant>,
+    /// `deadline` qaysi kutish uchun qo'yilgan.
+    deadline_for: Vec<usize>,
+}
+
+fn illegal(e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(ErrorCode::Illegal, e.to_string())
+}
+
+pub fn validate_settings(s: &TableSettings) -> Result<(), ApiError> {
+    let bad = |m: String| ApiError::new(ErrorCode::BadRequest, m);
+    match s.game {
+        GameKind::Bura => {
+            BuraConfig { players: s.players, penalty_limit: s.penalty_limit, closed_discards: s.closed_discards }
+                .validate()
+                .map_err(|e| bad(e.to_string()))
+        }
+        GameKind::Durak if !(2..=4).contains(&s.players) => {
+            Err(bad("o'yinchilar soni 2, 3 yoki 4 bo'lishi kerak".into()))
+        }
+        GameKind::Durak => Ok(()),
+    }
+}
+
+impl TableState {
+    /// Yangi stol. Egasi `join` orqali o'tiradi. Bot stolida qolgan o'rinlar
+    /// darhol botlar bilan to'ladi. `seed` faqat testda beriladi.
+    pub fn new(
+        code: String,
+        settings: TableSettings,
+        host: &PlayerInfo,
+        timing: Timing,
+        seed: Option<u64>,
+    ) -> Result<TableState, ApiError> {
+        validate_settings(&settings)?;
+        let mut rng = match seed {
+            Some(s) => StdRng::seed_from_u64(s),
+            None => StdRng::from_rng(&mut rand::rng()),
+        };
+        let mut seats: Vec<Option<Seat>> = vec![None; settings.players];
+        if settings.mode == TableMode::Bot {
+            let mut names = BOT_NAMES.to_vec();
+            names.shuffle(&mut rng);
+            for (seat, name) in seats.iter_mut().skip(1).zip(names) {
+                *seat = Some(Seat::bot(name));
+            }
+        }
+        Ok(TableState {
+            code,
+            settings,
+            timing,
+            host: host.name.clone(),
+            stage: Stage::Waiting,
+            rev: 0,
+            seats,
+            game: None,
+            rng,
+            bot_at: None,
+            deadline: None,
+            deadline_for: Vec::new(),
+        })
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+    pub fn stage(&self) -> Stage {
+        self.stage
+    }
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+    pub fn settings(&self) -> TableSettings {
+        self.settings
+    }
+
+    pub fn seat_of(&self, player_id: i64) -> Option<usize> {
+        self.seats.iter().position(|s| s.as_ref().and_then(Seat::player_id) == Some(player_id))
+    }
+
+    /// Stolda qolgan (tark etmagan) odamlar soni.
+    pub fn humans_present(&self) -> usize {
+        self.seats.iter().flatten().filter(|s| !s.is_bot() && !s.left).count()
+    }
+
+    pub fn summary(&self) -> TableSummary {
+        TableSummary {
+            code: self.code.clone(),
+            settings: self.settings,
+            stage: self.stage,
+            seated: self.seats.iter().flatten().count(),
+            host: self.host.clone(),
+        }
+    }
+
+    /// Stolga o'tirish yoki qaytish. Qaytgan qiymat — o'rin raqami.
+    pub fn join(&mut self, player: &PlayerInfo, now: Instant) -> Result<usize, ApiError> {
+        if let Some(i) = self.seat_of(player.id) {
+            let seat = self.seats[i].as_mut().expect("o'rin bor");
+            let returned = seat.left || !seat.connected || seat.autopilot;
+            seat.left = false;
+            seat.connected = true;
+            seat.autopilot = false;
+            seat.timeouts = 0;
+            if returned {
+                self.touch(now);
+            }
+            return Ok(i);
+        }
+        if self.settings.mode == TableMode::Bot && self.seats.iter().flatten().any(|s| !s.is_bot()) {
+            return Err(ApiError::new(ErrorCode::BotTable, "bu bot bilan mashq stoli"));
+        }
+        if self.stage != Stage::Waiting {
+            return Err(ApiError::new(ErrorCode::Started, "o'yin allaqachon boshlangan"));
+        }
+        let free =
+            self.seats.iter().position(Option::is_none).ok_or_else(|| ApiError::new(ErrorCode::Full, "stol to'la"))?;
+        self.seats[free] = Some(Seat::human(player.clone()));
+        if self.seats.iter().all(Option::is_some) {
+            self.start(now);
+        } else {
+            self.touch(now);
+        }
+        Ok(free)
+    }
+
+    /// Ulanish holati o'zgardi (aktor ulanishlarni sanaydi).
+    pub fn set_connected(&mut self, player_id: i64, connected: bool, now: Instant) {
+        if let Some(i) = self.seat_of(player_id) {
+            let seat = self.seats[i].as_mut().expect("o'rin bor");
+            if seat.connected != connected {
+                seat.connected = connected;
+                self.touch(now);
+            }
+        }
+    }
+
+    /// Stolni tark etish. O'yin paytida o'rin bot boshqaruviga o'tadi.
+    pub fn leave(&mut self, player_id: i64, now: Instant) -> Result<(), ApiError> {
+        let i = self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
+        match self.stage {
+            Stage::Waiting => self.seats[i] = None,
+            Stage::Playing | Stage::Finished => {
+                let seat = self.seats[i].as_mut().expect("o'rin bor");
+                seat.left = true;
+                seat.autopilot = true;
+                seat.connected = false;
+                seat.ready = false;
+            }
+        }
+        if self.stage == Stage::Finished {
+            self.maybe_rematch(now);
+        }
+        self.touch(now);
+        Ok(())
+    }
+
+    /// O'yin tugagach "yana o'ynaymiz". Hamma qolgan odamlar tayyor bo'lsa
+    /// yangi o'yin boshlanadi; tark etganlar o'rni bo'shaydi.
+    pub fn ready(&mut self, player_id: i64, now: Instant) -> Result<(), ApiError> {
+        let i = self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
+        if self.stage != Stage::Finished {
+            return Err(ApiError::new(ErrorCode::NotFinished, "o'yin hali tugamagan"));
+        }
+        self.seats[i].as_mut().expect("o'rin bor").ready = true;
+        if !self.maybe_rematch(now) {
+            self.touch(now);
+        }
+        Ok(())
+    }
+
+    fn maybe_rematch(&mut self, now: Instant) -> bool {
+        let humans: Vec<&Seat> = self.seats.iter().flatten().filter(|s| !s.is_bot() && !s.left).collect();
+        if humans.is_empty() || !humans.iter().all(|s| s.ready) {
+            return false;
+        }
+        let mut used: Vec<String> =
+            self.seats.iter().flatten().filter(|s| s.is_bot()).map(|s| s.name().to_string()).collect();
+        for i in 0..self.seats.len() {
+            if self.seats[i].as_ref().is_some_and(|s| s.left) {
+                self.seats[i] = None;
+                if self.settings.mode == TableMode::Bot {
+                    let name = BOT_NAMES.iter().find(|n| !used.iter().any(|u| u == *n)).copied().unwrap_or("Bot");
+                    used.push(name.to_string());
+                    self.seats[i] = Some(Seat::bot(name));
+                }
+            }
+        }
+        self.game = None;
+        if self.seats.iter().all(Option::is_some) {
+            self.start(now);
+        } else {
+            self.stage = Stage::Waiting;
+            for s in self.seats.iter_mut().flatten() {
+                s.ready = false;
+            }
+            self.touch(now);
+        }
+        true
+    }
+
+    fn shuffled_deck(&mut self) -> Vec<Card> {
+        let mut deck = deck36();
+        deck.shuffle(&mut self.rng);
+        deck
+    }
+
+    fn start(&mut self, now: Instant) {
+        for s in self.seats.iter_mut().flatten() {
+            s.ready = false;
+            s.timeouts = 0;
+        }
+        self.stage = Stage::Playing;
+        let deck = self.shuffled_deck();
+        self.game = Some(match self.settings.game {
+            GameKind::Bura => {
+                let config = BuraConfig {
+                    players: self.settings.players,
+                    penalty_limit: self.settings.penalty_limit,
+                    closed_discards: self.settings.closed_discards,
+                };
+                let series = Series::new(config).expect("sozlama tekshirilgan");
+                let deal = Deal::new(series.next_deal_config(), deck, None).expect("to'liq dasta");
+                Game::Bura(Box::new(BuraGame {
+                    deal_seats: series.active_seats().to_vec(),
+                    series,
+                    deal,
+                    deal_no: 1,
+                    recorded: false,
+                    last: None,
+                    next_deal_at: None,
+                }))
+            }
+            GameKind::Durak => {
+                let config = DurakConfig { players: self.settings.players, passing: self.settings.passing };
+                Game::Durak(Box::new(Durak::new(config, deck, None).expect("to'liq dasta")))
+            }
+        });
+        self.after_change(now);
+    }
+
+    /// O'yinchining yurishi.
+    pub fn apply(&mut self, player_id: i64, rev: u64, req: u64, mv: GameMove, now: Instant) -> Result<(), ApiError> {
+        let seat =
+            self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
+        if req <= self.seats[seat].as_ref().expect("o'rin bor").last_req {
+            return Err(ApiError::new(ErrorCode::Duplicate, "bu yurish allaqachon qabul qilingan"));
+        }
+        if self.stage != Stage::Playing {
+            return Err(ApiError::new(ErrorCode::Illegal, "o'yin ketmayapti"));
+        }
+        if rev != self.rev {
+            return Err(ApiError::new(ErrorCode::Stale, "holat yangilangan, qaytadan urinib ko'ring"));
+        }
+        self.play(seat, mv)?;
+        let s = self.seats[seat].as_mut().expect("o'rin bor");
+        s.last_req = req;
+        s.timeouts = 0;
+        if !s.left {
+            s.autopilot = false;
+        }
+        self.after_change(now);
+        Ok(())
+    }
+
+    /// Yurishni o'yinga qo'llash (o'rin stol raqamida).
+    fn play(&mut self, seat: usize, mv: GameMove) -> Result<(), ApiError> {
+        match (self.game.as_mut(), mv) {
+            (Some(Game::Bura(g)), GameMove::Bura { cards }) => {
+                let d = g
+                    .deal_seats
+                    .iter()
+                    .position(|&s| s == seat)
+                    .ok_or_else(|| ApiError::new(ErrorCode::Illegal, "siz bu tarqatishda qatnashmaysiz"))?;
+                g.deal.play(d, &cards).map(drop).map_err(illegal)
+            }
+            (Some(Game::Durak(g)), GameMove::Durak { action }) => g.act(seat, action).map(drop).map_err(illegal),
+            _ => Err(ApiError::new(ErrorCode::BadRequest, "yurish bu o'yinga mos emas")),
+        }
+    }
+
+    /// Holat o'zgargandan keyingi ishlar: tarqatish natijasini yozish,
+    /// o'yin tugashini tekshirish, taymerlarni qayta qo'yish.
+    fn after_change(&mut self, now: Instant) {
+        let pause = self.timing.next_deal_pause;
+        match &mut self.game {
+            Some(Game::Bura(g)) if g.deal.is_finished() && !g.recorded => {
+                g.recorded = true;
+                let points = g.deal.points();
+                let winner = g.deal.last_trick_winner().expect("tarqatish tugagan");
+                let added = g.series.record_deal(&points, winner).expect("natija to'g'ri");
+                let n = self.seats.len();
+                let mut table_points = vec![None; n];
+                let mut table_added = vec![0; n];
+                for (d, &t) in g.deal_seats.iter().enumerate() {
+                    table_points[t] = Some(points[d]);
+                    table_added[t] = added[d];
+                }
+                g.last = Some(DealResult {
+                    points: table_points,
+                    penalties_added: table_added,
+                    last_trick_winner: g.deal_seats[winner],
+                });
+                if matches!(g.series.status(), SeriesStatus::Finished { .. }) {
+                    self.stage = Stage::Finished;
+                } else {
+                    g.next_deal_at = Some(now + pause);
+                }
+            }
+            Some(Game::Durak(g)) if g.is_finished() => self.stage = Stage::Finished,
+            _ => {}
+        }
+        self.touch(now);
+    }
+
+    /// Holat raqamini oshirish va taymerlarni yangilash.
+    fn touch(&mut self, now: Instant) {
+        self.rev += 1;
+        if self.stage != Stage::Playing {
+            self.bot_at = None;
+            self.deadline = None;
+            self.deadline_for.clear();
+            return;
+        }
+        let pending = self.pending();
+        let any_bot = (0..self.seats.len()).any(|s| self.server_drives(s) && self.bot_move(s).is_some());
+        self.bot_at = any_bot.then(|| now + self.timing.bot_delay);
+        let humans: Vec<usize> = pending.iter().copied().filter(|&s| !self.server_drives(s)).collect();
+        if humans.is_empty() {
+            self.deadline = None;
+            self.deadline_for.clear();
+        } else if self.deadline.is_none() || self.deadline_for != humans {
+            self.deadline = Some(now + self.timing.turn_timeout);
+            self.deadline_for = humans;
+        }
+    }
+
+    fn server_drives(&self, seat: usize) -> bool {
+        self.seats[seat].as_ref().is_some_and(Seat::driven_by_server)
+    }
+
+    /// Yurishi kutilayotgan stol o'rinlari.
+    pub fn pending(&self) -> Vec<usize> {
+        if self.stage != Stage::Playing {
+            return Vec::new();
+        }
+        match &self.game {
+            Some(Game::Bura(g)) if !g.deal.is_finished() => vec![g.deal_seats[g.deal.turn()]],
+            Some(Game::Durak(g)) => g.awaiting(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Bot mantig'i shu o'rin uchun tanlagan yurish.
+    fn bot_move(&self, seat: usize) -> Option<GameMove> {
+        match &self.game {
+            Some(Game::Bura(g)) if !g.deal.is_finished() => {
+                let d = g.deal_seats.iter().position(|&s| s == seat)?;
+                bot::bura_move(&g.deal.view(d)).map(|cards| GameMove::Bura { cards })
+            }
+            Some(Game::Durak(g)) => bot::durak_move(&g.view(seat)).map(|action| GameMove::Durak { action }),
+            _ => None,
+        }
+    }
+
+    /// Vaqti tugagan odam uchun xavfsiz yurish. Bura'da eng arzon kartalar
+    /// (bot mantig'i), Durak'da himoyachi oladi, hujumchilar "tamom" deydi.
+    fn timeout_move(&self, seat: usize) -> Option<GameMove> {
+        match &self.game {
+            Some(Game::Durak(g)) => {
+                let action = if g.table().is_empty() {
+                    return self.bot_move(seat);
+                } else if seat == g.defender() {
+                    DurakAction::Take
+                } else {
+                    DurakAction::Done
+                };
+                Some(GameMove::Durak { action })
+            }
+            _ => self.bot_move(seat),
+        }
+    }
+
+    /// Keyingi rejalashtirilgan voqea vaqti.
+    pub fn next_wake(&self) -> Option<Instant> {
+        let deal = match &self.game {
+            Some(Game::Bura(g)) => g.next_deal_at,
+            _ => None,
+        };
+        [self.bot_at, self.deadline, deal].into_iter().flatten().min()
+    }
+
+    /// Vaqti kelgan bitta ishni bajarish. Biror narsa o'zgargan bo'lsa `true`.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if self.stage != Stage::Playing {
+            return false;
+        }
+        // 1. Bura: keyingi tarqatish.
+        if let Some(Game::Bura(g)) = &self.game {
+            if g.next_deal_at.is_some_and(|t| t <= now) {
+                self.next_deal(now);
+                return true;
+            }
+        }
+        // 2. Bot (yoki avtopilot) yurishi: avval kutilayotganlar.
+        if self.bot_at.is_some_and(|t| t <= now) {
+            let pending = self.pending();
+            let order = pending.iter().copied().chain(0..self.seats.len());
+            for seat in order {
+                if !self.server_drives(seat) {
+                    continue;
+                }
+                if let Some(mv) = self.bot_move(seat) {
+                    if self.play(seat, mv).is_ok() {
+                        self.after_change(now);
+                        return true;
+                    }
+                }
+            }
+            self.bot_at = None;
+        }
+        // 3. Odamning vaqti tugadi.
+        if self.deadline.is_some_and(|t| t <= now) {
+            let mut changed = false;
+            let seats = std::mem::take(&mut self.deadline_for);
+            self.deadline = None;
+            for seat in seats {
+                if !self.pending().contains(&seat) || self.server_drives(seat) {
+                    continue;
+                }
+                let afk = self.timing.afk_takeover;
+                if let Some(s) = self.seats[seat].as_mut() {
+                    s.timeouts += 1;
+                    if s.timeouts >= afk {
+                        s.autopilot = true;
+                    }
+                }
+                if let Some(mv) = self.timeout_move(seat) {
+                    if self.play(seat, mv).is_ok() {
+                        changed = true;
+                        self.after_change(now);
+                    }
+                }
+            }
+            if !changed {
+                self.touch(now);
+            }
+            return true;
+        }
+        false
+    }
+
+    fn next_deal(&mut self, now: Instant) {
+        let deck = self.shuffled_deck();
+        if let Some(Game::Bura(g)) = &mut self.game {
+            g.next_deal_at = None;
+            g.deal = Deal::new(g.series.next_deal_config(), deck, g.series.next_first_leader()).expect("to'liq dasta");
+            g.deal_seats = g.series.active_seats().to_vec();
+            g.deal_no += 1;
+            g.recorded = false;
+        }
+        self.after_change(now);
+    }
+
+    /// O'yinchiga (yoki kuzatuvchiga, `None`) ko'rinadigan holat.
+    pub fn view(&self, player_id: Option<i64>, now: Instant) -> TableView {
+        let you = player_id.and_then(|id| self.seat_of(id));
+        let seats = self
+            .seats
+            .iter()
+            .map(|s| {
+                s.as_ref().map(|s| SeatView {
+                    name: s.name().to_string(),
+                    bot: s.is_bot(),
+                    autopilot: s.autopilot,
+                    connected: s.connected,
+                    ready: s.ready,
+                })
+            })
+            .collect();
+        let game = self.game.as_ref().map(|g| match g {
+            Game::Bura(g) => GameView::Bura(Box::new(self.bura_view(g, you))),
+            Game::Durak(g) => GameView::Durak(Box::new(DurakTableView { view: g.view(you.unwrap_or(usize::MAX)) })),
+        });
+        TableView {
+            code: self.code.clone(),
+            settings: self.settings,
+            stage: self.stage,
+            rev: self.rev,
+            seats,
+            you,
+            your_req: you.and_then(|i| self.seats[i].as_ref()).map_or(0, |s| s.last_req),
+            pending: self.pending(),
+            deadline_ms: self.deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64),
+            game,
+        }
+    }
+
+    fn bura_view(&self, g: &BuraGame, you: Option<usize>) -> BuraView {
+        let n = self.seats.len();
+        let map = |d: usize| g.deal_seats[d];
+        let own = you.and_then(|t| g.deal_seats.iter().position(|&s| s == t));
+        let v = g.deal.view(own.unwrap_or(usize::MAX));
+        let mut hand_counts = vec![0; n];
+        for (d, &c) in v.hand_counts.iter().enumerate() {
+            hand_counts[map(d)] = c;
+        }
+        let deal = DealView {
+            seat: you.unwrap_or(0),
+            hand: v.hand,
+            hand_counts,
+            my_points: v.my_points,
+            trump_card: v.trump_card,
+            stock: v.stock,
+            turn: map(v.turn),
+            trick: v.trick.map(|t| TrickView {
+                leader: map(t.leader),
+                combination: t.combination,
+                best_seat: map(t.best_seat),
+                plays: t.plays.into_iter().map(|p| PlayView { seat: map(p.seat), ..p }).collect(),
+            }),
+            combination_claimant: v.combination_claimant.map(map),
+            finished: v.finished,
+        };
+        let active = g.series.active_seats();
+        let finished = matches!(g.series.status(), SeriesStatus::Finished { .. });
+        BuraView {
+            deal_no: g.deal_no,
+            penalties: g.series.penalties().to_vec(),
+            draw_debt: g.series.draw_debt(),
+            out: (0..n).map(|s| !active.contains(&s)).collect(),
+            deal,
+            last_deal: g.last.clone(),
+            standings: finished.then(|| g.series.standings()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::TableMode;
+
+    fn p(id: i64, name: &str) -> PlayerInfo {
+        PlayerInfo { id, name: name.into() }
+    }
+
+    fn settings(game: GameKind, players: usize, mode: TableMode) -> TableSettings {
+        TableSettings { game, players, mode, penalty_limit: 6, closed_discards: false, passing: false }
+    }
+
+    fn fast() -> Timing {
+        Timing {
+            bot_delay: Duration::from_millis(10),
+            turn_timeout: Duration::from_secs(5),
+            next_deal_pause: Duration::from_millis(20),
+            afk_takeover: 2,
+        }
+    }
+
+    /// Rejalashtirilgan voqealarni o'yin tugaguncha yoki odam navbati kelguncha yurgizadi.
+    fn run_until_human(t: &mut TableState, now: &mut Instant) {
+        for _ in 0..5000 {
+            if t.stage() != Stage::Playing {
+                return;
+            }
+            let pending = t.pending();
+            if pending.iter().any(|&s| !t.server_drives(s)) && t.bot_at.is_none() {
+                return;
+            }
+            match t.next_wake() {
+                Some(w) => {
+                    *now = (*now).max(w);
+                    t.tick(*now);
+                }
+                None => return,
+            }
+        }
+        panic!("o'yin qotib qoldi");
+    }
+
+    #[test]
+    fn friends_table_fills_and_starts() {
+        let now = Instant::now();
+        let (ali, vali, gani) = (p(1, "Ali"), p(2, "Vali"), p(3, "G'ani"));
+        let mut t =
+            TableState::new("AAAAAA".into(), settings(GameKind::Durak, 2, TableMode::Friends), &ali, fast(), Some(1))
+                .unwrap();
+        assert_eq!(t.join(&ali, now), Ok(0));
+        assert_eq!(t.stage(), Stage::Waiting);
+        assert_eq!(t.join(&ali, now), Ok(0), "qayta kirish o'sha o'rinni qaytaradi");
+        assert_eq!(t.join(&vali, now), Ok(1));
+        assert_eq!(t.stage(), Stage::Playing);
+        assert_eq!(t.join(&gani, now).unwrap_err().code, ErrorCode::Started);
+        assert!(!t.pending().is_empty());
+    }
+
+    #[test]
+    fn waiting_leave_frees_seat() {
+        let now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let mut t =
+            TableState::new("A".into(), settings(GameKind::Bura, 3, TableMode::Public), &ali, fast(), Some(1)).unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        t.leave(1, now).unwrap();
+        assert_eq!(t.summary().seated, 1);
+        assert_eq!(t.humans_present(), 1);
+        assert_eq!(t.leave(1, now).unwrap_err().code, ErrorCode::NotSeated);
+    }
+
+    #[test]
+    fn bad_settings_rejected() {
+        let ali = p(1, "Ali");
+        let mut s = settings(GameKind::Bura, 2, TableMode::Friends);
+        s.penalty_limit = 7;
+        assert_eq!(TableState::new("A".into(), s, &ali, fast(), None).err().unwrap().code, ErrorCode::BadRequest);
+        let s = settings(GameKind::Durak, 5, TableMode::Friends);
+        assert!(TableState::new("A".into(), s, &ali, fast(), None).is_err());
+    }
+
+    #[test]
+    fn bot_table_is_private() {
+        let now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let mut t =
+            TableState::new("B".into(), settings(GameKind::Bura, 4, TableMode::Bot), &ali, fast(), Some(2)).unwrap();
+        assert_eq!(t.join(&ali, now), Ok(0));
+        assert_eq!(t.stage(), Stage::Playing);
+        assert_eq!(t.join(&vali, now).unwrap_err().code, ErrorCode::BotTable);
+        let v = t.view(Some(1), now);
+        assert_eq!(v.seats.iter().flatten().filter(|s| s.bot).count(), 3);
+    }
+
+    #[test]
+    fn stale_and_duplicate_moves() {
+        let mut now = Instant::now();
+        let ali = p(1, "Ali");
+        let mut t =
+            TableState::new("C".into(), settings(GameKind::Bura, 2, TableMode::Bot), &ali, fast(), Some(3)).unwrap();
+        t.join(&ali, now).unwrap();
+        run_until_human(&mut t, &mut now);
+        let v = t.view(Some(1), now);
+        let GameView::Bura(b) = v.game.as_ref().unwrap() else { panic!() };
+        let mv = GameMove::Bura { cards: bot::bura_move(&b.deal).unwrap() };
+        assert_eq!(t.apply(1, v.rev + 1, 1, mv.clone(), now).unwrap_err().code, ErrorCode::Stale);
+        t.apply(1, v.rev, 1, mv.clone(), now).unwrap();
+        assert_eq!(t.apply(1, t.rev(), 1, mv.clone(), now).unwrap_err().code, ErrorCode::Duplicate);
+        assert_eq!(t.view(Some(1), now).your_req, 1);
+        assert_eq!(t.apply(99, t.rev(), 5, mv, now).unwrap_err().code, ErrorCode::NotSeated);
+        let wrong = GameMove::Durak { action: DurakAction::Take };
+        assert_eq!(t.apply(1, t.rev(), 2, wrong, now).unwrap_err().code, ErrorCode::BadRequest);
+    }
+
+    #[test]
+    fn views_hide_other_hands() {
+        let now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let mut t =
+            TableState::new("D".into(), settings(GameKind::Durak, 2, TableMode::Friends), &ali, fast(), Some(4))
+                .unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        let hand = |v: &TableView| match v.game.as_ref().unwrap() {
+            GameView::Durak(d) => d.view.hand.clone(),
+            _ => panic!(),
+        };
+        let a = t.view(Some(1), now);
+        let b = t.view(Some(2), now);
+        assert_eq!(hand(&a).len(), 6);
+        assert!(hand(&a).iter().all(|c| !hand(&b).contains(c)));
+        assert!(hand(&t.view(None, now)).is_empty(), "kuzatuvchi qo'l ko'rmaydi");
+        let json = serde_json::to_string(&a).unwrap();
+        for c in hand(&b) {
+            assert!(
+                !json.contains(&format!("\"{c}\"")) || c == t_trump(&a),
+                "Alining holatida Valining kartasi {c} bor"
+            );
+        }
+    }
+
+    fn t_trump(v: &TableView) -> Card {
+        match v.game.as_ref().unwrap() {
+            GameView::Durak(d) => d.view.trump_card,
+            GameView::Bura(b) => b.deal.trump_card,
+        }
+    }
+
+    /// Odam faqat bot mantig'i bilan yuradi: to'liq o'yin oxirigacha yetadi.
+    fn play_out(game: GameKind, players: usize, seed: u64) -> TableState {
+        let mut now = Instant::now();
+        let ali = p(1, "Ali");
+        let mut s = settings(game, players, TableMode::Bot);
+        s.passing = seed.is_multiple_of(2);
+        s.closed_discards = seed % 2 == 1;
+        let mut t = TableState::new("E".into(), s, &ali, fast(), Some(seed)).unwrap();
+        t.join(&ali, now).unwrap();
+        let mut req = 0;
+        for _ in 0..20_000 {
+            run_until_human(&mut t, &mut now);
+            if t.stage() == Stage::Finished {
+                return t;
+            }
+            let v = t.view(Some(1), now);
+            let mv = match v.game.as_ref().unwrap() {
+                GameView::Bura(b) => bot::bura_move(&b.deal).map(|cards| GameMove::Bura { cards }),
+                GameView::Durak(d) => bot::durak_move(&d.view).map(|action| GameMove::Durak { action }),
+            };
+            let mv = mv.unwrap_or_else(|| panic!("navbat odamda, lekin yurish yo'q: {:?}", v.pending));
+            req += 1;
+            t.apply(1, v.rev, req, mv, now).unwrap_or_else(|e| panic!("{game:?} seed {seed}: {e:?}"));
+        }
+        panic!("o'yin tugamadi");
+    }
+
+    #[test]
+    fn full_bot_games_finish() {
+        for seed in 0..12 {
+            for players in 2..=4 {
+                for game in [GameKind::Bura, GameKind::Durak] {
+                    let t = play_out(game, players, seed);
+                    let v = t.view(Some(1), Instant::now());
+                    assert_eq!(v.stage, Stage::Finished);
+                    assert!(v.pending.is_empty() && v.deadline_ms.is_none());
+                    if let Some(GameView::Bura(b)) = &v.game {
+                        let st = b.standings.as_ref().unwrap();
+                        assert_eq!(st.iter().map(|s| s.seats.len()).sum::<usize>(), players);
+                        assert!(b.last_deal.is_some());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn timeout_moves_then_autopilot_then_return() {
+        let mut now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let mut t = TableState::new("F".into(), settings(GameKind::Bura, 2, TableMode::Friends), &ali, fast(), Some(5))
+            .unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        let first = t.pending()[0];
+        let rev = t.rev();
+        let deadline = t.view(None, now).deadline_ms.unwrap();
+        assert!(deadline > 4000 && deadline <= 5000);
+        now += Duration::from_secs(5);
+        assert!(t.tick(now));
+        assert!(t.rev() > rev, "vaqt tugagach server yurdi");
+        assert_eq!(t.pending()[0], 1 - first, "navbat keyingisiga o'tdi");
+        assert!(!t.view(None, now).seats[first].as_ref().unwrap().autopilot, "bir marta hali avtopilot emas");
+
+        // Ikkalasi ham javob bermaydi: ikkinchi marta avtopilot yoqiladi va o'yin o'zi tugaydi.
+        run_to_end(&mut t, &mut now);
+        assert_eq!(t.stage(), Stage::Finished);
+        let v = t.view(None, now);
+        assert!(v.seats.iter().flatten().all(|s| s.autopilot));
+
+        // Qaytib kelgan o'yinchi avtopilotdan chiqadi.
+        t.join(&ali, now).unwrap();
+        assert!(!t.view(None, now).seats[0].as_ref().unwrap().autopilot);
+    }
+
+    fn run_to_end(t: &mut TableState, now: &mut Instant) {
+        for _ in 0..20_000 {
+            if t.stage() != Stage::Playing {
+                return;
+            }
+            let w = t.next_wake().expect("o'yin ketayotganda doim keyingi voqea bor");
+            *now = (*now).max(w);
+            t.tick(*now);
+        }
+        panic!("tugamadi");
+    }
+
+    #[test]
+    fn durak_timeouts_finish_game() {
+        let mut now = Instant::now();
+        let (ali, vali, gani) = (p(1, "Ali"), p(2, "Vali"), p(3, "G'ani"));
+        let mut s = settings(GameKind::Durak, 3, TableMode::Public);
+        s.passing = true;
+        let mut t = TableState::new("G".into(), s, &ali, fast(), Some(6)).unwrap();
+        for x in [&ali, &vali, &gani] {
+            t.join(x, now).unwrap();
+        }
+        run_to_end(&mut t, &mut now);
+        assert_eq!(t.stage(), Stage::Finished);
+    }
+
+    #[test]
+    fn leave_during_game_hands_seat_to_bot_and_rematch() {
+        let mut now = Instant::now();
+        let (ali, vali, gani) = (p(1, "Ali"), p(2, "Vali"), p(3, "G'ani"));
+        let mut t =
+            TableState::new("H".into(), settings(GameKind::Durak, 3, TableMode::Friends), &ali, fast(), Some(7))
+                .unwrap();
+        for x in [&ali, &vali, &gani] {
+            t.join(x, now).unwrap();
+        }
+        t.leave(3, now).unwrap();
+        assert!(t.view(None, now).seats[2].as_ref().unwrap().autopilot);
+        assert_eq!(t.humans_present(), 2);
+        assert_eq!(t.ready(1, now).unwrap_err().code, ErrorCode::NotFinished);
+        run_to_end(&mut t, &mut now);
+        assert_eq!(t.stage(), Stage::Finished);
+        t.ready(1, now).unwrap();
+        assert_eq!(t.stage(), Stage::Finished, "Vali hali tayyor emas");
+        t.ready(2, now).unwrap();
+        assert_eq!(t.stage(), Stage::Waiting, "G'ani o'rni bo'shadi, uchinchi o'yinchi kutiladi");
+        assert!(t.view(None, now).seats[2].is_none());
+        t.join(&gani, now).unwrap();
+        assert_eq!(t.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn bot_table_rematch_starts_immediately() {
+        let mut now = Instant::now();
+        let ali = p(1, "Ali");
+        let mut t =
+            TableState::new("I".into(), settings(GameKind::Durak, 2, TableMode::Bot), &ali, fast(), Some(8)).unwrap();
+        t.join(&ali, now).unwrap();
+        t.leave(1, now).unwrap();
+        t.join(&ali, now).unwrap();
+        run_to_end(&mut t, &mut now);
+        assert_eq!(t.stage(), Stage::Finished);
+        t.ready(1, now).unwrap();
+        assert_eq!(t.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn eliminated_bura_player_sees_no_cards() {
+        // 3 kishilik Bura: kimdir chiqib ketguncha o'ynaymiz, keyin uning ko'rinishini tekshiramiz.
+        for seed in 0..30 {
+            let mut now = Instant::now();
+            let ali = p(1, "Ali");
+            let mut t =
+                TableState::new("J".into(), settings(GameKind::Bura, 3, TableMode::Bot), &ali, fast(), Some(seed))
+                    .unwrap();
+            t.join(&ali, now).unwrap();
+            t.leave(1, now).unwrap(); // Alini ham bot boshqaradi
+            for _ in 0..20_000 {
+                if t.stage() != Stage::Playing {
+                    break;
+                }
+                let v = t.view(Some(1), now);
+                let GameView::Bura(b) = v.game.as_ref().unwrap() else { panic!() };
+                if b.out[0] && b.last_deal.is_none() || b.out[0] && !b.deal.finished {
+                    assert!(b.deal.hand.is_empty());
+                    assert_eq!(b.deal.hand_counts[0], 0);
+                    assert_eq!(b.deal.my_points, 0);
+                    return;
+                }
+                let w = t.next_wake().unwrap();
+                now = now.max(w);
+                t.tick(now);
+            }
+        }
+        panic!("30 ta seriyada Ali bir marta ham erta chiqmadi");
+    }
+}

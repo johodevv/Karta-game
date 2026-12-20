@@ -1,0 +1,11 @@
+//! KartaXona o'yin serveri: Telegram orqali kirish, WebSocket va stol aktorlari.
+//! Hujjat: `crates/server/README.md`.
+
+pub mod actor;
+pub mod app;
+pub mod auth;
+pub mod config;
+pub mod protocol;
+pub mod registry;
+pub mod table;
+pub mod ws;

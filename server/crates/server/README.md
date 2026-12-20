@@ -1,0 +1,160 @@
+# kartaxona-server
+
+O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, botlar va qayta ulanish. Qoidalar `kartaxona-core` da, bu yerda faqat stol boshqaruvi.
+
+## Tuzilma
+
+| Fayl | Vazifa |
+|---|---|
+| `auth.rs` | Telegram `initData` imzosini tekshirish, sinov uchun `dev:` kirishi |
+| `protocol.rs` | Mijoz va server xabarlari (JSON) |
+| `table.rs` | Bitta stol: o‘rinlar, o‘yin, taymer, bot, ko‘rinish. Tarmoqsiz, to‘liq testlangan |
+| `actor.rs` | Har stol alohida tokio vazifasi: buyruqlar navbat bilan bajariladi |
+| `registry.rs` | Stol kodlari, ochiq stollar ro‘yxati |
+| `ws.rs` | WebSocket ulanishi: kirish, cheklovlar, xabarlarni stolga uzatish |
+| `app.rs`, `main.rs` | HTTP marshrutlar va ishga tushirish |
+
+## Sozlama (muhit o‘zgaruvchilari)
+
+| Nomi | Standart | Ma’nosi |
+|---|---|---|
+| `PORT` | 8080 | Tinglanadigan port. Render o‘zi beradi |
+| `BIND` | 0.0.0.0 | Manzil |
+| `BOT_TOKEN` | yo‘q | @BotFather tokeni. Faqat hosting sozlamasida saqlanadi. Yo‘q bo‘lsa Telegram orqali kirish o‘chiq |
+| `DEV_LOGIN` | o‘chiq | `1` bo‘lsa `dev:7:Ism` bilan kirish mumkin. Faqat mahalliy sinov uchun |
+| `TURN_TIMEOUT_SECS` | 30 | Yurish vaqti, 10–120 |
+| `MAX_TABLES` | 2000 | Bir vaqtdagi stollar chegarasi |
+| `STATIC_DIR` | yo‘q | Berilsa shu papka `/` da beriladi (Mini App fayllari uchun) |
+| `RUST_LOG` | `info,tower_http=warn` | Jurnal darajasi |
+
+Token nomi aynan `BOT_TOKEN`, katta harflarda.
+
+## Marshrutlar
+
+| Yo‘l | Vazifa |
+|---|---|
+| `GET /health` | `{"ok":true,"version":"0.1.0","tables":N}`. UptimeRobot va Render tekshiruvi uchun |
+| `GET /ws` | WebSocket |
+| `GET /` | `STATIC_DIR` bo‘lsa Mini App, bo‘lmasa qisqa matn |
+
+## Protokol
+
+Har xabar bitta JSON obyekt, `type` maydoni bilan. Xabar 16 KB dan oshmaydi.
+
+### Kirish
+
+Ulangandan keyin 10 soniya ichida birinchi xabar:
+
+```json
+{"type":"hello","init_data":"<Telegram.WebApp.initData>"}
+```
+
+Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", token)`, `hash = HMAC_SHA256(secret, tartiblangan "kalit=qiymat" qatorlari)`. `auth_date` 24 soatdan eski yoki 60 soniyadan ko‘proq kelajakda bo‘lsa rad etiladi. Takroriy maydon, 8 KB dan uzun ma’lumot va 40 dan ortiq maydon rad etiladi. Javob:
+
+```json
+{"type":"welcome","player":{"id":15,"name":"Ali"},"invite":"AB23CD"}
+```
+
+`invite` — Mini App havolasidagi `startapp=join_AB23CD` dan olingan kod, bo‘lmasa `null`.
+
+### Mijoz → server
+
+| `type` | Maydonlar | Ma’nosi |
+|---|---|---|
+| `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing` | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi |
+| `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
+| `open_tables` | — | `public` stollar ro‘yxati |
+| `action` | `code`, `rev`, `req`, `move` | Yurish |
+| `ready` | `code` | O‘yin tugagach «yana o‘ynaymiz» |
+| `leave` | `code` | Stoldan chiqish |
+| `ping` | — | `pong` qaytadi |
+
+`move` ko‘rinishi:
+
+```json
+{"game":"bura","cards":["AS","10S"]}
+{"game":"durak","action":{"attack":["8H"]}}
+{"game":"durak","action":{"beat":{"attack":"8H","with":"10H"}}}
+{"game":"durak","action":{"transfer":["8C"]}}
+{"game":"durak","action":"take"}
+{"game":"durak","action":"done"}
+```
+
+- `rev` — mijoz ko‘rgan holat raqami. Mos kelmasa `stale` xatosi va yangi holat keladi.
+- `req` — mijoz har yurishda oshiradigan raqam. Oldingisidan katta bo‘lmasa `duplicate` qaytadi va yurish ikkinchi marta bajarilmaydi. Qabul qilingan oxirgi raqam holatda `your_req` bo‘lib keladi.
+
+### Server → mijoz
+
+| `type` | Ma’nosi |
+|---|---|
+| `welcome` | Kirish muvaffaqiyatli |
+| `state` | Stol holati (`table`), har o‘zgarishda |
+| `tables` | Ochiq stollar |
+| `error` | `code`, `message`, ba’zan `req` |
+| `left` | Stoldan chiqdingiz yoki stol yopildi |
+| `pong` | `ping` javobi |
+
+Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`.
+
+### Stol holati
+
+```json
+{
+  "code": "AB23CD", "game": "bura", "players": 2, "mode": "friends",
+  "penalty_limit": 12, "closed_discards": false, "passing": false,
+  "stage": "playing", "rev": 17,
+  "seats": [{"name":"Ali","bot":false,"autopilot":false,"connected":true,"ready":false}, null],
+  "you": 0, "your_req": 4, "pending": [1], "deadline_ms": 27400,
+  "game": {"game":"bura", "...": "..."}
+}
+```
+
+- `stage`: `waiting`, `playing`, `finished`.
+- `pending` — kimning yurishi kutilmoqda, `deadline_ms` — unga qolgan vaqt.
+- `game` Bura uchun: `deal_no`, `penalties`, `draw_debt`, `out` (seriyadan chiqqanlar), `deal` (o‘z qo‘li, boshqalarning karta soni, kozir, dasta, joriy yurish), `last_deal` (oxirgi tarqatish ochkolari va jarimalari), `standings` (tugaganda). Barcha o‘rin raqamlari stol o‘rinlari.
+- `game` Durak uchun: `view` (o‘z qo‘li, stol juftliklari, hujumchi, himoyachi, chegara, `taking`, `done`, `out`, `loser`).
+- Boshqa o‘yinchining qo‘li hech qachon yuborilmaydi. Yopiq tashlashda yutmagan kartalar ham yashiriladi.
+
+## Stol qoidalari
+
+| Holat | Server nima qiladi |
+|---|---|
+| Stol to‘ldi | O‘yin darhol boshlanadi |
+| Bot stoli | Qolgan o‘rinlar botlar bilan to‘ladi, boshqa odam kira olmaydi |
+| Yurish vaqti tugadi | Server xavfsiz yurish qiladi: Bura’da eng arzon kartalar, Durak’da himoyachi oladi, hujumchilar «tamom» deydi |
+| Ketma-ket 2 marta vaqt tugadi | O‘rinni bot boshqaradi (`autopilot`). O‘yinchi yurishi yoki qaytib kirishi bilan o‘chadi |
+| Ulanish uzildi | O‘rin saqlanadi, `connected: false`. `join_table` bilan qaytiladi |
+| O‘yin paytida `leave` | O‘rin botga o‘tadi. Kutish paytida o‘rin bo‘shaydi |
+| O‘yin tugadi | Hamma qolganlar `ready` bossa yangi o‘yin. Chiqib ketganlar o‘rni bo‘shaydi, bot stolida yangi bot keladi |
+| Stolda odam qolmadi yoki 10 daqiqa hech kim ulanmadi | Stol yopiladi |
+
+Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
+
+## Cheklovlar
+
+- Bitta ulanish bir vaqtda 4 tagacha stolda.
+- O‘rtacha 10 xabar/soniya, 30 tagacha portlash. Ko‘p oshirilsa ulanish uziladi.
+- Server har 25 soniyada ping yuboradi. 75 soniya hech narsa kelmasa ulanish yopiladi.
+- Mijoz xabarlarni o‘qimay qolsa (navbat 256 dan oshsa) ulanish yopiladi. Mijoz qayta ulanib to‘liq holatni oladi.
+
+## Hozircha yo‘q
+
+- Tanga tikish va daftar (5-bosqich). Hozir hamma stol tangasiz.
+- Holat xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi. Tanga daftari kelganda tikilgan tangalar bazada muzlatiladi va qaytariladi.
+- Kuzatuvchi rejimi.
+
+## Ishga tushirish va test
+
+```bash
+cd server
+DEV_LOGIN=1 cargo run -p kartaxona-server
+# boshqa oynada
+curl localhost:8080/health
+cargo test
+```
+
+Testlar:
+
+- `src/table.rs` — stol to‘lishi, chiqish, eskirgan va takroriy yurish, yashirin qo‘llar, 72 ta to‘liq o‘yin (Bura va Durak, 2–4 kishi), taymer va avtopilot, qayta o‘yin, seriyadan chiqqan o‘yinchi ko‘rinishi.
+- `src/auth.rs` — imzo, eskirgan va soxta ma’lumot, takroriy maydon, `dev:` faqat yoqilganda.
+- `tests/ws.rs` — haqiqiy WebSocket: kirish, `/health`, stol ochish, ochiq ro‘yxat, qo‘shilish, yurish, `stale`, `duplicate`, `illegal`, chiqish, bot stoli, qayta ulanish.
