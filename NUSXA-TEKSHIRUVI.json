@@ -1,0 +1,1953 @@
+{
+  "source": "C:\\Users\\johodev\\Documents\\Codex\\2026-12-20\\te",
+  "destination": "C:\\Users\\johodev\\Desktop\\kartaxona",
+  "mode": "copy; originals preserved",
+  "verifiedFileCount": 385,
+  "verifiedBytes": 157119583,
+  "phoneScreenshotCount": 249,
+  "userAttachments": [
+    {
+      "file": "codex-clipboard-fd6f48db-f3f8-4900-ab74-0f5e88ab8915.png",
+      "copied": true
+    },
+    {
+      "file": "codex-clipboard-7645fe5a-f0fe-4cf5-bceb-c2682675ef98.png",
+      "copied": true
+    }
+  ],
+  "files": [
+    {
+      "path": "outputs/Burkozel-tahlil.md",
+      "bytes": 10061,
+      "sha256": "a1e279109a6a1c3eb24533269eaae3179f77afb3ad22b79559e6243a5e7a8238"
+    },
+    {
+      "path": "outputs/Durak-tahlil.md",
+      "bytes": 4775,
+      "sha256": "c33ed95a70398cda4e59d69677bbf21f1688f36348e60850877865d8fa0a524a"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/app.js",
+      "bytes": 48909,
+      "sha256": "bcfe0abe9309e333f9ab1280d24681841d840b78a4189a277b3bbcbcb0be119b"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/10C.svg",
+      "bytes": 15307,
+      "sha256": "9754f017f022e088975ef3b32cdd087088c77b4b2b77e3dfe2554ca4c7c6d316"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/10D.svg",
+      "bytes": 17492,
+      "sha256": "47c7cd27aeabaea9d1cbfc491e1151f4c92364c7819b5c5a5e73e1a81fa788c2"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/10H.svg",
+      "bytes": 15988,
+      "sha256": "15880bbb866f07709b8804d522ec6efddaa03cc5c6d2165e6c14ccf946588072"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/10S.svg",
+      "bytes": 11475,
+      "sha256": "ec9104cfa7038f6dc315b47c546317eb2555b098ce9941ee3e5058e2da7f177b"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/6C.svg",
+      "bytes": 11196,
+      "sha256": "4e3c50dc57415651d212223c452ce7555e80f41739bc20ea7ff56f19b21e0a9f"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/6D.svg",
+      "bytes": 13880,
+      "sha256": "0539ebb73f07b326d32ccd69dfe802889d2a517d2654893521e3d09ff2dce1ae"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/6H.svg",
+      "bytes": 12828,
+      "sha256": "12aea20b64835b57d1e8e28d9852f35b581abe12531044df7eb7943a47303c29"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/6S.svg",
+      "bytes": 8246,
+      "sha256": "1d56cd429abc5feab9bbf2254cad434cb4e5e61e2e5ca4517ad341167047bf45"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/7C.svg",
+      "bytes": 11839,
+      "sha256": "7e684abdd50a76b6acff616a7dd3866392fc8daa8a2a616a642fcd024983de76"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/7D.svg",
+      "bytes": 14471,
+      "sha256": "913153ac472ee5a76f82e57b1aaede4f90a93f443ce80ddc78c202d151fc1708"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/7H.svg",
+      "bytes": 13313,
+      "sha256": "341b7075cc4cb32bd5e30d426adb1709e02f5a99b547d0de632f90d7c8ce2626"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/7S.svg",
+      "bytes": 8837,
+      "sha256": "49a910eab9963fa75825eb5dab9613d5e33ae903580a050c32149c67c9883d41"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/8C.svg",
+      "bytes": 12486,
+      "sha256": "8f5b28dd1c3321e1511f6ecf32c184b3134bf3dceda6fd6e3bb034ad2c0468c8"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/8D.svg",
+      "bytes": 15058,
+      "sha256": "dbe912366f941332b7b07c032fbbe927e09d616c37245149a26df03bc6ccbed2"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/8H.svg",
+      "bytes": 13800,
+      "sha256": "b8989945296253cdf3029d892ef05bdca90aa2b2f1fa5fe2b6d018e0d6c20412"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/8S.svg",
+      "bytes": 9434,
+      "sha256": "0429e775b7efef53153f51f00b2780c96a2f355f0bed0ba8fb520ff697b52b07"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/9C.svg",
+      "bytes": 13775,
+      "sha256": "75b7b087ca1d94d9e2605cf40fbdf76a1f28961b6786e780d89c2057ada60971"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/9D.svg",
+      "bytes": 15692,
+      "sha256": "907c8ea6a27bda9ebadebf50ca50fa7103a671366b99966cb61c0ac003ac116c"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/9H.svg",
+      "bytes": 14307,
+      "sha256": "a37373029883529c1be9aa46d142ced3dd3ab76b5bcb9f50098fb643976aea2c"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/9S.svg",
+      "bytes": 10022,
+      "sha256": "168238e0988fc7f53e85fabcd11dc2d94f08e49a414202a501a8f10b32e44af2"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/AC.svg",
+      "bytes": 11382,
+      "sha256": "8ec005af6f67d04144486bd23dc11648813db121a1854c7b99ca120221290ee3"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/AD.svg",
+      "bytes": 11897,
+      "sha256": "099c44595399d54fcfa8eca216a8a7a5b65a5c11bfabe3d64c1abf24d1ed54b8"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/AH.svg",
+      "bytes": 12149,
+      "sha256": "de2ecf580d30c30930ae3a7249c61b9215c12d3718cb9d8a3d57b07e83d6be2e"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/AS.svg",
+      "bytes": 24279,
+      "sha256": "2e107bcfff5a06c66e4cebfca8e432720840974cab0900db1239de48fb832bb0"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/CONTRIBUTORS.md",
+      "bytes": 391,
+      "sha256": "bff69c1ea28aab18c5689f0909807d92c14b07b35006d05f064d27f6c46400cf"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/JC.svg",
+      "bytes": 460477,
+      "sha256": "bcc2997dce357462ed367d7ffca91ba6d73441b6e49614d17b112658ee9f1434"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/JD.svg",
+      "bytes": 404218,
+      "sha256": "06da71ee248264bac1f98a370cbe495e0674dbd71aceff933b97ddfa1d5de659"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/JH.svg",
+      "bytes": 630767,
+      "sha256": "31d34eb3200d21a3ef6f81066a1aec877a91e4da7520e57cfa2cc0d33a4836e3"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/JS.svg",
+      "bytes": 702466,
+      "sha256": "90588d5da12a36b89988ce5f46cc45cf0f16e39dee18a26a39b9b04f879c81cb"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/KC.svg",
+      "bytes": 1135499,
+      "sha256": "f1d0c8c22a629db51f440e5605f8bd351213a3d35ace516bdba5b395b02064e9"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/KD.svg",
+      "bytes": 665644,
+      "sha256": "f778c231173f45924941133969c02d0bcd75c777396df351e6d823e7a0a36c08"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/KH.svg",
+      "bytes": 775176,
+      "sha256": "416b0907601ecd1e692cd32fbe0b4c3d0b035991ca236f5f113b150368d80e45"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/KS.svg",
+      "bytes": 410382,
+      "sha256": "5902f595c43d78096b9a053bf8f7f7ca24646c1c887b3b6b5b685416907d81e5"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/QC.svg",
+      "bytes": 1116945,
+      "sha256": "6d51fe2e418a7b16c97dc9130de55658ebaac2400fe71bb3e9024e5752500d93"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/QD.svg",
+      "bytes": 373498,
+      "sha256": "1057fab72f1e62ae4fdbbc5976fd894742053648300f37278db778983f22fdbb"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/QH.svg",
+      "bytes": 622378,
+      "sha256": "c2731e8410e4e2b11f547c8736011291ef70dad599e1334940735f1dbb9fea20"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/QS.svg",
+      "bytes": 435695,
+      "sha256": "20fb4a145eb6b834b048c2feeb1589bb0959dd1f5b2b887110c65cebefe5a984"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/SOURCE.md",
+      "bytes": 349,
+      "sha256": "46a4f4a81b1a8007add24f6b020ac6f435f6c0459561de6de2334df84bb4f6ec"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/cards/UPSTREAM-README.md",
+      "bytes": 3380,
+      "sha256": "a232ae2f7e70ac0f52a69b8cce31cf152a3c8f4eb0bd2e6be477621ad0f0cbe9"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/GENERATED-ASSETS.md",
+      "bytes": 2605,
+      "sha256": "e6b8291f3f346cb392cb10ade7801b02866bfa3d94dbdbf8cd98cf0166d62278"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/king-portrait.png",
+      "bytes": 4441790,
+      "sha256": "94b5524ad6908abe9c6767d8178571686bd99c594ff23e2185cbdbe1eaaa7763"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/ornate-table.png",
+      "bytes": 3320009,
+      "sha256": "3ddb14ea4f355d126f4ecaa402ede15aa4efee7bc1055c69f2b95641fad01959"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/assets/wood-table.png",
+      "bytes": 2853071,
+      "sha256": "00edf1eb5087bb64133ee754c16a4dd3d6171083fb42adbd0e5741f298ea36cb"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/cards.css",
+      "bytes": 795,
+      "sha256": "770d6952ff81b09bb0151d8bb9bf749519cfbed4dbb247c8fa74ebcf3eae723f"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/classic.css",
+      "bytes": 36930,
+      "sha256": "e529f5013fbf73d875305138e5cc15f0420c99cf97995ac9cc5d1a2e13437b40"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/classic.js",
+      "bytes": 15555,
+      "sha256": "332318d076b527521069bd1eab057d5323336ceb61d85d595dc95ba2b3d97e3d"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/desktop.png",
+      "bytes": 2023316,
+      "sha256": "cbfb7cf26ccf83c586110fa0ebfd7d5ebd7e9a5a524adaaac540de5532df06f3"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/index.html",
+      "bytes": 694,
+      "sha256": "04021b682d87818824c707fd428cf628c9d63a2e9870eb03653ab4643ca7466e"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/koloda.html",
+      "bytes": 2205,
+      "sha256": "27be7b14f3cfbcaffdf026765fba585fde604ed67e7c014d7772e29496a56e3e"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/koloda.png",
+      "bytes": 470562,
+      "sha256": "a3b9d43f2f044d59030251ccc71f22e82918bdf56b85e46349de21bf47e03695"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/onlayn.png",
+      "bytes": 344270,
+      "sha256": "b1c22c4caf6215542edca9b4f569ecce5237da4d3d024e6d170b86288eed6002"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/oyin-stoli.png",
+      "bytes": 600371,
+      "sha256": "001714f4b5eb4e2dfa6516bde9a5e8a409ae18b6c5226fbfdb1ab03e967d4e23"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/README.md",
+      "bytes": 2787,
+      "sha256": "a3070ecb7337090f65e52da699131bdab40bc5993dceff8421917745eb73f205"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/style.css",
+      "bytes": 32449,
+      "sha256": "31811f0de4b2e6f7a8d80cabfa61d62a44b5a3f2067e196eb03de83495bd0fe0"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/telefon.png",
+      "bytes": 533790,
+      "sha256": "931941f5b1f4863083a6bc105b6845f880999cabc7d00eaaebdb88d4e98ef2b9"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn/yotiq-menyu.png",
+      "bytes": 590293,
+      "sha256": "74d37451e6f916b753ba6efada2359c2d706bfc56db70939d19944511482c469"
+    },
+    {
+      "path": "outputs/KartaXona-dizayn.zip",
+      "bytes": 18680200,
+      "sha256": "bfc083357135b8eb01b945c5724188f10ac0541cab4003dff47a037d0ad75191"
+    },
+    {
+      "path": "outputs/KartaXona-TZ.md",
+      "bytes": 36545,
+      "sha256": "8b7686a0bb64531b11e02cdb3ae52c3b319e2aaaed4ac124b10fdcf84b17235f"
+    },
+    {
+      "path": "outputs/LOYIHA-QOLLANMA.md",
+      "bytes": 2716,
+      "sha256": "bdfa973f343556146aa67efc19de9076fc875f7a7cc2c4b8ccbd08489e26bb51"
+    },
+    {
+      "path": "outputs/SUHBAT-VA-QARORLAR.md",
+      "bytes": 15422,
+      "sha256": "9ce4eb46a57ef39da0bfb85f829b015f4f3b37a71abe81d8abc6afd737b237bb"
+    },
+    {
+      "path": "outputs/tahlil-rasmlar/durak-stol-yaratish.png",
+      "bytes": 384091,
+      "sha256": "5eaadf3eb9c37973fe77598095f3450187b05bb211c174bf72c3cbd5ccca95ac"
+    },
+    {
+      "path": "outputs/tahlil-rasmlar/durak-xato-yurish.png",
+      "bytes": 417363,
+      "sha256": "05a31630f8f3efb76c81d3cd5aafec12b8edb49201003c901fc3fb076d0e46b3"
+    },
+    {
+      "path": "outputs/tahlil-rasmlar/durak-yopish.png",
+      "bytes": 405087,
+      "sha256": "676331ab6e0e41904333f838df6081edf9b325ffd3c7a9a6ddb71b288ce7ca57"
+    },
+    {
+      "path": "work/Dasta/identity.py",
+      "bytes": 1574,
+      "sha256": "6d96919b4655ea62e15eb976da480162540ab2ab3a4907c2e9468843dfe49018"
+    },
+    {
+      "path": "work/Dasta/rooms.py",
+      "bytes": 4940,
+      "sha256": "4fc1aa90025fed11b0023d022800a9e1fec704ed031564fb5fca784f996a03c6"
+    },
+    {
+      "path": "work/Dasta/tests/test_auth.py",
+      "bytes": 1297,
+      "sha256": "e792f1fc9a2f320af51e705c7fe105f16ab8f33281723b169258d7be53bdfb26"
+    },
+    {
+      "path": "work/Dasta/tests/test_rooms.py",
+      "bytes": 2625,
+      "sha256": "d5960b1b23af929164d1cf474bc8c4800956a09a15f65447fbaa158fea82b7c1"
+    },
+    {
+      "path": "work/dizayn-qa/__pycache__/inspect.cpython-312.pyc",
+      "bytes": 3968,
+      "sha256": "c782fc47ba5c0ea09cd3e2a12370f3708287977ae04348062730143396d2f49f"
+    },
+    {
+      "path": "work/dizayn-qa/capture_design.py",
+      "bytes": 2436,
+      "sha256": "888ba1575379030cee44147838960095e5dcf1a43c5c3c080f8e62b471ae2e38"
+    },
+    {
+      "path": "work/dizayn-qa/classic-1440x900.png",
+      "bytes": 2017379,
+      "sha256": "9afa5a70529f6462ec75b04c2cac286be64aa3ad49889489203c922595e26358"
+    },
+    {
+      "path": "work/dizayn-qa/classic-360x640.png",
+      "bytes": 391516,
+      "sha256": "bb8df85b519d5411dd4c70aa667bf0a686c0ab6fc8a48c1091c2244aadb8c7c7"
+    },
+    {
+      "path": "work/dizayn-qa/classic-390x844.png",
+      "bytes": 528026,
+      "sha256": "030679827e7c649367dc926ada702baf1cccddf89083656fb299aefa0b031899"
+    },
+    {
+      "path": "work/dizayn-qa/classic-640x360.png",
+      "bytes": 373907,
+      "sha256": "33eba15896b35e2f8de28518b6b5b03d70d64e8d59c07cb5e91ec67499d6ca8e"
+    },
+    {
+      "path": "work/dizayn-qa/classic-844x390.png",
+      "bytes": 582478,
+      "sha256": "6e5161c3017d5bb06a559f7aa5478a64784ba44cd9fb661e7749c5a0b07f8341"
+    },
+    {
+      "path": "work/dizayn-qa/classic-beaten.png",
+      "bytes": 572106,
+      "sha256": "d3ca1aef3e9f1873cc830b11c0202330fc2080db82d2227a8f9cdef9fb2f4868"
+    },
+    {
+      "path": "work/dizayn-qa/classic-bura-play.png",
+      "bytes": 595213,
+      "sha256": "b6e32d0f9440dec143008c8294041f4b3ff8cb7b4a62dfee6c23ecec066f273e"
+    },
+    {
+      "path": "work/dizayn-qa/classic-bura.png",
+      "bytes": 615400,
+      "sha256": "9d86028d32e48ca4c1668b19a23b254c954417cf993871974fff2e9aaeb47b11"
+    },
+    {
+      "path": "work/dizayn-qa/classic-desktop.png",
+      "bytes": 2023316,
+      "sha256": "cbfb7cf26ccf83c586110fa0ebfd7d5ebd7e9a5a524adaaac540de5532df06f3"
+    },
+    {
+      "path": "work/dizayn-qa/classic-durak.png",
+      "bytes": 599548,
+      "sha256": "fa9eba42b89455a2167faf46ff9a623f1245306236e52119f9e80ab3670b2dd4"
+    },
+    {
+      "path": "work/dizayn-qa/classic-evidence.json",
+      "bytes": 3248,
+      "sha256": "42168013953603c6eacbdadadae48d2f09041f06d2b5da9f74f0619466431656"
+    },
+    {
+      "path": "work/dizayn-qa/classic-four-player.png",
+      "bytes": 576352,
+      "sha256": "5f1d1d2924bd660290e8c8d1e7cb8ed1847c3a69a4f485b331bc24ad755a9299"
+    },
+    {
+      "path": "work/dizayn-qa/classic-landscape.png",
+      "bytes": 590042,
+      "sha256": "ae65c4ccfbe4057a35b6d8585c3912c23bb490fe48323b744a092c81e5e7c972"
+    },
+    {
+      "path": "work/dizayn-qa/classic-lobby-empty.png",
+      "bytes": 168354,
+      "sha256": "4679d7e7282a3f473d003b56cbbd786be5cec3ec1aee9222b11491005e9d1f6c"
+    },
+    {
+      "path": "work/dizayn-qa/classic-online-final.png",
+      "bytes": 344270,
+      "sha256": "b1c22c4caf6215542edca9b4f569ecce5237da4d3d024e6d170b86288eed6002"
+    },
+    {
+      "path": "work/dizayn-qa/classic-online.png",
+      "bytes": 350405,
+      "sha256": "2d2cb7dfe30dd898e69a24047acd61d67d4b58e4612b3b698b48120b9efc06d6"
+    },
+    {
+      "path": "work/dizayn-qa/classic-passing.png",
+      "bytes": 583169,
+      "sha256": "5b12b475bbe03939a2471ecd84711fae932924b00939bf117d4d34d6c30a6834"
+    },
+    {
+      "path": "work/dizayn-qa/classic-portrait-table.png",
+      "bytes": 283585,
+      "sha256": "43e6f5a985bcfb446277da01815ab3bb487e2abe58231e37c44bd33cf4f80050"
+    },
+    {
+      "path": "work/dizayn-qa/classic-portrait.png",
+      "bytes": 590477,
+      "sha256": "3d26ec797767c19298c4523ee3210a372d8accf6370e665966e7e66ec2edcd14"
+    },
+    {
+      "path": "work/dizayn-qa/classic-readme.md",
+      "bytes": 2787,
+      "sha256": "a3070ecb7337090f65e52da699131bdab40bc5993dceff8421917745eb73f205"
+    },
+    {
+      "path": "work/dizayn-qa/classic-rotation.png",
+      "bytes": 283839,
+      "sha256": "5b8db75cc0df0f349458e10cdc456a0c55ff20206023ef7ca8d7b5e87c55639a"
+    },
+    {
+      "path": "work/dizayn-qa/classic-search.png",
+      "bytes": 197414,
+      "sha256": "c58fef1de9519cfaa638e5e97e0440a8bc000d4b84a95f80c54feca5d78db295"
+    },
+    {
+      "path": "work/dizayn-qa/classic-setup.png",
+      "bytes": 204019,
+      "sha256": "461cddc7a99c89627029c5455d00c3da7fb64d4ca4f38167280e71b4c3583896"
+    },
+    {
+      "path": "work/dizayn-qa/classic-share-fallback.png",
+      "bytes": 157743,
+      "sha256": "b1efc88998c22fcc786e7450714cd8d71e863ac6e311c4225b7e2cb4c6ae7709"
+    },
+    {
+      "path": "work/dizayn-qa/classic-tests.json",
+      "bytes": 395,
+      "sha256": "2f8cbd3d1f0ffc7a38e470c097ea4cd90353025a0772ef81fbf3a67d771fe458"
+    },
+    {
+      "path": "work/dizayn-qa/classic_assets_check.py",
+      "bytes": 1672,
+      "sha256": "404d9c447b79daf423aa1db5281bd57d0ac2e81430fd1bfc86d3c69561949567"
+    },
+    {
+      "path": "work/dizayn-qa/classic_capture.py",
+      "bytes": 2000,
+      "sha256": "246c838fb96bbbf7ba8a37161a8bd72b2ce946c428b75c75e73f10ebe381e7e7"
+    },
+    {
+      "path": "work/dizayn-qa/classic_verify.py",
+      "bytes": 6297,
+      "sha256": "777cb78f85a4bae5858c2cddd0cc093b92bc70b225a44404e08ae937cb73c704"
+    },
+    {
+      "path": "work/dizayn-qa/connection.png",
+      "bytes": 96247,
+      "sha256": "942632a9d31ed482d00ca3b7e1d0d9ff906c1d6a2573403103cbf444ca698828"
+    },
+    {
+      "path": "work/dizayn-qa/contract.md",
+      "bytes": 1745,
+      "sha256": "d9d27e7b8d4629238fdc03568cb24f6ebb5bb72eb8c5d26d0892df58d74120be"
+    },
+    {
+      "path": "work/dizayn-qa/covered.png",
+      "bytes": 116248,
+      "sha256": "205c8ca20f0f13018bfeb90a02322f7f2b0b210f43ed72b2a07497719b614921"
+    },
+    {
+      "path": "work/dizayn-qa/desktop.png",
+      "bytes": 473080,
+      "sha256": "952977f0819393b3606c6498e8be7489b3ccc7a0ad78eb4bc814a0eb95da8d21"
+    },
+    {
+      "path": "work/dizayn-qa/empty-partial-lobby.png",
+      "bytes": 108781,
+      "sha256": "2c2b4a5b7771cc3ae771c37ac9dec97df18df18275472d6d0af21550a7121d75"
+    },
+    {
+      "path": "work/dizayn-qa/evidence.json",
+      "bytes": 3048,
+      "sha256": "893f0972bbefa3596a2fef9f2aa9f624e58aa3d52623e11bd1d9fcb2d7af8e35"
+    },
+    {
+      "path": "work/dizayn-qa/fetch_classic_cards.py",
+      "bytes": 1491,
+      "sha256": "a0eb3c2e725c817f3988cffbc5b0b0844fbf60d8e8f87d2a9d1212c838417b99"
+    },
+    {
+      "path": "work/dizayn-qa/loading.png",
+      "bytes": 110958,
+      "sha256": "0e6d2d8e0190c2842d5b8e06d6aa28508210ba2c0663e5c46ee1a691acc04266"
+    },
+    {
+      "path": "work/dizayn-qa/lobby.png",
+      "bytes": 107048,
+      "sha256": "19f7c64b3d376efce0d3a513059fe8298d6d27841925502324680cae5f73caa5"
+    },
+    {
+      "path": "work/dizayn-qa/mobile.png",
+      "bytes": 187872,
+      "sha256": "9d5f1f65441e9b72702ed64f9804274aa39508ca4cdd5996138e2bf6f79b9af7"
+    },
+    {
+      "path": "work/dizayn-qa/package_handoff.py",
+      "bytes": 7827,
+      "sha256": "6f94c32c368b5dfa3359b18f72cbc3057e11737eff5fd968a9a7c248b682d67b"
+    },
+    {
+      "path": "work/dizayn-qa/polish.py",
+      "bytes": 1841,
+      "sha256": "b167cd754d9b0f98ece6e0fff6261ed8c5dcf76bbcc6519de9bfde4ef8c1289e"
+    },
+    {
+      "path": "work/dizayn-qa/premium.png",
+      "bytes": 106046,
+      "sha256": "cc1f5f0b0b94ea0dde19b2494b4d43142c1d539d0666074dab7c7d92d8b8a8aa"
+    },
+    {
+      "path": "work/dizayn-qa/profile.png",
+      "bytes": 37638,
+      "sha256": "a3b75c6bb5e52d2b37e2a39ed3ab338a3bbdfbca150ded0483c198c701170e5e"
+    },
+    {
+      "path": "work/dizayn-qa/refine.py",
+      "bytes": 493,
+      "sha256": "17d276ea5955ce91547a9007039aa801c786f6340ba812fc60fc18ae007228d2"
+    },
+    {
+      "path": "work/dizayn-qa/result.png",
+      "bytes": 107061,
+      "sha256": "1003f2cec43c7bf9182200a6168713faedd1b62e55baab6e87eddc35244f8ea1"
+    },
+    {
+      "path": "work/dizayn-qa/rewards.png",
+      "bytes": 44942,
+      "sha256": "302243e80b21a6b230d34f05961bd91d45303c7eae433ad2d85471a46bad963a"
+    },
+    {
+      "path": "work/dizayn-qa/setup.png",
+      "bytes": 113711,
+      "sha256": "5011b54444f441328904a99f75ccf2eb34829e207c227ab8b05887ec588592d8"
+    },
+    {
+      "path": "work/dizayn-qa/share-fallback.png",
+      "bytes": 111591,
+      "sha256": "405ad1883740859d0c515af30597216abb7c78183aeb719414f56d0bdddcef3b"
+    },
+    {
+      "path": "work/dizayn-qa/small.png",
+      "bytes": 178468,
+      "sha256": "703282d4bf04896ef18a32fc91faab1b85e994e85ce80545a9e3fb9e50fa7bbe"
+    },
+    {
+      "path": "work/dizayn-qa/success.png",
+      "bytes": 108410,
+      "sha256": "f029922968ce7ea0c71f26c9920c7b740b91c7ac7374e638a813adafced10ed0"
+    },
+    {
+      "path": "work/dizayn-qa/table.png",
+      "bytes": 118984,
+      "sha256": "00ff85ab34422cad137df44ce02205d931530134261f44f8f0491d0d1ea9b967"
+    },
+    {
+      "path": "work/dizayn-qa/test-results.json",
+      "bytes": 705,
+      "sha256": "f835bafe7657dfe5d68f911354b008b896125473532644dd041317111b338d45"
+    },
+    {
+      "path": "work/dizayn-qa/verify_design.py",
+      "bytes": 7442,
+      "sha256": "02cb5a779d5aa13bc4f192a13dda560939cae8956b43a35f41237e2695184407"
+    },
+    {
+      "path": "work/dizayn-qa/viewport-1440x1000.png",
+      "bytes": 476001,
+      "sha256": "6b9f9ea3eb8cd014aa4b250dfe3c137c5569458ac6268704df3a908d272262a6"
+    },
+    {
+      "path": "work/dizayn-qa/viewport-360x640.png",
+      "bytes": 181763,
+      "sha256": "7ad59ab76b990e30807ead7ed564eb2454bb37aa4bca177702f902969f0a9373"
+    },
+    {
+      "path": "work/dizayn-qa/viewport-390x844.png",
+      "bytes": 190197,
+      "sha256": "da4b78c1a2a5d7a428c51ccf81808a882bdd937c9a5d209d64e95790eb041e2f"
+    },
+    {
+      "path": "work/dizayn-qa/welcome.png",
+      "bytes": 115215,
+      "sha256": "94f1ff87ea49b9ddf29a622a7d6c9234dda887ad70e488d07e5780153ce7ab67"
+    },
+    {
+      "path": "work/dizayn-qa/wrong-move.png",
+      "bytes": 119369,
+      "sha256": "49f4c4b1ca4acf3324e9080408922fb46b000fa7a8646e683980ac3de3c69682"
+    },
+    {
+      "path": "work/dizayn-v1/app.js",
+      "bytes": 48909,
+      "sha256": "bcfe0abe9309e333f9ab1280d24681841d840b78a4189a277b3bbcbcb0be119b"
+    },
+    {
+      "path": "work/dizayn-v1/index.html",
+      "bytes": 537,
+      "sha256": "5c95311422dc679163d1355eee522dae47ea75121be3c9af5e78893d02799cf8"
+    },
+    {
+      "path": "work/dizayn-v1/style.css",
+      "bytes": 32449,
+      "sha256": "31811f0de4b2e6f7a8d80cabfa61d62a44b5a3f2067e196eb03de83495bd0fe0"
+    },
+    {
+      "path": "work/qa/contract.md",
+      "bytes": 968,
+      "sha256": "58d09a5a8d8af8ee87c147c7ebea3ca44a1ce23ef66c2c473e8ced5775948325"
+    },
+    {
+      "path": "work/telefon/ad.png",
+      "bytes": 122308,
+      "sha256": "5bc845ef3357e4816d5faadea7231ea424c3dffae089be5d53a52fae1133810a"
+    },
+    {
+      "path": "work/telefon/ad10.png",
+      "bytes": 353242,
+      "sha256": "993fec91d63a1327ff34a4e5858bf8e0cf51c5569a51a89604f25400e5b02028"
+    },
+    {
+      "path": "work/telefon/ad11.png",
+      "bytes": 353225,
+      "sha256": "b7efcb170bb74986a2ec33fd88180c2707e8832da80d8d559ce2c73c852a8711"
+    },
+    {
+      "path": "work/telefon/ad12.png",
+      "bytes": 353112,
+      "sha256": "fc17ca66e4aed734d47795e077be096f21d5067b6c220e67a45ff4b6fcde7bd0"
+    },
+    {
+      "path": "work/telefon/ad2.png",
+      "bytes": 136543,
+      "sha256": "17fa9cfb107ce005b6b0e34dcca0d46ca545e43c8ef6606e174a80da117633ca"
+    },
+    {
+      "path": "work/telefon/ad3.png",
+      "bytes": 164361,
+      "sha256": "b788cd74096a6288225c9a52a03b5b3daaa72832694e7f3697486060da0e873f"
+    },
+    {
+      "path": "work/telefon/ad4.png",
+      "bytes": 165087,
+      "sha256": "4732e8a9efd868ba914d197637e2a6f6bdc1bc14b112f94313e547fbb2cf918b"
+    },
+    {
+      "path": "work/telefon/ad5.png",
+      "bytes": 351476,
+      "sha256": "054270f97a044eeeb81a40ec591ab2a20d1cd969ca6793d64e347ef8d4a2bc5b"
+    },
+    {
+      "path": "work/telefon/ad6.png",
+      "bytes": 351586,
+      "sha256": "895b11e2d6e27d1e90c90c0683060fa51ab5205d3e8094877335a577636a628e"
+    },
+    {
+      "path": "work/telefon/ad7.png",
+      "bytes": 353466,
+      "sha256": "bdc428fa2162718abf198ded5ed7eb3700f3b28f20888d4fd371db1983e5e784"
+    },
+    {
+      "path": "work/telefon/ad8.png",
+      "bytes": 352596,
+      "sha256": "2cd4d84847a75fd30b31ef334337087f11f5b460375b20aa047fe2bbfd8f26a3"
+    },
+    {
+      "path": "work/telefon/ad9.png",
+      "bytes": 351354,
+      "sha256": "3a9384206fcf12a41eb6b493c5dc0f8ce43acd255179cf56d44cdc67d95c703a"
+    },
+    {
+      "path": "work/telefon/adbal.png",
+      "bytes": 273478,
+      "sha256": "39f5348f1af9c5d43c476a969d8373c3e92e0dbd734bbbc29fc0faf47567e8be"
+    },
+    {
+      "path": "work/telefon/admenu.png",
+      "bytes": 453007,
+      "sha256": "86966fdfb7eac7a69738c9e9165fecdbde5025576c82325a10d97a5ba80efd3f"
+    },
+    {
+      "path": "work/telefon/adreturn.png",
+      "bytes": 58552,
+      "sha256": "205f6e8b63ae19d2614d574f5d555180b18f68310de99098f3973cd5ac7d062b"
+    },
+    {
+      "path": "work/telefon/after1.png",
+      "bytes": 528430,
+      "sha256": "3eac4c33b30dee20b91afb43d137c8d5a6cc933d315314cb996c0835820dac1b"
+    },
+    {
+      "path": "work/telefon/all.png",
+      "bytes": 313228,
+      "sha256": "7bdfdefcaf8c9e79ce00b25ee1aacb18df5aa962ce6c45823506feb304b0399e"
+    },
+    {
+      "path": "work/telefon/at.png",
+      "bytes": 284710,
+      "sha256": "7e062ee0dc3f71ca61a06d85091b217d2f2c809009d777ab62a8682e740bb44c"
+    },
+    {
+      "path": "work/telefon/audio.png",
+      "bytes": 576315,
+      "sha256": "2815c9f3255c6beb2760b62f08f7d5649435d1acb8d0ebc6dc056ac8a736e84c"
+    },
+    {
+      "path": "work/telefon/audio2.png",
+      "bytes": 581006,
+      "sha256": "f8e9579527db0a46607210957815ee61e7b772195da6e3c3c9fb3fda65b21e05"
+    },
+    {
+      "path": "work/telefon/avatar.png",
+      "bytes": 313057,
+      "sha256": "a682fa6eb97863af93b277be438485402779c5cd9e759d95c8ae888759ae80ac"
+    },
+    {
+      "path": "work/telefon/avback.png",
+      "bytes": 313255,
+      "sha256": "0913f2dba7ba3fc9e5dda3c0562b66ee9861d58019add539906bffb5f777a2c3"
+    },
+    {
+      "path": "work/telefon/box.png",
+      "bytes": 221995,
+      "sha256": "29ab1acce88ba919d06693d94bb8b7c51420a214b7421ada68a49c4934395fba"
+    },
+    {
+      "path": "work/telefon/bundles.png",
+      "bytes": 356471,
+      "sha256": "72de1731c8e86fd5fb6c198fe6792b6bafe435c519508959a9d154d240acb50d"
+    },
+    {
+      "path": "work/telefon/cards.png",
+      "bytes": 407788,
+      "sha256": "9b296f916abcf357b432b35b81d732c428d26bc43037418d92088f0bde8f8a66"
+    },
+    {
+      "path": "work/telefon/check.py",
+      "bytes": 1527,
+      "sha256": "1a898c3dcdde241884c16bbaddb76581754e5252b9e0ea3e32c95afb409b50bb"
+    },
+    {
+      "path": "work/telefon/checkbal.png",
+      "bytes": 291932,
+      "sha256": "98524e031bbca8f4dc6212e696a46bed86284d5f2843ef7297b6a19154f4d3f6"
+    },
+    {
+      "path": "work/telefon/chest.png",
+      "bytes": 209457,
+      "sha256": "1d59c3c96c539ebcf917e8b50456f3f256949564f11a25ef7d1b1df3dbd8b7e7"
+    },
+    {
+      "path": "work/telefon/chest2.png",
+      "bytes": 298093,
+      "sha256": "a87c981eb056e9e871cd6475a44836701f196f519f76ec0c91c4fe0411d3137b"
+    },
+    {
+      "path": "work/telefon/closed.png",
+      "bytes": 295009,
+      "sha256": "72de4028107de4381ca0eb9c323899e657ee4088de91286bffa051883ee20439"
+    },
+    {
+      "path": "work/telefon/closeR.png",
+      "bytes": 298158,
+      "sha256": "4c48452916a3e39a6137c24e490c8b059fb1290d56a1de75898363734e7440e5"
+    },
+    {
+      "path": "work/telefon/coins.png",
+      "bytes": 366607,
+      "sha256": "730f6c53d82f038b96207b297d8aed4e0bcd07f6cebb2812f35dc175abaa1a25"
+    },
+    {
+      "path": "work/telefon/coinsEnd.png",
+      "bytes": 367900,
+      "sha256": "c30f5335c1fc918fd42d747bf3706f272f8fe2fb382a7cf8998c58712fbc6994"
+    },
+    {
+      "path": "work/telefon/col2.png",
+      "bytes": 460489,
+      "sha256": "6b9a09585ac32a26eb5c156ae098dd7e02f8046656cc6de43e7f05121d0da0f5"
+    },
+    {
+      "path": "work/telefon/colAll.png",
+      "bytes": 482574,
+      "sha256": "a5a8b15381784f8b5690193b034c01c087d5999c31a098ec8bd177ff1552bb2b"
+    },
+    {
+      "path": "work/telefon/colEnd.png",
+      "bytes": 486835,
+      "sha256": "35fb51c8b6e59eba1c27b939e7b759407a4a109d6bf1d3f72355515720709a5c"
+    },
+    {
+      "path": "work/telefon/collection.png",
+      "bytes": 463209,
+      "sha256": "dc0725c6213a3d321b1a47177c8f149b458de857e09318f7f196ac58d2e2646a"
+    },
+    {
+      "path": "work/telefon/colReset.png",
+      "bytes": 484876,
+      "sha256": "7944a6ca28b2f19951bef1dd73981343367da75a860ec79f4fa73ca01f95a6b5"
+    },
+    {
+      "path": "work/telefon/create.png",
+      "bytes": 342840,
+      "sha256": "9ce99c313bd282524e40c03919122e9e12f79bd21e6ca178b5fd4176882ac232"
+    },
+    {
+      "path": "work/telefon/createH.png",
+      "bytes": 292008,
+      "sha256": "509411a068cb1cd2d66f6a9ccf1629a37bf6dbc1c6544f5b18d6033c909f6166"
+    },
+    {
+      "path": "work/telefon/createOpt.png",
+      "bytes": 244737,
+      "sha256": "bd0857712654dc5780e4b70449cf10fc383f06136d2f9e14b990c686f481f8a5"
+    },
+    {
+      "path": "work/telefon/createpriv.png",
+      "bytes": 218455,
+      "sha256": "74de8d6f5a73b59ce7bc78a7a8eadcd06df022148d65a0cecb40da35839a278d"
+    },
+    {
+      "path": "work/telefon/createTwo.png",
+      "bytes": 218455,
+      "sha256": "74de8d6f5a73b59ce7bc78a7a8eadcd06df022148d65a0cecb40da35839a278d"
+    },
+    {
+      "path": "work/telefon/crystals.png",
+      "bytes": 317709,
+      "sha256": "4c92e0abafbb332a1edb1a48403df27171321a5798d35c29030d39c142375598"
+    },
+    {
+      "path": "work/telefon/d2setup.png",
+      "bytes": 384231,
+      "sha256": "8a26c6d38a4398bd440fa21a74e9a9f8b7e38d6fa0b2c9b08e77318596704603"
+    },
+    {
+      "path": "work/telefon/d2start.png",
+      "bytes": 407429,
+      "sha256": "ca667203471db87bd3d8c4bafc5eba941bbb13d0ee5e7474f6d4ff423d43e763"
+    },
+    {
+      "path": "work/telefon/daily2.png",
+      "bytes": 222018,
+      "sha256": "b6a3797797ea9f0da1e2f191405ae287928f1e3704af184288b5518152691176"
+    },
+    {
+      "path": "work/telefon/daily3.png",
+      "bytes": 222972,
+      "sha256": "464fbe986afff20cb2fd0b9565dd8669c4208f7f246b0e44b01d226f6ba6fd1e"
+    },
+    {
+      "path": "work/telefon/dailyHelp.png",
+      "bytes": 265629,
+      "sha256": "bac2f7d90efe7750131a82b2e727fe18f35ae7c185972671ba58498c3de570b8"
+    },
+    {
+      "path": "work/telefon/dailyHelp2.png",
+      "bytes": 265298,
+      "sha256": "9c6237ca6db6d6e96dbc2e4a33aaef7171a9b33f52a7abaed602521b2274712d"
+    },
+    {
+      "path": "work/telefon/dattack.png",
+      "bytes": 398756,
+      "sha256": "7ddd70566f1778b6d122aa640561c5a5621a9406da34af2074dc4767e8da0d87"
+    },
+    {
+      "path": "work/telefon/dback.png",
+      "bytes": 410875,
+      "sha256": "285c63de432daf82635b80ba8cd95313fb3fb9493509f18f4747ef871a491e51"
+    },
+    {
+      "path": "work/telefon/dbeat.png",
+      "bytes": 405087,
+      "sha256": "676331ab6e0e41904333f838df6081edf9b325ffd3c7a9a6ddb71b288ce7ca57"
+    },
+    {
+      "path": "work/telefon/dcre2.png",
+      "bytes": 382143,
+      "sha256": "6a3da8e9bdc37b96a82aa77286536577501113f0dffe8808e50024f99dd32825"
+    },
+    {
+      "path": "work/telefon/dcreate.png",
+      "bytes": 384091,
+      "sha256": "5eaadf3eb9c37973fe77598095f3450187b05bb211c174bf72c3cbd5ccca95ac"
+    },
+    {
+      "path": "work/telefon/ddef.png",
+      "bytes": 401912,
+      "sha256": "ec942c548daf1a4c6d607eb727fd62f6bdbdffb99d9d44530912bdbf8c2c556f"
+    },
+    {
+      "path": "work/telefon/ddone.png",
+      "bytes": 407589,
+      "sha256": "41f3a65d19e52a738412a64eadf38a2809b3b2c93c8713023606146bec10ca1f"
+    },
+    {
+      "path": "work/telefon/ddrag.png",
+      "bytes": 401744,
+      "sha256": "28672cd085977faf4800540de2b479f7e4b0c018ae1decb1e5c6eb93ea429e3e"
+    },
+    {
+      "path": "work/telefon/decks.png",
+      "bytes": 347023,
+      "sha256": "2dd0aac7bf81c42803a0b3dfeb258298533a758abf95ac4c9b937e56e19f629a"
+    },
+    {
+      "path": "work/telefon/dend.png",
+      "bytes": 407849,
+      "sha256": "c538329b37d66c159fd30417a21afbb20434c6780b931183f678a8b84ce5c970"
+    },
+    {
+      "path": "work/telefon/dhelp.png",
+      "bytes": 384125,
+      "sha256": "d49007d9d81035a1587580909b03ccd2073bf5d8f5bb7ef12e51632000df3463"
+    },
+    {
+      "path": "work/telefon/dhold.png",
+      "bytes": 384125,
+      "sha256": "d49007d9d81035a1587580909b03ccd2073bf5d8f5bb7ef12e51632000df3463"
+    },
+    {
+      "path": "work/telefon/dhome.png",
+      "bytes": 362934,
+      "sha256": "ef476cf124ac7b55b6a2338b4aa53783347c4444ebc87e382ce0591bf4e7b50f"
+    },
+    {
+      "path": "work/telefon/dinvalid.png",
+      "bytes": 417363,
+      "sha256": "05a31630f8f3efb76c81d3cd5aafec12b8edb49201003c901fc3fb076d0e46b3"
+    },
+    {
+      "path": "work/telefon/dloaded.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/dloaded2.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/dloaded3.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/dnow.png",
+      "bytes": 362690,
+      "sha256": "3ee1f3fbc77e40068da120acadc6365c84021f2769ed78bc8d7c194207b67cee"
+    },
+    {
+      "path": "work/telefon/dpass3.png",
+      "bytes": 407913,
+      "sha256": "8aa80835eb126a240aceeb93ff2371e8e22b2612cf94d3a0d7c58d85910806bf"
+    },
+    {
+      "path": "work/telefon/dpassingcreate.png",
+      "bytes": 383845,
+      "sha256": "8f3b027fe0f26f64ca083223866d3e54c426fc393a14ec9c48e33ee80f7ec816"
+    },
+    {
+      "path": "work/telefon/dpdeal.png",
+      "bytes": 363010,
+      "sha256": "81ba531a61aff67d4c4705fdce409aa38abf7483a97ea0643a214b40ec9d6d1e"
+    },
+    {
+      "path": "work/telefon/dpgame.png",
+      "bytes": 400280,
+      "sha256": "ea4a272c2c4da53a0e39849e3ef9aeef503a19cb91acab72ee4a44b94f621439"
+    },
+    {
+      "path": "work/telefon/dpready.png",
+      "bytes": 407913,
+      "sha256": "8aa80835eb126a240aceeb93ff2371e8e22b2612cf94d3a0d7c58d85910806bf"
+    },
+    {
+      "path": "work/telefon/dpready2.png",
+      "bytes": 408674,
+      "sha256": "fa16f853264be7286d26b543f7a77af272e4cfe00e27b8f0af9c424daebe58a6"
+    },
+    {
+      "path": "work/telefon/dprivate.png",
+      "bytes": 246647,
+      "sha256": "b97551185dfadc8ed7b198afb9b41d674d25b7d2b3464d53b65c49caab4c9372"
+    },
+    {
+      "path": "work/telefon/dpstart.png",
+      "bytes": 408475,
+      "sha256": "90befba760aa9940806d088638b44af2b84b487b2454b65aaad72c2b34156c16"
+    },
+    {
+      "path": "work/telefon/dpwait.png",
+      "bytes": 409829,
+      "sha256": "0e863b3682ac5651bb2d7008fa1b454aaae73a9f61a6434dab963a28855889d7"
+    },
+    {
+      "path": "work/telefon/dready.png",
+      "bytes": 394855,
+      "sha256": "cf618c415acacd97257a184fd3900ecde87c73479b58c285bfd281b41ac1efb8"
+    },
+    {
+      "path": "work/telefon/drestart.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/drestart2.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/drestart3.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/dreturn.png",
+      "bytes": 90083,
+      "sha256": "df1b99c954eb7fb5e69e0624a26a69d4fa3a901de0a3d4601f7d163b1027ebde"
+    },
+    {
+      "path": "work/telefon/drules.png",
+      "bytes": 316127,
+      "sha256": "15b518573a77ed48cc758f5c24bd14e6c049c0bad90bdacfe96c4565d384008b"
+    },
+    {
+      "path": "work/telefon/drules2.png",
+      "bytes": 400280,
+      "sha256": "ea4a272c2c4da53a0e39849e3ef9aeef503a19cb91acab72ee4a44b94f621439"
+    },
+    {
+      "path": "work/telefon/dtake.png",
+      "bytes": 409324,
+      "sha256": "57bcabcc2d10d965f6370520f277506f3d734d90da539ee9e1c20bb7f81839fc"
+    },
+    {
+      "path": "work/telefon/dtheir.png",
+      "bytes": 401621,
+      "sha256": "9bfbef50f48e387145a3e835fa45c1cb5b58339d90108bee196efb3119eb074a"
+    },
+    {
+      "path": "work/telefon/dturn.png",
+      "bytes": 398822,
+      "sha256": "42c2b16a5828931542610a1044b2a8139ebacca14f9bb782a1e82cb190f37e18"
+    },
+    {
+      "path": "work/telefon/durak.py",
+      "bytes": 1584,
+      "sha256": "47632af7f447e287906e600a0035865a73f944267d9963b1e8d457b21dd5eaee"
+    },
+    {
+      "path": "work/telefon/dwait.png",
+      "bytes": 402208,
+      "sha256": "bd1d4e8803b3469aca728bb57a583344a190093650a209353cc49e90656be46a"
+    },
+    {
+      "path": "work/telefon/dwait2.png",
+      "bytes": 401920,
+      "sha256": "1cc8436f99e9a14639aac5e88841674cd8254873bf3aff629e9993d6ffb813c1"
+    },
+    {
+      "path": "work/telefon/epic.png",
+      "bytes": 223088,
+      "sha256": "262a6c4284262adfa1d4bc6bb651e8500897cb32d8533c9df695d0b4b3d92092"
+    },
+    {
+      "path": "work/telefon/epic2.png",
+      "bytes": 228684,
+      "sha256": "7cf1a8528a7ad7fc0edc12c6f95813e4c12f521c354f5425439acadff9b18620"
+    },
+    {
+      "path": "work/telefon/exit4.png",
+      "bytes": 581353,
+      "sha256": "4683562e928b1e38c0516a3fd9c2523f7608b33132758049efb901fe59eaa0a9"
+    },
+    {
+      "path": "work/telefon/eye.png",
+      "bytes": 460489,
+      "sha256": "6b9a09585ac32a26eb5c156ae098dd7e02f8046656cc6de43e7f05121d0da0f5"
+    },
+    {
+      "path": "work/telefon/faces.png",
+      "bytes": 242351,
+      "sha256": "26ef5cf8246bd615c72f9636018645c5ba4a39bed06f2ff1591a232f1395fe6e"
+    },
+    {
+      "path": "work/telefon/far.png",
+      "bytes": 484359,
+      "sha256": "da79263479db8391ff702626ef82574c8b6c1b68dc1684e5ce5959f71c1475a4"
+    },
+    {
+      "path": "work/telefon/filter.png",
+      "bytes": 229545,
+      "sha256": "cc4e19d90a58f501d167cb190080e4b4959eb5e0bdba726d110b1a635b0fca91"
+    },
+    {
+      "path": "work/telefon/four.png",
+      "bytes": 341489,
+      "sha256": "0bafb18046a54840f2c113d2de3766eed6de32d5ec79b15219b568f9f9fd7b2a"
+    },
+    {
+      "path": "work/telefon/fourGame.png",
+      "bytes": 562267,
+      "sha256": "5feebc83e8d808707bae9e94358fd20a298044de138aa62c090f0ae3e529350d"
+    },
+    {
+      "path": "work/telefon/fourNext.png",
+      "bytes": 560243,
+      "sha256": "997666a9e6bd3dc077bf9ba6419057f124094c2bda1bc2ef3d5a1faaf8bd3b0f"
+    },
+    {
+      "path": "work/telefon/fourPlay.png",
+      "bytes": 548253,
+      "sha256": "cd85faf1aa9fe41e3e93b130c0a3c334ee472b0133f200ee1e77977d24cdd93a"
+    },
+    {
+      "path": "work/telefon/free.png",
+      "bytes": 273478,
+      "sha256": "39f5348f1af9c5d43c476a969d8373c3e92e0dbd734bbbc29fc0faf47567e8be"
+    },
+    {
+      "path": "work/telefon/friendsEnd.png",
+      "bytes": 247784,
+      "sha256": "d33c36de4b4fe9c894b68070587010e4087e422330ced59204d35930a0b32cfe"
+    },
+    {
+      "path": "work/telefon/game.png",
+      "bytes": 530747,
+      "sha256": "ad265b6fc1fe766e120e623d3a7d73779066af1c073273f805267ecf0b4ffe85"
+    },
+    {
+      "path": "work/telefon/gamehelp.png",
+      "bytes": 520946,
+      "sha256": "3ccdeca3d75a6424e7a2e3ea27e39a5b4d2c02af796f0b22aabeaa502d5974b4"
+    },
+    {
+      "path": "work/telefon/games2.png",
+      "bytes": 449845,
+      "sha256": "78c727b0dae2f12021484f04202aa7423a9480fabda27d44943cd4689e6520b8"
+    },
+    {
+      "path": "work/telefon/hamb.png",
+      "bytes": 292276,
+      "sha256": "cee78758cc2a737dedd0547411114cbcf20effe0a83e0bb3b126fb771b264969"
+    },
+    {
+      "path": "work/telefon/home.png",
+      "bytes": 655937,
+      "sha256": "1ecdc8188d681c05ac48721ff0c9fa8d481fa5acccafdcb8bae9c6ed99c16ff2"
+    },
+    {
+      "path": "work/telefon/home2.png",
+      "bytes": 463899,
+      "sha256": "059bff4d18877a066242b709cd8e0a654234b8bfee4c4821de70e181c26abcd7"
+    },
+    {
+      "path": "work/telefon/info.png",
+      "bytes": 434102,
+      "sha256": "851ec5cd3c946e3d71aebeff047cf6ad34dd834a044ae5a24f2ab1b00c49283c"
+    },
+    {
+      "path": "work/telefon/leave3.png",
+      "bytes": 573803,
+      "sha256": "d0d0c53e2825c87b734b08288acc1cf06ed93a486ae70879c6513ced345a183e"
+    },
+    {
+      "path": "work/telefon/link.png",
+      "bytes": 298175,
+      "sha256": "096c55e01a021443729e4173f02d05d1fb61cddaede9a47c1e247f6f7fedfa83"
+    },
+    {
+      "path": "work/telefon/live1.png",
+      "bytes": 412524,
+      "sha256": "9da4bcfeb111229debbc1263ceb4918e9d43b673d51d9c1dc4c23d466c6c0a36"
+    },
+    {
+      "path": "work/telefon/live10.png",
+      "bytes": 525241,
+      "sha256": "040943f53325fa70887de1ef046b210cb94ad601d6f627a60f1fedaa19056f70"
+    },
+    {
+      "path": "work/telefon/live11.png",
+      "bytes": 525194,
+      "sha256": "27b34592212ee3116d899ac7df595a94ae60cbb16bc78da41bafb82bf1818812"
+    },
+    {
+      "path": "work/telefon/live12.png",
+      "bytes": 517310,
+      "sha256": "f1ef941ee9c36d45fdea3b8b2c12e63ddf4b0ee1e7ccad7a0b331dc389648ca9"
+    },
+    {
+      "path": "work/telefon/live13.png",
+      "bytes": 522918,
+      "sha256": "263a0651acd958df3606e234823af485f4c46692530994accdec82d05762a1c0"
+    },
+    {
+      "path": "work/telefon/live14.png",
+      "bytes": 515400,
+      "sha256": "d7f2e339ea48854bd824a84bb3c739da1ed41cf11ef48efee4f10b6eaeceae96"
+    },
+    {
+      "path": "work/telefon/live15.png",
+      "bytes": 522361,
+      "sha256": "1ecc0f97052042d7ab0f219bb8667cc2953b74157d74f2f0de4b1d48d4671756"
+    },
+    {
+      "path": "work/telefon/live16.png",
+      "bytes": 525872,
+      "sha256": "f371c137799a2ecff6a2807241d76ed851f49fe8303cd7092815363598c7209c"
+    },
+    {
+      "path": "work/telefon/live17.png",
+      "bytes": 525720,
+      "sha256": "3b29ce717d2a482012e9db8b2244dc731e00c6ab6163f683697f0abf6e5d39e6"
+    },
+    {
+      "path": "work/telefon/live18.png",
+      "bytes": 522478,
+      "sha256": "6b488ec0e94b0e30b8389c64b122ab226bb721b6d921b9995165be6d657c0dc2"
+    },
+    {
+      "path": "work/telefon/live19.png",
+      "bytes": 521947,
+      "sha256": "af4aa310a030b44ff62f96dd6fd3c6ceceb74a16348874055ef9755d1791d2f0"
+    },
+    {
+      "path": "work/telefon/live2.png",
+      "bytes": 412653,
+      "sha256": "10e98b2ccd1c80c5d48a9b2f83d5c3892ed9988bed563ac82fd68b944c1076da"
+    },
+    {
+      "path": "work/telefon/live20.png",
+      "bytes": 520601,
+      "sha256": "ef164b7e7ecde4a45213bd61cf1d9bf868dee5c746b77d47cfd38bdb33ff0ed7"
+    },
+    {
+      "path": "work/telefon/live21.png",
+      "bytes": 514302,
+      "sha256": "d1daf9f289af16ec7ef06054b2514dcd5669e1fe8d138450760fb55b0a278565"
+    },
+    {
+      "path": "work/telefon/live22.png",
+      "bytes": 524045,
+      "sha256": "e676031f0e0626c52c748fd40220a0c06ab5328aaa6c74811cf97d78dc5c6602"
+    },
+    {
+      "path": "work/telefon/live23.png",
+      "bytes": 509909,
+      "sha256": "6573752c27de4798dab6eb3ade835019a5e135490fa1dd86800e480698ec237a"
+    },
+    {
+      "path": "work/telefon/live24.png",
+      "bytes": 509086,
+      "sha256": "70c6aa13dd143f776eaf59c8d76dca7060b9f974e31d1e772b596447dd24ce53"
+    },
+    {
+      "path": "work/telefon/live25.png",
+      "bytes": 506784,
+      "sha256": "e814b9d66675c94c6a869725a554a5f16d6063be8e2c9d6d5e0c6b4f06789593"
+    },
+    {
+      "path": "work/telefon/live26.png",
+      "bytes": 506542,
+      "sha256": "acb0a21536220f5249072dce28ea302c8de397746be40373b032fa82229c9b51"
+    },
+    {
+      "path": "work/telefon/live27.png",
+      "bytes": 511028,
+      "sha256": "21118482d4f843efd3b92fa41f3117c8d48d29d7cb213b4347eacdbc7a2ca4e8"
+    },
+    {
+      "path": "work/telefon/live28.png",
+      "bytes": 527015,
+      "sha256": "7cd62f1078b63d85705a5073b88d070a013d495f546ce3d7797dafc84328ee52"
+    },
+    {
+      "path": "work/telefon/live29.png",
+      "bytes": 526772,
+      "sha256": "fe0d16d235f457bda14b84e2872532c8c8266c96df4f3ac366160588d5654f8c"
+    },
+    {
+      "path": "work/telefon/live3.png",
+      "bytes": 397164,
+      "sha256": "d5ea2843fcc1bbf8eaaa296dff87f6cd111df51374b376484f59e7515b78bd6c"
+    },
+    {
+      "path": "work/telefon/live30.png",
+      "bytes": 531053,
+      "sha256": "44e74e64e5cdc81b010397f4b4d8aaedcc89ea87882a5bca3f9ac919150f802a"
+    },
+    {
+      "path": "work/telefon/live31.png",
+      "bytes": 527547,
+      "sha256": "134f591c4089cd25ad2621ae89bbac9459295b49e4ab2cede62d44774ae7d438"
+    },
+    {
+      "path": "work/telefon/live32.png",
+      "bytes": 467914,
+      "sha256": "60b531e25acc5399376c99d18d1eb11fa698acfcc6e8fe90bc9ab9818cd8d9d5"
+    },
+    {
+      "path": "work/telefon/live33.png",
+      "bytes": 533853,
+      "sha256": "5c2cac2eead4f6b46f085df6e6650a6e3c15a3b9b00636c4544f2314fcddab09"
+    },
+    {
+      "path": "work/telefon/live34.png",
+      "bytes": 520446,
+      "sha256": "03e8ba0f4960e14fc8c31b9b70b6db308fbc8dd102acebea93e8c63be4d60d00"
+    },
+    {
+      "path": "work/telefon/live35.png",
+      "bytes": 530388,
+      "sha256": "3b8996067b3d1e90788100497f2433b3f0281bf286e0f88c03f16a38200e04ae"
+    },
+    {
+      "path": "work/telefon/live36.png",
+      "bytes": 521791,
+      "sha256": "a750ba9c1edd3dd6e84d976fdcef7453995fcf0e93c3f90314babb6295532766"
+    },
+    {
+      "path": "work/telefon/live37.png",
+      "bytes": 519337,
+      "sha256": "0860ad4e0064c973a13e105d0647c771d666bcbe38e1ce862e5f5ed537ea4c6f"
+    },
+    {
+      "path": "work/telefon/live38.png",
+      "bytes": 512186,
+      "sha256": "18806837f7dc79e5e7641a9f4df275ccd644e6677b8eec65d605ab413e4d28cb"
+    },
+    {
+      "path": "work/telefon/live39.png",
+      "bytes": 518750,
+      "sha256": "c089a9624bf783824f73914630389a3ca09a1253b3d9750651c8290532904bd0"
+    },
+    {
+      "path": "work/telefon/live4.png",
+      "bytes": 527392,
+      "sha256": "07bb927432e078666249f6e0cb62b20b3743292de5169266984092ce394c2b3f"
+    },
+    {
+      "path": "work/telefon/live40.png",
+      "bytes": 519278,
+      "sha256": "73346bc71e5fd1a7eebe31ae06dfd7ea9623ce79ad0a01001bcf1fc9c2ce8def"
+    },
+    {
+      "path": "work/telefon/live41.png",
+      "bytes": 519135,
+      "sha256": "46a5fbb22a2c980a33cb848341a515d69389a68adaaa6aabf4c65f5886ca4ac7"
+    },
+    {
+      "path": "work/telefon/live42.png",
+      "bytes": 515914,
+      "sha256": "0a9d6b8de1136ec49e7cbe067c0d010da4304080fed76e72fb1a2bde15519cb7"
+    },
+    {
+      "path": "work/telefon/live43.png",
+      "bytes": 523082,
+      "sha256": "88a71bd580c94ef5fa241d7c19083c41d5c325e460384b31308aafc0cf6682f8"
+    },
+    {
+      "path": "work/telefon/live44.png",
+      "bytes": 513956,
+      "sha256": "3d1f139e90f6a789976a29940578694f69f14976178a744cbac6872e8d5be03e"
+    },
+    {
+      "path": "work/telefon/live45.png",
+      "bytes": 514023,
+      "sha256": "2be76bbf5f4f2a13c7c2a1cd9bcf3d17a614ecda23549dd4f4feddd9d791b6f1"
+    },
+    {
+      "path": "work/telefon/live46.png",
+      "bytes": 505858,
+      "sha256": "e7f50ee6d3e7b3f7be7bd2cf1651f92309467527701a2924a2e4448958712432"
+    },
+    {
+      "path": "work/telefon/live47.png",
+      "bytes": 529233,
+      "sha256": "20ab97591b461aeb72f8b8642e9a842e1529c8294a2d8fe2af0d987ccf54c661"
+    },
+    {
+      "path": "work/telefon/live48.png",
+      "bytes": 519448,
+      "sha256": "6017e2a53bf361b3d8a21494bcf00fc0cd71eb50e0e4eca9580907105d3e0924"
+    },
+    {
+      "path": "work/telefon/live49.png",
+      "bytes": 271018,
+      "sha256": "607803f8c845ad920919b1ba14952b7853f89c8a0f258081a4430cff6ff42feb"
+    },
+    {
+      "path": "work/telefon/live5.png",
+      "bytes": 532326,
+      "sha256": "18ee9460cc31f1bb42abec4988daf4d84fcab1eddcea6929e93d46bf0cab2c3a"
+    },
+    {
+      "path": "work/telefon/live50.png",
+      "bytes": 270854,
+      "sha256": "e5498e74bbffc54b26f36bf17e7ed9693ac0c900bb9df2c75af75197c807616c"
+    },
+    {
+      "path": "work/telefon/live6.png",
+      "bytes": 526874,
+      "sha256": "c556628ce04bede97a32e1017c3bb6fcfe41f24b9f3d623d3426b52d4b058784"
+    },
+    {
+      "path": "work/telefon/live7.png",
+      "bytes": 527043,
+      "sha256": "176cf673de80a7dd07ae27d565fb686ffb1f7ddebafcb886827b34004726d572"
+    },
+    {
+      "path": "work/telefon/live8.png",
+      "bytes": 524944,
+      "sha256": "1cd12e2da2f4771e5a61856a92af78a7bc158b14834674ecf65e69658337a167"
+    },
+    {
+      "path": "work/telefon/live9.png",
+      "bytes": 521340,
+      "sha256": "c547bd09b061a4c97a80755d35bfc996c2f5487ddbb9e915e510428cc57a152b"
+    },
+    {
+      "path": "work/telefon/lobby.png",
+      "bytes": 298802,
+      "sha256": "14f7733dd35ae71d9e0200eb4cdf48413caea67ca473d3c80c25368e646ca2bb"
+    },
+    {
+      "path": "work/telefon/low.png",
+      "bytes": 339747,
+      "sha256": "24aef68f45b307abfd71b09de4b16b8d18b04a41896562ba93e22ff4e8a41b51"
+    },
+    {
+      "path": "work/telefon/low6.png",
+      "bytes": 339747,
+      "sha256": "24aef68f45b307abfd71b09de4b16b8d18b04a41896562ba93e22ff4e8a41b51"
+    },
+    {
+      "path": "work/telefon/menu.png",
+      "bytes": 285940,
+      "sha256": "bff1a0db25fb1c0c6e7887fc75f671b21d379043fe500f91ed32e441897530ae"
+    },
+    {
+      "path": "work/telefon/menuonline.png",
+      "bytes": 580456,
+      "sha256": "7b418c4fa8e027e32364477682818301809b53f719a9aa657fd111daaaff1648"
+    },
+    {
+      "path": "work/telefon/more.png",
+      "bytes": 481335,
+      "sha256": "b1127fb6999ff909c236b3944f6900cb2b457af2301bdab431bed61fe4f4377f"
+    },
+    {
+      "path": "work/telefon/name.png",
+      "bytes": 65259,
+      "sha256": "598adf751c41ab65972dd09b261248ed1950cf3e904ad55151e4852b1f1a6619"
+    },
+    {
+      "path": "work/telefon/newonline.png",
+      "bytes": 490130,
+      "sha256": "9d04c1fd56f75775f92d4973068f60eac9edc1d422d369381fee158d8dc786cc"
+    },
+    {
+      "path": "work/telefon/nick.png",
+      "bytes": 313218,
+      "sha256": "1f4071988f69e14241f6b545a7932946f01b24885250502d5958af357aa15c93"
+    },
+    {
+      "path": "work/telefon/nickname.png",
+      "bytes": 313259,
+      "sha256": "f9d2091708e4da67c337daf4382a537560f15bc7d211774c12441260b3110314"
+    },
+    {
+      "path": "work/telefon/off4settings.png",
+      "bytes": 404762,
+      "sha256": "125484e41282a16bab56701c0df520c4c79ac7e00a06f6a8ae982de6db2ad363"
+    },
+    {
+      "path": "work/telefon/offline2.png",
+      "bytes": 407981,
+      "sha256": "d1728edcf09a766eac874e12c673ff1a8f4ffd8cc5d89aa368dc96edf32afd7a"
+    },
+    {
+      "path": "work/telefon/offline4.png",
+      "bytes": 403669,
+      "sha256": "0a32437ffc2ae7221083eb5b351a2c6c598a48bec2fcd66d3e9feb885a0134f8"
+    },
+    {
+      "path": "work/telefon/on3.png",
+      "bytes": 299474,
+      "sha256": "dacfb40c667491220beb15a5e6f96dc43badec7752ce6df234f6472ea5705bcb"
+    },
+    {
+      "path": "work/telefon/onCreate.png",
+      "bytes": 343904,
+      "sha256": "2113d04ddf644cf574c9888ea92c13dd298247e6a17444a23105ce800d5e8721"
+    },
+    {
+      "path": "work/telefon/online.png",
+      "bytes": 284494,
+      "sha256": "50ee6cda67d368aa5dab58b1dedcc76205abfa2c6ba1d143e302a7b90380b86c"
+    },
+    {
+      "path": "work/telefon/opt3.png",
+      "bytes": 409310,
+      "sha256": "6b6878218fcb9ce6a2a6221ad232e81a8601b223b5103f946178f81336255a5c"
+    },
+    {
+      "path": "work/telefon/optionsNow.png",
+      "bytes": 244737,
+      "sha256": "bd0857712654dc5780e4b70449cf10fc383f06136d2f9e14b990c686f481f8a5"
+    },
+    {
+      "path": "work/telefon/orig.png",
+      "bytes": 459910,
+      "sha256": "ffad25f192205c4ed454149f61b7dc4792cbd0044781a09526e770724331fb1d"
+    },
+    {
+      "path": "work/telefon/other.png",
+      "bytes": 298158,
+      "sha256": "4c48452916a3e39a6137c24e490c8b059fb1290d56a1de75898363734e7440e5"
+    },
+    {
+      "path": "work/telefon/pause.png",
+      "bytes": 401305,
+      "sha256": "3923fb64958369c374149d47ac74a1d4c3fb53a2745c0cb0485e250774917db9"
+    },
+    {
+      "path": "work/telefon/playmove.png",
+      "bytes": 531455,
+      "sha256": "c46545f21b8c601e3211368ba14b0e8056e00d7ed6457976478030b061e9f3d3"
+    },
+    {
+      "path": "work/telefon/playmove2.png",
+      "bytes": 519955,
+      "sha256": "1f42e5c1b702f7c041e0ad76d4d99390e8a40a72dff46c9e1e3c3baa61ffb3bd"
+    },
+    {
+      "path": "work/telefon/points.png",
+      "bytes": 522615,
+      "sha256": "3decf8136db0958ed08997c042761c938d8423ab6b0c0fa98ea603f69cab83af"
+    },
+    {
+      "path": "work/telefon/prem4.png",
+      "bytes": 197364,
+      "sha256": "7b5b74d03973b1df0511a6075de8fe011c23d4862e1316c3d98180514dd0531d"
+    },
+    {
+      "path": "work/telefon/prem5.png",
+      "bytes": 197364,
+      "sha256": "7b5b74d03973b1df0511a6075de8fe011c23d4862e1316c3d98180514dd0531d"
+    },
+    {
+      "path": "work/telefon/premium.png",
+      "bytes": 200142,
+      "sha256": "72ba87e4c0cadd1cb9b3311b68ab8e219e32a852e6ddced5a0ed2ffd7d0ed8a1"
+    },
+    {
+      "path": "work/telefon/premium3.png",
+      "bytes": 196868,
+      "sha256": "b0cc8f0c15aed682859809f1c3906ddca5192824ba0e1f58509ddba2800a09ed"
+    },
+    {
+      "path": "work/telefon/premiumBottom.png",
+      "bytes": 195361,
+      "sha256": "91e7812d64e2310f459212ac67e7f42e3a18a05b180c2a57291254b3702a946d"
+    },
+    {
+      "path": "work/telefon/preview.png",
+      "bytes": 461605,
+      "sha256": "123098eecc685c68bc95e8a4b8fcca51c915583fecc5550f4497ae04bf8cff95"
+    },
+    {
+      "path": "work/telefon/preview2.png",
+      "bytes": 462473,
+      "sha256": "466531d95ee72541b74351a3d8bf21e2dea317c9f5107ce7e330ec5799e37782"
+    },
+    {
+      "path": "work/telefon/profile.png",
+      "bytes": 314726,
+      "sha256": "8c62415fb890922b0ebf1f91443da30f9321a9d6d260bf695eeb81f9dd12d967"
+    },
+    {
+      "path": "work/telefon/profilecheck.png",
+      "bytes": 314086,
+      "sha256": "e8acf68162dfa5261413625fea2ea3a8c2751bd853437953b20ecf44f0156762"
+    },
+    {
+      "path": "work/telefon/profileprefs.png",
+      "bytes": 303285,
+      "sha256": "d9b5e740ca8310a51f432ea27284dc8205a20cb58ef7fb6ba1c4553e57e6ac1e"
+    },
+    {
+      "path": "work/telefon/profr.png",
+      "bytes": 284888,
+      "sha256": "85381e03d15c6a0f6463c953e5703471f685986dc70469c9bf4c7ae06a75aa23"
+    },
+    {
+      "path": "work/telefon/progress.png",
+      "bytes": 339626,
+      "sha256": "efc922f851b06d08d5e8e1f45aa2edb170076a25e728f8c536aba5fcbe283b34"
+    },
+    {
+      "path": "work/telefon/progress2.png",
+      "bytes": 333790,
+      "sha256": "5ba064543297fe1562b2a3036dad4aebc10f0a6be4883d52ca68777b14b1e85c"
+    },
+    {
+      "path": "work/telefon/promo.png",
+      "bytes": 375794,
+      "sha256": "8983268e8e9d567ef49d129158729a4d1b7774579ba381b8836d7072a619fb1b"
+    },
+    {
+      "path": "work/telefon/pstats.png",
+      "bytes": 314879,
+      "sha256": "ca97d6424b44937bc9b007a527de1eb600ca53a20916bd07d8afd621147ef5f3"
+    },
+    {
+      "path": "work/telefon/questhelp.png",
+      "bytes": 272599,
+      "sha256": "d8f0cceb7dc2bb7265325bbdbd77cc76be00715adb18782c4663abe7e5de5ca7"
+    },
+    {
+      "path": "work/telefon/quit.png",
+      "bytes": 576490,
+      "sha256": "bb62b144827b366aa659ffdc7132273bf6868158e3cfcea0a40ec7f24f5ca0cf"
+    },
+    {
+      "path": "work/telefon/r2.png",
+      "bytes": 457111,
+      "sha256": "7f5cda76982162a042dde683870b024bddeb3f8c7f4d43765994321755ad5ae7"
+    },
+    {
+      "path": "work/telefon/r3.png",
+      "bytes": 429269,
+      "sha256": "bd883523b228fdd211441477de5777ad02c6522e985d131f809633e03d19e831"
+    },
+    {
+      "path": "work/telefon/r4.png",
+      "bytes": 441092,
+      "sha256": "183209b11225e082655072b2a93c7c5c25c37340372ecd7e66d94c9cf2403736"
+    },
+    {
+      "path": "work/telefon/r5.png",
+      "bytes": 450454,
+      "sha256": "c0d7f92ddb213d00eb7e088fc47421968ff5bb8f1309cbcc989ffb759750177e"
+    },
+    {
+      "path": "work/telefon/r6.png",
+      "bytes": 449438,
+      "sha256": "69693ef565c3ee403881dbf63f0b689cba15c6da871df402d427ea6ac0ec1774"
+    },
+    {
+      "path": "work/telefon/r7.png",
+      "bytes": 451395,
+      "sha256": "449f17bee071b9d23ae1f0cff43e7c19bc015acf5c210a1c952f736d43681caa"
+    },
+    {
+      "path": "work/telefon/r8.png",
+      "bytes": 453540,
+      "sha256": "5e22ccd179b925c8411fc1a9a934483770f37e0ed7435b1a8c1ebf39863a8c04"
+    },
+    {
+      "path": "work/telefon/real3.png",
+      "bytes": 526046,
+      "sha256": "333362d615085c10eed10acad427366051d63c0234f0acce8575dd9eb87bee99"
+    },
+    {
+      "path": "work/telefon/real3b.png",
+      "bytes": 516679,
+      "sha256": "76fd1b7a7a21662e06e4193703a2a7d511bd218ce36df8cdf46f1357283bca04"
+    },
+    {
+      "path": "work/telefon/real3c.png",
+      "bytes": 537604,
+      "sha256": "18cb7e70b9661279a92d7565bd9741ba2483368bc3035b514725a11cf5945e59"
+    },
+    {
+      "path": "work/telefon/recover.png",
+      "bytes": 289364,
+      "sha256": "3a564b4be67156c0b338a678b4670b0774ce42df2f45c5e3f71268566fbbd45f"
+    },
+    {
+      "path": "work/telefon/reg.png",
+      "bytes": 283592,
+      "sha256": "becd6671f4bd98124a10522a899feaedac24e57c031eb6610d2338e77e75ff69"
+    },
+    {
+      "path": "work/telefon/reopened.png",
+      "bytes": 9418,
+      "sha256": "dd785608511f6a9a7b7b42fd562eb6eeff0cdd1effffbf484ca0327ff4d9662b"
+    },
+    {
+      "path": "work/telefon/restart2.png",
+      "bytes": 487695,
+      "sha256": "82ba5f837ea2c25bad2d1abc8b625d9c5ee6b0f3e4728d6e13e35afc0a02c083"
+    },
+    {
+      "path": "work/telefon/restore3.png",
+      "bytes": 405077,
+      "sha256": "7e030ae9c0ae2719121ff79b8a21d6b0cd1b299e6e85b3c8b18a2ca3a5b718e4"
+    },
+    {
+      "path": "work/telefon/restored.png",
+      "bytes": 459910,
+      "sha256": "ffad25f192205c4ed454149f61b7dc4792cbd0044781a09526e770724331fb1d"
+    },
+    {
+      "path": "work/telefon/result.png",
+      "bytes": 522615,
+      "sha256": "3decf8136db0958ed08997c042761c938d8423ab6b0c0fa98ea603f69cab83af"
+    },
+    {
+      "path": "work/telefon/result2.png",
+      "bytes": 522615,
+      "sha256": "3decf8136db0958ed08997c042761c938d8423ab6b0c0fa98ea603f69cab83af"
+    },
+    {
+      "path": "work/telefon/rulesopt.png",
+      "bytes": 291612,
+      "sha256": "93dca4f22b3760195b548f774bbc10c2e664676e955b69600176bc17dcb44971"
+    },
+    {
+      "path": "work/telefon/skins.png",
+      "bytes": 361106,
+      "sha256": "48781260fbe471099b9fc60c2e42f8049677e636b7c241b93f27e64474a0f548"
+    },
+    {
+      "path": "work/telefon/start.png",
+      "bytes": 404922,
+      "sha256": "31375e4e39ed32b46014fd08cbe787e1759322bb9f4c28d7efdd93014a4e4ba9"
+    },
+    {
+      "path": "work/telefon/start2.png",
+      "bytes": 407468,
+      "sha256": "c2c8092d1048229e28a106771c4381a313584101c7b5254e7dde5ffabc6bc43d"
+    },
+    {
+      "path": "work/telefon/stats.png",
+      "bytes": 479727,
+      "sha256": "b9e308d36a447d3ae0846e9fb80d8b2848c98297f87a9265a43cb6f33e59193a"
+    },
+    {
+      "path": "work/telefon/t10.png",
+      "bytes": 508650,
+      "sha256": "506bc380c19b001cb4e29cabf2f74d52791a6a3bd7067029551b39e99c75ca70"
+    },
+    {
+      "path": "work/telefon/t11.png",
+      "bytes": 505346,
+      "sha256": "266b94c85cd41041461fbb85a6e8e7b451b2dc8262eeade37c8643a74994787f"
+    },
+    {
+      "path": "work/telefon/t12.png",
+      "bytes": 498773,
+      "sha256": "7416def883483e7f1ccf5e0b97bd755c626c6583abe5c2c08121689928e6355d"
+    },
+    {
+      "path": "work/telefon/t3.png",
+      "bytes": 529193,
+      "sha256": "7e9fb5a8be6795f4c1a866a018f774cd9d0be2e44873ab31d3733434d02caa0e"
+    },
+    {
+      "path": "work/telefon/t4.png",
+      "bytes": 529944,
+      "sha256": "d70c43638cd916127b92ad5cb5440764ce95e2f8a2c1354f98ea1af04f8bda9b"
+    },
+    {
+      "path": "work/telefon/t4a.png",
+      "bytes": 528253,
+      "sha256": "cf449bb026f437a023f57dd38d3cf8c07307681f4bc2b4e8239efd4f1b360d01"
+    },
+    {
+      "path": "work/telefon/t5.png",
+      "bytes": 525183,
+      "sha256": "b39e9b486a092bc80afc2010e573c64cb0fb11ea127326022f6b3d5dbe8204dc"
+    },
+    {
+      "path": "work/telefon/t6.png",
+      "bytes": 524610,
+      "sha256": "8faea18b07f69546c8ee8256520dcff96c3b263687458162b74499162be053b2"
+    },
+    {
+      "path": "work/telefon/t7.png",
+      "bytes": 522644,
+      "sha256": "3438ac33b9d8301be52e046fc90dbf2f1b0bfcc3b1cf1430e10943815d22355d"
+    },
+    {
+      "path": "work/telefon/t8.png",
+      "bytes": 534916,
+      "sha256": "c0962fc3f3b2a1baaa8371c03c65a6d7bef9e1fe1bba2b14e72577ca4e4a331c"
+    },
+    {
+      "path": "work/telefon/t9.png",
+      "bytes": 523589,
+      "sha256": "d710123a7ca353e135f1a953161bf4d91800320648ad5b046ea7f87b2d3e1b05"
+    },
+    {
+      "path": "work/telefon/tableNow.png",
+      "bytes": 443235,
+      "sha256": "f56cab0a58c9fc2daa421375c6b0aa279afe41db15ccd70ef55db8be622c78e1"
+    },
+    {
+      "path": "work/telefon/tables.png",
+      "bytes": 342453,
+      "sha256": "80f220dadc60c99202dfa76c9b4d60e137126107ab9c924bf26f834190ceb8d2"
+    },
+    {
+      "path": "work/telefon/tasks.png",
+      "bytes": 247885,
+      "sha256": "9394fc014a35cfb202fb7e51623f7897e471a4761d05c100b3548c80184a9411"
+    },
+    {
+      "path": "work/telefon/tasks2.png",
+      "bytes": 223123,
+      "sha256": "0555903df0795c9cbf29321b785c26ec28d8f725471f50ab311b16ac6d2375dd"
+    },
+    {
+      "path": "work/telefon/threeGame.png",
+      "bytes": 555994,
+      "sha256": "dd39e92d897984442a51ac1c5c698e123eba3880ce0251d8800d524fed360f4c"
+    },
+    {
+      "path": "work/telefon/threeSettings.png",
+      "bytes": 404899,
+      "sha256": "886be2bceae9143e7201a71ddf22a483fcfa28c18a1fc0c9f7467cd406709064"
+    },
+    {
+      "path": "work/telefon/today.png",
+      "bytes": 300934,
+      "sha256": "b550a6cc82d465c2d0fd0f0484b7229e96a03b6009471271e3c1665c06296881"
+    },
+    {
+      "path": "work/telefon/toLeft.png",
+      "bytes": 460167,
+      "sha256": "7470c18a4b4e5f9f9f7850f064f9248cc4f53c08a9bad079d5a1611f64bda2a8"
+    },
+    {
+      "path": "work/telefon/trick2.png",
+      "bytes": 523910,
+      "sha256": "2829784b335e76f419eaa3bc0b7c140e3d531628302c2244b4c70a17226c5b7a"
+    },
+    {
+      "path": "work/telefon/two.png",
+      "bytes": 342017,
+      "sha256": "218016785f703aade1ec7dd9d6ea79e63608ec84454a2bc4525d4fb35d345d77"
+    },
+    {
+      "path": "work/telefon/week.png",
+      "bytes": 200078,
+      "sha256": "4910c1d73054d500a7e6a5b43ba7d7881b8393c74ad599bf687813a755340a80"
+    },
+    {
+      "path": "work/telefon/wk.png",
+      "bytes": 225539,
+      "sha256": "4afc7286a9480174505ad3483d134656d566d38c488e10f56dd8040fd570df09"
+    },
+    {
+      "path": "work/telefon/wk2.png",
+      "bytes": 185471,
+      "sha256": "f3dfbd6d81125ad639bf9826899edebafe1748ba7405ecfd1979493e3404bac0"
+    },
+    {
+      "path": "work/telefon/year.png",
+      "bytes": 200440,
+      "sha256": "0af4bd6f9c0086e0b4395653d00efa480b8de4609b9667798931dcea047e2e9f"
+    },
+    {
+      "path": "outputs/TOPSHIRISH-NATIJASI.md",
+      "bytes": 394,
+      "sha256": "4a401af75592524e2eff48d73a03976acd339ef47612fe3a868c45d27a9ffd18"
+    }
+  ],
+  "openingChecks": {
+    "startPageLinks": "pass",
+    "screenshotGallery249": "pass",
+    "gallerySearch": "pass",
+    "copiedPrototypeLocalFiles": "pass",
+    "all36CardAssets": "pass",
+    "browserRuntimeErrors": []
+  }
+}

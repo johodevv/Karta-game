@@ -1,0 +1,13 @@
+{
+  "checks": [
+    "390x844 three languages and both setup dialogs without horizontal overflow",
+    "360x640 three languages and both setup dialogs without horizontal overflow",
+    "1440x1000 three languages and both setup dialogs without horizontal overflow",
+    "tutorial valid and invalid move, completion reward exactly once, reconnect dialog and keyboard focus",
+    "four-seat lobby empty/partial/full, language retains invite, share denied fallback, Bura multi-select",
+    "daily and channel sample rewards once, profile switches, premium non-purchase, cancel matchmaking",
+    "offline file opening with local CSS and script",
+    "no browser runtime errors"
+  ],
+  "errors": []
+}

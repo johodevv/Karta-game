@@ -1,0 +1,15 @@
+{
+  "runtimeErrors": [],
+  "tested": [
+    "5 viewport sizes and three languages",
+    "portrait rotation gate with saved selection",
+    "Bura multi-select and completion",
+    "Durak invalid move, take and beat",
+    "passing control",
+    "reconnect",
+    "private lobby and retained language",
+    "4-player positions",
+    "profile, friends, rewards",
+    "file opening"
+  ]
+}

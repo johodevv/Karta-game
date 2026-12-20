@@ -1,0 +1,11 @@
+/* Final classical-deck treatment and landscape card proportions. */
+.classic-vector-card{background:#ece2c9!important;border:1px solid #b9a781!important;box-shadow:1px 5px 8px #22170680,inset 0 0 0 1px #fff3dc99;overflow:hidden}
+.classic-cardface{display:block;width:100%;height:100%;object-fit:fill;filter:sepia(.25) saturate(.86) brightness(.98);pointer-events:none;user-select:none}
+.classic-turn{left:14%;bottom:30%;transform:none;border:0;background:none;color:#ffe6a1;text-shadow:0 2px 2px #111;font-size:12px;padding:0}
+@media(orientation:landscape) and (max-height:600px){
+ .classic-board>.playing-card{width:84px;height:122px}
+ .classic-board{top:25%}
+ .classic-myhand .handbtn{width:78px;height:113px}
+ .classic-turn{bottom:29%;left:13%;font-size:10px}
+ .classic-myhand{bottom:12%}
+}

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KartaXona · 36 ta klassik karta</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#20140c;color:#f5dfb1;font:15px/1.5 "Segoe UI",Arial,sans-serif;padding:28px;min-height:100vh;background-image:linear-gradient(#130b06c9,#130b06e8),url("./assets/wood-table.png");background-size:cover;background-attachment:fixed}header{max-width:1200px;margin:auto;display:flex;justify-content:space-between;gap:20px;align-items:center}h1{font:700 27px Georgia,serif;margin:0}p{font-size:12px;color:#d7bd8e}a{color:#f6d390}.deck{max-width:1200px;margin:28px auto;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:18px}.card{margin:0}img{display:block;width:100%;border-radius:7px;border:1px solid #a68957;box-shadow:2px 5px 7px #0008;filter:sepia(.25) saturate(.86) brightness(.98)}figcaption{text-align:center;color:#d8bd8c;font-size:11px;margin-top:6px}@media(max-width:800px){.deck{grid-template-columns:repeat(6,minmax(0,1fr));gap:13px}body{padding:18px}}@media(max-width:450px){.deck{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}header{align-items:flex-start;flex-direction:column}h1{font-size:24px}}a:focus-visible{outline:2px solid #f7d18b;outline-offset:4px}
+</style>
+</head>
+<body>
+<header><div><h1>KartaXona · klassik koloda</h1><p>36 ta SVG karta · 6 dan tuzgacha · to‘rtta mast</p></div><a href="./index.html">← O‘yinga qaytish</a></header>
+<main class="deck" id="deck"></main>
+<p style="max-width:1200px;margin:20px auto">Grafika manbasi — <a href="https://github.com/notpeter/Vector-Playing-Cards">Vector Playing Cards</a>, Byron Knoll va hamkorlar. Asl SVG rasmlar public domain sifatida berilgan. <a href="./assets/cards/SOURCE.md">Manba yozuvi</a>.</p>
+<script>
+const suits={S:'♠',H:'♥',D:'♦',C:'♣'};
+document.getElementById('deck').innerHTML=Object.entries(suits).flatMap(([s,symbol])=>['6','7','8','9','10','J','Q','K','A'].map(rank=>'<figure class="card"><img src="./assets/cards/'+rank+s+'.svg" alt="'+rank+symbol+'"><figcaption>'+rank+symbol+'</figcaption></figure>')).join('');
+</script>
+</body>
+</html>

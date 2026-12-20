@@ -1,0 +1,25 @@
+{
+  "contract": "contract.md defines the card-room design, local prototype boundary, first-player and returning-player flows, three languages and the viewport checks. Product decisions are in outputs/KartaXona-TZ.md.",
+  "targetViewports": ["390x844", "360x640", "1440x1000"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Inspected rendered home, table and dialogs. Keyboard Tab and Escape were exercised. Modal focus remains inside the dialog and the app is inert while it is open. Focus rings, named actions, explicit turn/error text and reduced-motion switch are present. Main action buttons are at least 44 CSS pixels tall. This is a scoped usability review, not a full WCAG audit."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Chromium rendered the three target viewports. Three languages and both game setup dialogs had no horizontal document overflow. Mobile uses a fixed bottom navigation and scrolling content. Desktop uses a sidebar and an auxiliary column. Mobile hero artwork was repositioned after the first visual inspection to keep the headline clear."
+  },
+  "contentStates": {
+    "loading": {"status": "pass", "evidence": "loading.png shows explicitly simulated matchmaking with cancel, practice and preview-found controls. Cancel returns without changing balance."},
+    "empty": {"status": "pass", "evidence": "empty-partial-lobby.png shows one occupied and three empty seats, an invitation field and a demo join action."},
+    "error": {"status": "pass", "evidence": "wrong-move.png shows an invalid card error without advancing the scenario. connection.png shows an interrupted connection with an exercised reconnect action."},
+    "partial": {"status": "pass", "evidence": "The four-seat lobby was tested at one and four filled seats. Changing language retained the room and seat count."},
+    "success": {"status": "pass", "evidence": "success.png shows a completed tutorial. The initial 200 demo coin reward is added once and a repeated tutorial displays zero additional reward. Daily and channel samples cannot be claimed twice."},
+    "permission": {"status": "pass", "evidence": "Native sharing was made unavailable in the browser test. share-fallback.png shows a readable message and a selectable invitation field. There is no identity or payment permission request in this local prototype."}
+  },
+  "renderedEvidence": [
+    {"viewport": "390x844", "artifact": "viewport-390x844.png", "observation": "Portrait home with primary play action, original vector cards, game choice and bottom navigation. Reviewed the 390px table and room dialogs separately."},
+    {"viewport": "360x640", "artifact": "viewport-360x640.png", "observation": "Narrow home stays within screen width. Additional sections scroll beneath the persistent navigation with bottom padding."},
+    {"viewport": "1440x1000", "artifact": "viewport-1440x1000.png", "observation": "Desktop layout with fixed side navigation, central play area and separate daily reward, progress and friends. No horizontal overflow."}
+  ]
+}

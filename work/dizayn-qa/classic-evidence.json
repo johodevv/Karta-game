@@ -1,0 +1,21 @@
+{
+  "contract": "KartaXona-TZ.md section 17 supersedes the initial green minimalist layout. New contract is Burkozel-style colors and positions, landscape-only gameplay, full 36-card classic vector deck, and Durak controls in the same ornate brown/gold style. Portrait gameplay must show a rotation instruction and retain selection.",
+  "targetViewports": ["844x390","640x360","1440x900","390x844","360x640"],
+  "accessibility": {"status":"pass","evidence":"Interactive controls retain explicit accessible labels, dialog focus containment, inert background and Escape behavior from the original prototype. Portrait gameplay is hidden and inert, with a readable rotation message and a main-menu exit. Turn state and invalid moves have text feedback. Reduced motion remains available. Small landscape decorative controls follow the compact reference layout; this is not a full WCAG conformance audit."},
+  "responsive": {"status":"pass","evidence":"The five viewport sizes and three languages were exercised in Chromium without document horizontal overflow. Landscape menu, two-column online lobby, table, four-player positions and portrait rotation gate were checked. Selection survived portrait-to-landscape switching. The game itself is intentionally unavailable in phone portrait mode."},
+  "contentStates": {
+    "loading":{"status":"pass","evidence":"classic-search.png shows simulated matchmaking, with an exercised cancel action."},
+    "empty":{"status":"pass","evidence":"classic-lobby-empty.png shows one of four seats filled and invitation actions."},
+    "partial":{"status":"pass","evidence":"A four-seat room retained its count when changing language. Three additional sample players can be added."},
+    "error":{"status":"pass","evidence":"Durak invalid selection displayed an explanation without consuming a card. The connection dialog and recovery action were exercised."},
+    "success":{"status":"pass","evidence":"Bura two-card move, Durak beat and passing scenario succeeded. The result dialog appeared after Bito."},
+    "permission":{"status":"pass","evidence":"Native sharing was made unavailable. classic-share-fallback.png captures the explanatory fallback and selectable link. No real payment or identity permission is requested."}
+  },
+  "renderedEvidence": [
+    {"viewport":"844x390","artifact":"classic-844x390.png","observation":"Landscape menu follows the observed composition with large title, centered start/online buttons and corner circles. The landscape gameplay image was separately inspected after replacing the full deck."},
+    {"viewport":"640x360","artifact":"classic-640x360.png","observation":"Compact landscape menu keeps both primary actions and corner controls visible."},
+    {"viewport":"1440x900","artifact":"classic-1440x900.png","observation":"Desktop menu preserves the same composition rather than adding the previous dashboard sidebar."},
+    {"viewport":"390x844","artifact":"classic-390x844.png","observation":"Portrait main menu adapts. Portrait gameplay uses the separate inspected rotation gate classic-rotation.png."},
+    {"viewport":"360x640","artifact":"classic-360x640.png","observation":"Narrow portrait menu remains within width. Gameplay requires rotation as requested."}
+  ]
+}
