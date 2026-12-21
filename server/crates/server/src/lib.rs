@@ -9,6 +9,7 @@ pub mod bank;
 pub mod config;
 pub mod hub;
 pub mod league;
+pub mod progress;
 pub mod protocol;
 pub mod registry;
 pub mod table;

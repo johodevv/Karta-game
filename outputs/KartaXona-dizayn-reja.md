@@ -1,6 +1,6 @@
 # KartaXona: yangi dizayn rejasi
 
-Holat: reja, egasi savollarga javob berdi, ish boshlanmagan. Egasi «boshla» demaguncha kod o‘zgarmaydi.
+Holat: ish boshlandi (2026-12-21, egasining so‘rovi bilan). 0–6-bosqichlar tayyor, qaysi tarmoqda va nima qolgani: `docs/PROGRESS.md`.
 
 Manba: egasi yuborgan 249 ta telefon skrinshoti (Burkozel — 165 ta yotiq, Durak Online — 52 ta tik, qolgani reklama va yuklanish ekranlari). Skrinshotlar faqat namuna: ular repoga qo‘shilmaydi, ulardagi rasm, logo, belgi va nomlar ishlatilmaydi. Biz joylashuv, ekranlar ketma-ketligi va qulaylikni o‘rganamiz. Ko‘rinish (rasmlar, naqsh, logo, ranglar uyg‘unligi) o‘zimizniki bo‘ladi.
 
@@ -125,5 +125,5 @@ Har bosqichdan keyin skrinshot (yotiq va tik) yuboriladi, egasi ko‘radi va izo
 
 ## 7. Ochiq savollar
 
-- Kalendarda kun o‘tkazib yuborilsa: hisob qayta boshlanadimi yoki to‘xtab turadimi?
+- ~~Kalendarda kun o‘tkazib yuborilsa~~: egasi javob berdi, hisob to‘xtab turadi.
 - Bezaklar narxi (taxminan 2 000 – 50 000 tanga) dizayn paytida egasi bilan kelishiladi.

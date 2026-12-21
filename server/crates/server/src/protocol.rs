@@ -162,6 +162,26 @@ pub enum ClientMsg {
     CancelTour {
         id: String,
     },
+    /// Do'kon, profil (daraja, tajriba) va tanlangan bezaklar.
+    Shop,
+    /// Bezak sotib olish (`table:zumrad`, `back:ikat` …).
+    Buy {
+        item: String,
+    },
+    /// Bezakni tanlash.
+    Equip {
+        item: String,
+    },
+    /// O'yin ichidagi chat: tayyor ibora (`p:3`), smaylik yoki qisqa matn.
+    Chat {
+        code: String,
+        text: String,
+    },
+    /// Admin: o'yinchiga chat taqiqi.
+    AdminChatBan {
+        player: i64,
+        banned: bool,
+    },
     Ping,
 }
 
@@ -239,6 +259,24 @@ pub enum ServerMsg {
     },
     History {
         entries: Vec<LedgerEntry>,
+    },
+    Shop {
+        items: Vec<crate::progress::ShopItem>,
+        profile: crate::progress::Profile,
+    },
+    Profile {
+        profile: crate::progress::Profile,
+    },
+    /// O'yin tugadi: tajriba qo'shildi (bo'lsa, yangi daraja mukofoti).
+    Xp {
+        gain: crate::progress::XpGain,
+    },
+    /// Stoldagi chat xabari.
+    Chat {
+        code: String,
+        seat: usize,
+        name: String,
+        text: String,
     },
     State {
         table: TableView,

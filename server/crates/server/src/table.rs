@@ -593,6 +593,34 @@ impl TableState {
         self.touch(now);
     }
 
+    /// Stoldagi o'rin egasining ismi (chat uchun).
+    pub fn seat_name(&self, seat: usize) -> String {
+        self.seats.get(seat).and_then(|s| s.as_ref()).map_or_else(String::new, |s| s.name().to_string())
+    }
+
+    /// Tugagan o'yin: stoldagi odamlar va yutganmi (tajriba uchun). Chiqib ketgan yutmaydi.
+    pub fn outcome(&self) -> Vec<(i64, bool)> {
+        let n = self.seats.len();
+        let ranked: Vec<Vec<usize>> = match &self.game {
+            Some(Game::Bura(g)) => g.series.standings().into_iter().map(|s| s.seats).collect(),
+            Some(Game::Durak(g)) => match g.loser() {
+                Some(l) => vec![(0..n).filter(|&s| s != l).collect(), vec![l]],
+                None => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let top: Vec<usize> = ranked.into_iter().next().unwrap_or_default();
+        self.seats
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let s = s.as_ref()?;
+                let pid = s.player_id()?;
+                Some((pid, top.contains(&i) && !forfeited(s)))
+            })
+            .collect()
+    }
+
     /// Tikishli o'yin tugadi: g'oliblarni aniqlash. Chiqib ketganlar
     /// yutmaydi: ular o'rniga o'rinlar ro'yxatidagi keyingi qatnashchi oladi.
     fn compute_settlement(&self) -> Option<Settlement> {
