@@ -411,6 +411,12 @@ pub struct TableView {
     pub pending: Vec<usize>,
     /// Navbatdagi yurish uchun qolgan vaqt, millisekund.
     pub deadline_ms: Option<u64>,
+    /// Bura: kombinatsiya avtomatik yurilishigacha qolgan vaqt, millisekund
+    /// (ogohlantirish shu vaqt tugashidan `combo_warn_ms` oldin ko'rsatiladi).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo_warn_ms: Option<u64>,
     /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
     /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
     pub result: Option<Vec<Option<i64>>>,

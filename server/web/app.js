@@ -93,7 +93,7 @@
   const CARD_V = "22"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   const cardSrc = (c) => `assets/cards/${c}.webp?v=${CARD_V}`;
   // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
-  const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager">`;
+  const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
   // Hamma karta rasmlarini oldindan yuklab qo'yamiz (o'yin boshlanguncha keshda bo'lsin).
   function preloadCards() {
     const keep = (window.__kxCards = []);
@@ -649,9 +649,7 @@
   }
   function isMyTurn(tbl) {
     if (!tbl || tbl.you == null || tbl.stage !== "playing") return false;
-    if ((tbl.pending || []).includes(tbl.you)) return true;
-    const b = buraView(tbl);
-    return !!(b && !b.deal.finished && b.deal.combination_claimant === tbl.you);
+    return (tbl.pending || []).includes(tbl.you);
   }
   const seatName = (tbl, i) => {
     if (i === tbl.you) return t("you");
@@ -760,56 +758,41 @@
     tick();
   }
 
-  // Bura kombinatsiyalari (server qoidasi bilan bir xil, core/bura/deal.rs Combination::of):
-  // Bura — to'rtta kozir, Molodka — kozir bo'lmagan bir mastdan to'rt karta,
-  // Moskva — kozir tuzi bor uch tuz, tuz va o'nliklar — to'rttalasi A yoki 10.
-  function comboOf(hand, trumpSuit) {
-    if (!hand || hand.length !== 4) return null;
-    if (hand.every((c) => suit(c) === trumpSuit)) return "four_trumps";
-    if (hand.every((c) => suit(c) === suit(hand[0]))) return "molodka";
-    const aces = hand.filter((c) => rank(c) === "A");
-    if (aces.length >= 3 && aces.some((c) => suit(c) === trumpSuit)) return "three_aces";
-    if (hand.every((c) => rank(c) === "A" || rank(c) === "10")) return "aces_and_tens";
-    return null;
-  }
-
-  // Kombinatsiya chiqqanda stol ustida katta e'lon: raqib yurganda ham, o'zimizda bo'lganda ham.
-  // Har bir holat bir marta ko'rsatiladi.
+  // Kimdadir kombinatsiya bo'lsa (server `combination_lead` yuboradi), ikkala tomonga ham
+  // katta ogohlantirish chiqadi. Server qo'l ko'rsatib bo'lingach `combo_warn_ms` (~2 s) ogohlantiradi,
+  // keyin kartalarni o'zi yuradi: e'lon shu oraliqda turadi va kartalar yurilganda yo'qoladi.
+  // Stol o'rtasida keyin «★ Bura» yozuvi qoladi.
+  let comboTimer = 0;
   function comboAnnounce(tbl) {
     const g = buraView(tbl);
-    if (!g || tbl.stage !== "playing") return;
-    const d = g.deal;
-    if (d.finished) return;
-    const trick = d.trick;
-    const lead = trick && trick.plays[0];
-    if (lead && trick.combination && lead.seat !== tbl.you) {
-      const key = `${tbl.code}:${g.deal_no}:t:${lead.seat}:${(lead.cards || []).join("")}`;
-      if (S.comboKey !== key) {
-        S.comboKey = key;
-        comboBanner(trick.combination, t("combo_by", { name: seatName(tbl, lead.seat) }));
-      }
+    const d = g && tbl.stage === "playing" ? g.deal : null;
+    const c = d && !d.finished && !d.trick ? d.combination_lead : null;
+    if (!c) {
+      if (S.comboKey) { S.comboKey = null; clearTimeout(comboTimer); document.querySelectorAll(".combo-banner").forEach((x) => x.remove()); }
       return;
     }
-    const mineCombo = !trick && tbl.you != null && (d.turn === tbl.you || d.combination_claimant === tbl.you) ? comboOf(d.hand, suit(d.trump_card)) : null;
-    if (mineCombo) {
-      const key = `${tbl.code}:${g.deal_no}:h:${d.hand.slice().sort().join("")}`;
-      if (S.comboKey !== key) {
-        S.comboKey = key;
-        comboBanner(mineCombo, t(d.turn === tbl.you ? "combo_you_turn" : "combo_you"), true);
-      }
-    }
+    const key = `${tbl.code}:${g.deal_no}:${c.seat}:${c.kind}:${d.stock}:${d.hand_counts.join(",")}`;
+    if (S.comboKey === key) return;
+    S.comboKey = key;
+    const mine = c.seat === tbl.you;
+    const sub = mine ? t("combo_auto_you") : t("combo_auto", { name: seatName(tbl, c.seat) });
+    const left = tbl.combo_ms != null ? tbl.combo_ms : 2200;
+    const warn = tbl.combo_warn_ms != null ? tbl.combo_warn_ms : 2200;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { if (S.comboKey === key) comboBanner(c.kind, sub, mine, warn + 1500); }, Math.max(0, left - warn));
   }
 
-  function comboBanner(combo, sub, mine) {
+  function comboBanner(combo, sub, mine, ms) {
     document.querySelectorAll(".combo-banner").forEach((x) => x.remove());
     const el = document.createElement("div");
     el.className = "combo-banner" + (mine ? " mine" : "");
+    if (ms) el.style.animationDuration = ms / 1000 + "s";
     el.innerHTML = `<div class="cb-in"><div class="cb-star">★</div><div class="cb-name">${esc(t(combo))}</div>
       <div class="cb-what">${esc(t(combo + "_d"))}</div><div class="cb-sub">${esc(sub)}</div></div>`;
     document.body.appendChild(el);
     sfx("combo");
     haptic("success");
-    setTimeout(() => el.remove(), 2600);
+    setTimeout(() => el.remove(), ms || 2300);
   }
 
   // Effektlar uchun: kim qo'lni oldi (Bura), qaysi o'yin.
@@ -1220,11 +1203,31 @@
   }
   function backCard(key) { return `<div class="card tcard back" ${key ? `data-c="${key}"` : ""}></div>`; }
 
+  // Qo'l yelpig'ichi: o'lchamlar (S.hm) oldingi chizishdan olinadi va HTML ichiga yoziladi,
+  // shunda har yangilanishda sahifani qayta o'lchash (telefonda qotish) bir marta bo'ladi.
+  function handFan(n, m) {
+    const { cw, avail } = m;
+    const step = n > 1 ? Math.min(cw * 0.74, (avail - cw) / (n - 1)) : cw;
+    const ov = Math.max(step, Math.min(cw * 0.22, 16)) - cw;
+    const justify = (n - 1) * (cw + ov) + cw > avail ? "flex-start" : "center";
+    const mid = (n - 1) / 2, deg = n > 1 ? Math.min(4, 22 / n) : 0;
+    // Yoy chuqurligi karta sonidan qat'i nazar chegaralangan: ko'p kartada chetdagilar pastga tushib ketmaydi.
+    const depth = cw * Math.min(0.16, 0.012 * mid * mid);
+    const cards = [];
+    for (let i = 0; i < n; i++) {
+      const k = i - mid, u = mid ? k / mid : 0;
+      cards.push([(k * deg).toFixed(2) + "deg", (u * u * depth).toFixed(1) + "px"]);
+    }
+    return { ov: ov.toFixed(1) + "px", justify, left: m.left == null ? "" : m.left + "px", cards };
+  }
   function handHtml(cards, opts) {
     const wait = opts.wait ? " wait" : "";
-    return `<div class="hand${wait}" data-hand>${cards.map((c) => {
+    const f = S.hm ? handFan(cards.length, S.hm) : null;
+    const hs = f ? ` style="--ov:${f.ov};justify-content:${f.justify};${f.left ? `left:${f.left};` : ""}"` : "";
+    return `<div class="hand${wait}" data-hand${hs}>${cards.map((c, i) => {
       const cls = ["card", S.sel.includes(c) ? "sel" : "", opts.dim && opts.dim(c) ? "dim" : "", suit(c) === opts.trump ? "trump" : ""].join(" ");
-      return `<button class="${cls}${fresh("h:" + c)}" data-act="card" data-v="${c}" aria-pressed="${S.sel.includes(c)}">${cardImg(c)}</button>`;
+      const cs = f ? ` style="--rot:${f.cards[i][0]};--ty:${f.cards[i][1]}"` : "";
+      return `<button class="${cls}${fresh("h:" + c)}" data-act="card" data-v="${c}" aria-pressed="${S.sel.includes(c)}"${cs}>${cardImg(c)}</button>`;
     }).join("")}</div>`;
   }
 
@@ -1281,7 +1284,7 @@
     let chip = "";
     if (mine) {
       if (!trick) {
-        hint = d.combination_claimant === you && d.turn !== you ? t("b_combo") : t("b_lead_hint");
+        hint = d.combination_lead && d.combination_lead.seat === you ? t("combo_auto_you") : t("b_lead_hint");
         if (buraReady(tbl) && !S.busy) chip = `<button class="pchip gold" data-act="bura-play">${esc(t("b_lead"))} · ${S.sel.length}</button>`;
       } else {
         const k = trick.plays[0].count;
@@ -2132,18 +2135,32 @@
     const cards = hand.querySelectorAll(".card");
     const n = cards.length;
     if (!n) return;
+    // O'lchash (sahifa bir marta joylashtiriladi). Yotiq ekranda qo'l chapdagi o'z yozuvim (ism, rol,
+    // jarima) va o'ngdagi tugmalar orasida turadi: ko'p karta olinsa ham ular yozuv yoki tugma tagiga kirmasin.
     const cw = cards[0].offsetWidth || 60;
-    const avail = hand.clientWidth - 16;
-    // Yelpig'ich: kartalar bir-birini qisman yopadi va yoy bo'ylab biroz buriladi.
-    const step = n > 1 ? Math.min(cw * 0.74, (avail - cw) / (n - 1)) : cw;
-    const ov = Math.max(step, Math.min(cw * 0.22, 16)) - cw;
-    hand.style.setProperty("--ov", ov.toFixed(1) + "px");
-    hand.style.justifyContent = (n - 1) * (cw + ov) + cw > avail ? "flex-start" : "center";
-    const mid = (n - 1) / 2, deg = n > 1 ? Math.min(4, 22 / n) : 0;
+    const game = hand.parentElement;
+    const me = game && game.querySelector(".me");
+    let m;
+    if (document.documentElement.classList.contains("land") && game && me) {
+      const g = KXV.rect(game);
+      const h = KXV.rect(hand);
+      const mr = KXV.rect(me);
+      const left = Math.max(0, Math.round(mr.left + mr.width - g.left + 10));
+      m = { cw, left, avail: Math.round(h.left + h.width - g.left - left - 16) };
+    } else {
+      m = { cw, left: null, avail: hand.clientWidth - 16 };
+    }
+    const old = S.hm;
+    S.hm = m;
+    // O'lchamlar oldingidek bo'lsa HTML'dagi joylashuv to'g'ri: hech narsa yozilmaydi (qayta o'lchash yo'q).
+    if (old && old.cw === m.cw && old.left === m.left && Math.abs(old.avail - m.avail) < 2 && hand.hasAttribute("style")) return;
+    const f = handFan(n, m);
+    hand.style.left = f.left;
+    hand.style.setProperty("--ov", f.ov);
+    hand.style.justifyContent = f.justify;
     cards.forEach((c, i) => {
-      const k = i - mid;
-      c.style.setProperty("--rot", (k * deg).toFixed(2) + "deg");
-      c.style.setProperty("--ty", (k * k * cw * 0.012).toFixed(1) + "px");
+      c.style.setProperty("--rot", f.cards[i][0]);
+      c.style.setProperty("--ty", f.cards[i][1]);
     });
   }
   let resizeTimer = 0;

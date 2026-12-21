@@ -1,6 +1,6 @@
 use kartaxona_core::bura::{
-    penalty_for, set_beats, sum_points, BuraConfig, BuraError, Combination, Deal, Event, Series, SeriesStatus,
-    Standing, TOTAL_POINTS,
+    penalty_for, set_beats, sum_points, BuraConfig, BuraError, Combination, ComboLead, Deal, Event, Series,
+    SeriesStatus, Standing, TOTAL_POINTS,
 };
 use kartaxona_core::card::{deck36, Card, Suit};
 
@@ -68,7 +68,7 @@ fn trump_card_is_drawn_last() {
     let deck = deck_with(&[["6C", "7C", "8C", "9C"], ["6D", "7D", "8D", "9D"]], "AH");
     let mut deal = Deal::new(two(false), deck, Some(0)).unwrap();
     while deal.stock_len() > 0 {
-        let seat = deal.turn();
+        let seat = deal.combination_lead().map_or(deal.turn(), |c| c.seat);
         let lead = vec![deal.hand(seat)[0]];
         deal.play(seat, &lead).unwrap();
         let other = deal.turn();
@@ -122,7 +122,7 @@ fn failed_response_loses_cards_to_leader() {
 
 #[test]
 fn closed_discards_hide_losing_cards_from_others() {
-    let deck = deck_with(&[["AH", "6C", "7C", "8C"], ["KD", "9D", "10D", "JD"], ["6H", "7H", "8H", "9H"]], "6S");
+    let deck = deck_with(&[["AH", "6C", "7C", "8C"], ["KD", "9D", "10D", "9H"], ["6H", "7H", "8H", "JD"]], "6S");
     let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: true };
     let mut deal = Deal::new(config, deck, Some(0)).unwrap();
     deal.play(0, &cs(&["AH"])).unwrap();
@@ -134,7 +134,7 @@ fn closed_discards_hide_losing_cards_from_others() {
     let seen_by_1 = deal.view(1).trick.unwrap();
     assert_eq!(seen_by_1.plays[1].cards, Some(cs(&["10D"])), "o'z kartasi o'ziga ko'rinadi");
     // Ochiq rejimda hammaga ko'rinadi.
-    let deck = deck_with(&[["AH", "6C", "7C", "8C"], ["KD", "9D", "10D", "JD"], ["6H", "7H", "8H", "9H"]], "6S");
+    let deck = deck_with(&[["AH", "6C", "7C", "8C"], ["KD", "9D", "10D", "9H"], ["6H", "7H", "8H", "JD"]], "6S");
     let mut open = Deal::new(BuraConfig { closed_discards: false, ..config }, deck, Some(0)).unwrap();
     open.play(0, &cs(&["AH"])).unwrap();
     open.play(1, &cs(&["10D"])).unwrap();
@@ -201,6 +201,13 @@ fn combination_holder_leads_out_of_turn() {
     let events = deal.play(1, &cs(&["6H", "7H", "8H", "9H"])).unwrap();
     assert_eq!(events, vec![Event::Led { seat: 1, count: 4, combination: Some(Combination::Molodka) }]);
     assert_eq!(deal.turn(), 0);
+    // Kombinatsiya egasi bor paytda navbatdagi o'yinchi ham kutadi (server
+    // ogohlantirib, kombinatsiyani o'zi yuradi).
+    let deck = deck_with(&[["6C", "7C", "8C", "9D"], ["6H", "7H", "8H", "9H"]], "AS");
+    let mut deal = Deal::new(two(false), deck, Some(0)).unwrap();
+    assert_eq!(deal.combination_lead(), Some(ComboLead { seat: 1, kind: Combination::Molodka }));
+    assert!(!deal.can_act(0));
+    assert_eq!(deal.play(0, &cs(&["6C"])), Err(BuraError::NotYourTurn));
     // Kombinatsiyasiz o'yinchi navbatsiz yura olmaydi.
     let deck = deck_with(&[["6C", "7C", "8C", "9D"], ["6H", "7H", "8H", "9S"]], "AS");
     let mut deal = Deal::new(two(false), deck, Some(0)).unwrap();
@@ -333,7 +340,8 @@ fn random_move(deal: &Deal, rng: &mut Lcg) -> (usize, Vec<Card>) {
             return (seat, hand.iter().copied().filter(|c| c.suit == suit).collect());
         }
     }
-    let seat = deal.turn();
+    // Kombinatsiya bo'lsa faqat uning egasi yura oladi.
+    let seat = deal.combination_lead().map_or(deal.turn(), |c| c.seat);
     let hand = deal.hand(seat).to_vec();
     match deal.required_count() {
         None => {

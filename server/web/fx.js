@@ -233,7 +233,9 @@
     // Vaqtlar (Burkozeldagidek shoshilmasdan): kesilgan qo'l ko'rinib turadi, g'olibga yig'iladi,
     // shundan keyin dastadan qo'llar birin-ketin to'ldiriladi. Server ham shuncha kutadi (trick_pause).
     const sweeping = !!(game.querySelector(".stack.past") && snap.stackLive && ctx.winnerSeat != null);
-    const SHOW = 1700, SWEEP = 460, STEP = 140, HOLD_D = 700; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
+    // Durakda stol tozalanishi va tarqatish tezroq: o'yin to'xtab qolgandek tuyulmasin (server pauzasi bilan bir xil).
+    const durak = ctx.game === "durak";
+    const SHOW = 1700, SWEEP = 460, STEP = durak ? 100 : 140, HOLD_D = durak ? 450 : 700; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
 
     // 1. Stolga yangi tushgan kartalar: o'z qo'limdan yoki raqib joyidan uchib keladi.
     // 0. Oldingi renderda uchib turgan kartalar uchishni shu joyidan davom ettiradi.

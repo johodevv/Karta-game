@@ -186,12 +186,29 @@ impl Deal {
         None
     }
 
+    /// Stol bo'sh paytda kombinatsiya bilan yuradigan o'yinchi: navbatdagi
+    /// o'yinchida kombinatsiya bo'lsa o'zi, aks holda navbatsiz da'vogar.
+    /// Bunday paytda faqat shu o'yinchi yura oladi (server uni ogohlantirib,
+    /// o'zi yurib beradi).
+    pub fn combination_lead(&self) -> Option<ComboLead> {
+        if !self.awaiting_lead() {
+            return None;
+        }
+        if let Some(kind) = Combination::of(&self.hands[self.turn], self.trump()) {
+            return Some(ComboLead { seat: self.turn, kind });
+        }
+        self.combination_claimant().map(|(seat, kind)| ComboLead { seat, kind })
+    }
+
     /// Shu o'yinchi hozir yura oladimi (navbat yoki kombinatsiya bilan).
     pub fn can_act(&self, seat: usize) -> bool {
         if self.finished || seat >= self.config.players {
             return false;
         }
-        seat == self.turn || self.combination_claimant().is_some_and(|(s, _)| s == seat)
+        match self.combination_lead() {
+            Some(c) => c.seat == seat,
+            None => seat == self.turn,
+        }
     }
 
     /// Yurish qilish. Stol bo'sh bo'lsa bu boshlash, aks holda javob.
@@ -350,6 +367,7 @@ impl Deal {
             trick,
             last_trick: self.last_trick.as_ref().map(|t| self.trick_view(t, viewer)),
             combination_claimant: self.combination_claimant().map(|(s, _)| s),
+            combination_lead: self.combination_lead(),
             finished: self.finished,
         }
     }
@@ -395,5 +413,14 @@ pub struct DealView {
     /// Oxirgi olingan yurish (yangi yurish boshlanguncha ko'rsatish uchun).
     pub last_trick: Option<TrickView>,
     pub combination_claimant: Option<usize>,
+    /// Kombinatsiya bilan yuradigan o'yinchi va kombinatsiya turi (ikkala
+    /// tomon ham ogohlantiriladi).
+    pub combination_lead: Option<ComboLead>,
     pub finished: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComboLead {
+    pub seat: usize,
+    pub kind: Combination,
 }

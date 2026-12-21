@@ -156,6 +156,8 @@ window.I18N = {
     combo_by: "{name} navbatsiz yurdi",
     combo_you: "Sizda kombinatsiya! Navbatsiz yurishingiz mumkin",
     combo_you_turn: "Sizda kombinatsiya! Kartalarni yuring",
+    combo_auto: "{name}da kombinatsiya! Kartalari o'zi yuriladi",
+    combo_auto_you: "Sizda kombinatsiya! Kartalaringiz o'zi yuriladi",
     d_attack: "Hujum",
     d_throw: "Qo‘shish",
     d_beat: "Yopish",
@@ -195,7 +197,7 @@ window.I18N = {
     e_bot_table: "Bu bot bilan mashq stoli.",
     e_not_finished: "O‘yin hali tugamagan.",
     e_unavailable: "Server band. Birozdan keyin urinib ko‘ring.",
-    rules_bura: "36 karta, har kimga 4 tadan. Kozir — ochilgan karta, u dastaning ostida turadi.\n\nYuruvchi 1–4 ta bir mastli karta tashlaydi. Qolganlar shuncha karta bilan javob beradi: hammasini yopsa yurish ularniki, yopolmasa kartalarni yopiq yoki ochiq tashlaydi.\n\nKartalar kuchi: 6, 7, 8, 9, J, Q, K, 10, A. Ochko: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Jami 120.\n\nTarqatish oxirida kam ochko jarima beradi. 2 kishida: 0 ochko — 6, 1–30 — 4, 31–59 — 2 jarima. 3–4 kishida chegaralar 20 va 39. 60:60 durangda jarima yo‘q, keyingi yutqazganga +4. Jarima chegaraga yetgan o‘yinchi chiqadi, oxirgi qolgan g‘olib.\n\nKombinatsiyalar bilan navbatsiz yurish mumkin: Bura (to‘rtta kozir), Molodka (kozir bo‘lmagan bir mastdan to‘rt karta), Moskva (kozir tuzi bilan uchta tuz), tuz va o‘nliklar (to‘rttalasi A yoki 10).",
+    rules_bura: "36 karta, har kimga 4 tadan. Kozir — ochilgan karta, u dastaning ostida turadi.\n\nYuruvchi 1–4 ta bir mastli karta tashlaydi. Qolganlar shuncha karta bilan javob beradi: hammasini yopsa yurish ularniki, yopolmasa kartalarni yopiq yoki ochiq tashlaydi.\n\nKartalar kuchi: 6, 7, 8, 9, J, Q, K, 10, A. Ochko: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Jami 120.\n\nTarqatish oxirida kam ochko jarima beradi. 2 kishida: 0 ochko — 6, 1–30 — 4, 31–59 — 2 jarima. 3–4 kishida chegaralar 20 va 39. 60:60 durangda jarima yo‘q, keyingi yutqazganga +4. Jarima chegaraga yetgan o‘yinchi chiqadi, oxirgi qolgan g‘olib.\n\nKombinatsiyalar bilan navbatsiz yurish mumkin: Bura (to‘rtta kozir), Molodka (kozir bo‘lmagan bir mastdan to‘rt karta), Moskva (kozir tuzi bilan uchta tuz), tuz va o‘nliklar (to‘rttalasi A yoki 10). Kombinatsiya chiqqanda hamma ogohlantiriladi va kartalar 2 soniyadan keyin o‘zi yuriladi.",
     rules_durak: "36 karta, har kimga 6 tadan. Kozir — dastaning ostidagi ochiq karta.\n\nHujumchi bir yoki bir xil qiymatli bir nechta karta qo‘yadi. Himoyachi har birini o‘sha mastdagi kattaroq karta yoki kozir bilan yopadi, yopolmasa hammasini oladi.\n\nBoshqalar stolda bor qiymatdagi kartalarni qo‘shishi mumkin. Birinchi hujumda 5 tagacha, keyin 6 tagacha.\n\nHamma yopilsa «Bito»: kartalar chiqadi va himoyachi hujum qiladi. Dasta tugagach kartasi tugagan o‘yinchi chiqadi. Oxirida kartasi qolgan — durak."
   },
   ru: {
@@ -354,6 +356,8 @@ window.I18N = {
     combo_by: "{name} ходит вне очереди",
     combo_you: "У вас комбинация! Можно ходить вне очереди",
     combo_you_turn: "У вас комбинация! Ходите",
+    combo_auto: "У игрока {name} комбинация! Карты сыграются сами",
+    combo_auto_you: "У вас комбинация! Карты сыграются сами",
     d_attack: "Атаковать",
     d_throw: "Подкинуть",
     d_beat: "Побить",
@@ -393,7 +397,7 @@ window.I18N = {
     e_bot_table: "Это тренировочный стол с ботом.",
     e_not_finished: "Игра ещё не закончилась.",
     e_unavailable: "Сервер занят. Попробуйте позже.",
-    rules_bura: "36 карт, каждому по 4. Козырь — открытая карта под колодой.\n\nХодящий кладёт 1–4 карты одной масти. Остальные отвечают тем же числом карт: побил все — ход его, не побил — сбрасывает.\n\nСтаршинство: 6, 7, 8, 9, J (валет), Q (дама), K (король), 10, A (туз). Очки: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Всего 120.\n\nВ конце раздачи малое число очков даёт штраф. Вдвоём: 0 очков — 6, 1–30 — 4, 31–59 — 2. Втроём и вчетвером границы 20 и 39. При 60:60 штрафа нет, следующему проигравшему +4. Достигший лимита выбывает, последний оставшийся побеждает.\n\nС комбинацией можно ходить вне очереди: Бура (четыре козыря), Молодка (четыре карты одной некозырной масти), Москва (три туза с козырным), тузы и десятки (все четыре — A или 10).",
+    rules_bura: "36 карт, каждому по 4. Козырь — открытая карта под колодой.\n\nХодящий кладёт 1–4 карты одной масти. Остальные отвечают тем же числом карт: побил все — ход его, не побил — сбрасывает.\n\nСтаршинство: 6, 7, 8, 9, J (валет), Q (дама), K (король), 10, A (туз). Очки: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Всего 120.\n\nВ конце раздачи малое число очков даёт штраф. Вдвоём: 0 очков — 6, 1–30 — 4, 31–59 — 2. Втроём и вчетвером границы 20 и 39. При 60:60 штрафа нет, следующему проигравшему +4. Достигший лимита выбывает, последний оставшийся побеждает.\n\nС комбинацией можно ходить вне очереди: Бура (четыре козыря), Молодка (четыре карты одной некозырной масти), Москва (три туза с козырным), тузы и десятки (все четыре — A или 10). Всех предупреждают, и через 2 секунды карты ходят сами.",
     rules_durak: "36 карт, каждому по 6. Козырь — открытая карта под колодой.\n\nАтакующий кладёт карту или несколько одного достоинства. Защитник бьёт каждую старшей картой той же масти или козырем, иначе забирает все.\n\nОстальные подкидывают карты достоинств, что есть на столе. В первом ходе до 5, потом до 6.\n\nЕсли всё побито — «Бито», и защитник атакует. Когда колода кончилась, вышедший без карт выбывает. Последний с картами — дурак."
   },
   en: {
@@ -552,6 +556,8 @@ window.I18N = {
     combo_by: "{name} leads out of turn",
     combo_you: "You have a combination! You may lead out of turn",
     combo_you_turn: "You have a combination! Play it",
+    combo_auto: "{name} has a combination! It plays automatically",
+    combo_auto_you: "You have a combination! It plays automatically",
     d_attack: "Attack",
     d_throw: "Throw in",
     d_beat: "Beat",
@@ -591,7 +597,7 @@ window.I18N = {
     e_bot_table: "This is a practice table with a bot.",
     e_not_finished: "The game is not over yet.",
     e_unavailable: "The server is busy. Try again later.",
-    rules_bura: "36 cards, 4 each. Trump is the face-up card under the deck.\n\nThe leader plays 1–4 cards of one suit. Others answer with as many cards: beat them all and the trick is yours, otherwise discard.\n\nRank: 6, 7, 8, 9, J, Q, K, 10, A. Points: A 11, 10 10, K 4, Q 3, J 2. 120 in total.\n\nLow points at the end of a deal give penalties. Two players: 0 points — 6, 1–30 — 4, 31–59 — 2. With 3–4 players the bounds are 20 and 39. A 60:60 draw gives no penalty but adds 4 to the next loser. Reaching the limit knocks you out; the last player left wins.\n\nWith a combination you may lead out of turn: Bura (four trumps), Molodka (four cards of one non-trump suit), Moskva (three aces with the trump ace), aces and tens (all four are A or 10).",
+    rules_bura: "36 cards, 4 each. Trump is the face-up card under the deck.\n\nThe leader plays 1–4 cards of one suit. Others answer with as many cards: beat them all and the trick is yours, otherwise discard.\n\nRank: 6, 7, 8, 9, J, Q, K, 10, A. Points: A 11, 10 10, K 4, Q 3, J 2. 120 in total.\n\nLow points at the end of a deal give penalties. Two players: 0 points — 6, 1–30 — 4, 31–59 — 2. With 3–4 players the bounds are 20 and 39. A 60:60 draw gives no penalty but adds 4 to the next loser. Reaching the limit knocks you out; the last player left wins.\n\nWith a combination you may lead out of turn: Bura (four trumps), Molodka (four cards of one non-trump suit), Moskva (three aces with the trump ace), aces and tens (all four are A or 10). Everyone is warned and the cards are played automatically after 2 seconds.",
     rules_durak: "36 cards, 6 each. Trump is the face-up card under the deck.\n\nThe attacker plays one card or several of the same rank. The defender beats each with a higher card of the suit or a trump, otherwise takes them all.\n\nOthers may throw in ranks already on the table: up to 5 in the first attack, then up to 6.\n\nWhen everything is beaten it is «Done» and the defender attacks next. Once the deck is gone, players without cards are out. The last one holding cards is the durak."
   }
 };
