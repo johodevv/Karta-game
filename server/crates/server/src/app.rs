@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, HeaderValue};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::auth::AuthConfig;
@@ -103,5 +105,10 @@ pub fn router(app: Arc<AppState>, config: &Config) -> Router {
         Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
         None => router = router.route("/", get(|| async { "KartaXona server ishlayapti. Holat: /health" })),
     }
-    router.with_state(app).layer(TraceLayer::new_for_http())
+    // Telegram ichidagi brauzer sahifani uzoq keshlaydi: har ochilganda server bilan
+    // tekshirib olsin (o'zgarmagan fayl 304 bilan tez keladi), shunda yangi versiya darhol ko'rinadi.
+    router
+        .with_state(app)
+        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+        .layer(TraceLayer::new_for_http())
 }
