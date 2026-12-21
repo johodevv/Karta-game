@@ -125,10 +125,11 @@
     hideUntil(el, dur + delay);
     if (off) slideIn(el, off, dur + delay);
     const anim = box.animate([
-      { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s0}) rotate(0deg)`, opacity: opts.fade ? 0 : 1, filter: "drop-shadow(0 6px 8px #0008)" },
-      { offset: 0.45, transform: `translate(${mx}px, ${my}px) scale(1.18) rotate(${spin}deg)`, opacity: 1, filter: "drop-shadow(0 22px 18px #0007)" },
-      { offset: 0.85, transform: `translate(${ox}px, ${oy}px) scale(.97) rotate(${endRot - (off ? 6 : 0)}deg)`, filter: "drop-shadow(0 4px 6px #0009)" },
-      { transform: `translate(${ox}px, ${oy}px) scale(1) rotate(${endRot - (off ? 6 : 0)}deg)`, opacity: 1, filter: "drop-shadow(0 4px 8px #0008)" },
+      // faqat transform va opacity: telefon GPU sida silliq (filter har kadrda qayta chizilardi)
+      { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s0}) rotate(0deg)`, opacity: opts.fade ? 0 : 1 },
+      { offset: 0.45, transform: `translate(${mx}px, ${my}px) scale(1.16) rotate(${spin}deg)`, opacity: 1 },
+      { offset: 0.85, transform: `translate(${ox}px, ${oy}px) scale(.97) rotate(${endRot - (off ? 6 : 0)}deg)` },
+      { transform: `translate(${ox}px, ${oy}px) scale(1) rotate(${endRot - (off ? 6 : 0)}deg)`, opacity: 1 },
     ], { duration: dur, delay, easing: "cubic-bezier(.25,.7,.3,1)", fill: "both" });
     if (flip) {
       box.firstElementChild.animate([
@@ -232,7 +233,7 @@
     // Vaqtlar (Burkozeldagidek shoshilmasdan): kesilgan qo'l ko'rinib turadi, g'olibga yig'iladi,
     // shundan keyin dastadan qo'llar birin-ketin to'ldiriladi. Server ham shuncha kutadi (trick_pause).
     const sweeping = !!(game.querySelector(".stack.past") && snap.stackLive && ctx.winnerSeat != null);
-    const SHOW = 2500, SWEEP = 520, STEP = 170, HOLD_D = 900; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
+    const SHOW = 1700, SWEEP = 460, STEP = 140, HOLD_D = 700; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
 
     // 1. Stolga yangi tushgan kartalar: o'z qo'limdan yoki raqib joyidan uchib keladi.
     // 0. Oldingi renderda uchib turgan kartalar uchishni shu joyidan davom ettiradi.
@@ -290,7 +291,7 @@
     const dealAt = sweeping ? showFor + SWEEP + 80 : gone.length ? HOLD_D + 640 : 120;
     let k = 0;
     if (deck && fresh.length && fresh.length < handEls.length + 1) {
-      fresh.forEach((el) => flyIn(el, deck, { rot: -20, delay: dealAt + (k++) * STEP, dur: 440, pop: true }));
+      fresh.forEach((el) => flyIn(el, deck, { rot: -20, delay: dealAt + (k++) * STEP, dur: 380, pop: true }));
     }
     // Raqiblarga ham kolodadan tarqatish (stoldan olmagan bo'lsa).
     if (deck) {
@@ -314,10 +315,10 @@
         const st = document.querySelector(".game .stack.past");
         if (st) {
           const to = rectOf(document.querySelector(`.game [data-seat="${seat}"]`) || st);
-          flyOut(st.outerHTML, rectOf(st), to, { dur: 560, rot: 0 });
+          flyOut(st.outerHTML, rectOf(st), to, { dur: SWEEP, rot: 0 });
         }
         html.dataset.sweep = "hide";
-        sweepTimer = setTimeout(() => { delete html.dataset.sweep; }, 560);
+        sweepTimer = setTimeout(() => { delete html.dataset.sweep; }, SWEEP);
       }, showFor); // hamma kim nima bilan kesganini ko'rib olsin
     }
   }

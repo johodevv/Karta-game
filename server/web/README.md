@@ -18,7 +18,8 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 480×698, chiziqlari qalinlashtirilgan va ranglari yorqinlashtirilgan (`stitch.py` dagi `bold`) |
+| `assets/cards/*.webp` | 36 karta, 480×698: chapda katta raqam va mast, J/Q/K rasmi va tuz bezagi Stitch rasmlaridan |
+| `tools/cards.py` | Karta yuzlarini chizadi: `python3 -I tools/cards.py <stitch.py chiqargan kartalar> assets/cards`, keyin `app.js` dagi `CARD_V` oshiriladi |
 
 ## Ekranlar
 

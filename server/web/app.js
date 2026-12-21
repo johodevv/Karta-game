@@ -90,7 +90,7 @@
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
-  const CARD_V = "19"; // karta yuzlari o'zgarganda oshiriladi (kesh)
+  const CARD_V = "22"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   const cardSrc = (c) => `assets/cards/${c}.webp?v=${CARD_V}`;
   // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
   const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager">`;
@@ -685,12 +685,12 @@
         if (S.queued !== move) return;
         if (FX.busy()) { setTimeout(tick, 120); return; }
         S.queued = null;
+        S.sel = [];
         act(move);
       };
       setTimeout(tick, 120);
       haptic("light");
-      render();
-      return;
+      return true; // navbatda: tanlov ko'rinib turadi, tarqatish tugashi bilan yuboriladi
     }
     S.queued = null;
     const req = Math.max(tbl.your_req || 0, S.lastReq) + 1;
@@ -1936,9 +1936,9 @@
       S.sel = []; render();
     },
     target(v) { beat(S.sel[0], v); },
-    "bura-play"() { if (S.sel.length) { act({ game: "bura", cards: S.sel.slice() }); S.sel = []; } },
-    "d-attack"() { if (S.sel.length) { act({ game: "durak", action: { attack: S.sel.slice() } }); S.sel = []; } },
-    "d-transfer"() { if (S.sel.length) { act({ game: "durak", action: { transfer: S.sel.slice() } }); S.sel = []; } },
+    "bura-play"() { if (S.sel.length && !act({ game: "bura", cards: S.sel.slice() })) S.sel = []; },
+    "d-attack"() { if (S.sel.length && !act({ game: "durak", action: { attack: S.sel.slice() } })) S.sel = []; },
+    "d-transfer"() { if (S.sel.length && !act({ game: "durak", action: { transfer: S.sel.slice() } })) S.sel = []; },
     "d-take"() { act({ game: "durak", action: "take" }); S.sel = []; },
     "d-done"() { act({ game: "durak", action: "done" }); S.sel = []; },
     "d-beat"() {

@@ -878,3 +878,16 @@ html.rot { --safe-t: var(--sx-t, 0px); --safe-b: var(--sx-b, 0px); --safe-l: var
 html.rot, html.rot body { overflow: hidden; height: 100%; }
 html.rot body { position: fixed; left: 0; top: 0; width: var(--appw); height: var(--apph); transform-origin: 0 0; transform: translateX(var(--rotx)) rotate(90deg); }
 html.rot #app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+
+/* ---------- o'yin stolida tezlik (FPS): telefonda kadrlar uzilmasin ----------
+   Stol ustida xira shisha (backdrop-filter) har kadrda orqa fonni qayta hisoblaydi, karta uchganda
+   bu qotishga olib keladi. O'yinda u o'chiriladi, o'rniga to'qroq rang. Cheksiz porlash
+   (box-shadow animatsiyasi) har kadrda qayta chiziladi: o'rniga turg'un porlash yoki transform. */
+.game *, .game *::before, .game *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.game .g-info, .game .opp .info, .game .hint, .game .pchip.dark, .game .status { background-color: #120c08c4; }
+.game .rbtn, .game .chip { background-color: #2a1d14e6; }
+.stack .lay.win .tcard { animation: none; box-shadow: 0 0 0 2px #ffd36b, 0 0 16px #ffd36bb3; }
+.status.mine { animation: minePulseT 1.6s ease-in-out infinite; box-shadow: 0 4px 22px #22c55eaa, 0 0 0 3px #22c55e33; }
+@keyframes minePulseT { 50% { transform: scale(1.04); } }
+.ava.turn { animation: none; box-shadow: 0 0 0 3px #fff, 0 0 22px #ffd36b; }
+.game .card { contain: layout paint; }
