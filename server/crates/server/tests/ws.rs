@@ -518,3 +518,42 @@ async fn tournament_leave_and_cancel_refund_fees() {
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 }
+
+#[tokio::test]
+async fn shop_equip_chat_and_xp() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+
+    // Do'kon va bezak tanlash.
+    send(&mut ali, json!({"type": "shop"})).await;
+    let s = recv_until(&mut ali, "do'kon", |v| v["type"] == "shop").await;
+    assert_eq!(s["profile"]["table"], "table:firuza");
+    assert_eq!(s["profile"]["level"], 1);
+    send(&mut ali, json!({"type": "buy", "item": "table:zumrad"})).await;
+    assert_eq!(balance(&mut ali).await, 0);
+    send(&mut ali, json!({"type": "equip", "item": "table:zumrad"})).await;
+    let p = recv_until(&mut ali, "profil", |v| v["type"] == "profile").await;
+    assert_eq!(p["profile"]["table"], "table:zumrad");
+
+    // Stoldagi chat: hamma ko'radi, so'kinish yopiladi, soniyasiga bittadan ortig'i tashlanadi.
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "friends"})).await;
+    let st = recv_until(&mut ali, "stol", is_state).await;
+    let code = st["table"]["code"].as_str().unwrap().to_string();
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    recv_until(&mut vali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    send(&mut vali, json!({"type": "chat", "code": code, "text": "omad,  fuck!"})).await;
+    send(&mut vali, json!({"type": "chat", "code": code, "text": "ikkinchi"})).await;
+    let c = recv_until(&mut ali, "chat", |v| v["type"] == "chat").await;
+    assert_eq!(
+        (c["text"].as_str(), c["name"].as_str(), c["seat"].as_u64()),
+        (Some("omad, *****"), Some("Vali"), Some(1))
+    );
+
+    // Admin chatni taqiqlasa xabar yuborilmaydi.
+    bank.set_chat_ban(-2, true).await.unwrap();
+    send(&mut vali, json!({"type": "chat", "code": code, "text": "salom"})).await;
+    let e = recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "forbidden");
+}

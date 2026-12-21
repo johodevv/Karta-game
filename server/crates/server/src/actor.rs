@@ -51,6 +51,7 @@ pub enum TableCmd {
     Ready { conn_id: u64, player_id: i64 },
     Leave { conn_id: u64, player_id: i64 },
     Disconnect { conn_id: u64 },
+    Chat { player_id: i64, text: String },
 }
 
 /// Turnir o'yini natijasi turnir xizmatiga yuboriladi.
@@ -74,6 +75,8 @@ struct Actor {
     reports: Option<mpsc::Sender<MatchReport>>,
     /// Turnir o'yini natijasi yuborildimi.
     reported: bool,
+    /// Chat: o'yinchining oxirgi xabari vaqti.
+    chat_at: std::collections::HashMap<i64, Instant>,
 }
 
 /// Bank so'rovini bir necha marta urinish (baza bir zum uzilib qolsa).
@@ -126,6 +129,26 @@ impl Actor {
         };
         if let Err(e) = self.bank.record_game(&g).await {
             tracing::warn!(error = ?e, "o'yin statistikasi yozilmadi");
+        }
+    }
+
+    /// Tugagan o'yin uchun tajriba (odamlarga; bot bilan o'yin kam beradi).
+    async fn give_xp(&self) {
+        let outcome = self.state.outcome();
+        let with_humans = self.state.humans() > 1;
+        for (pid, won) in outcome {
+            let xp = crate::progress::game_xp(won, with_humans, self.stake());
+            match self.bank.add_xp(pid, xp).await {
+                Ok(gain) => {
+                    for c in self.conns.iter().filter(|c| c.player_id == pid) {
+                        c.send(&ServerMsg::Xp { gain: gain.clone() });
+                        if let Some(b) = gain.balance {
+                            c.send(&ServerMsg::Balance { balance: b });
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(error = ?e, "tajriba yozilmadi"),
+            }
         }
     }
 
@@ -304,6 +327,20 @@ impl Actor {
                     }
                 }
             }
+            TableCmd::Chat { player_id, text } => {
+                // Soniyasiga bitta xabar; stol a'zolari ko'radi, bazada saqlanmaydi.
+                let t = Instant::now();
+                let fast =
+                    self.chat_at.get(&player_id).is_some_and(|&at| t.duration_since(at) < Duration::from_secs(1));
+                if let (Some(seat), false) = (self.state.seat_of(player_id), fast) {
+                    self.chat_at.insert(player_id, t);
+                    let name = self.state.seat_name(seat);
+                    let msg = ServerMsg::Chat { code: self.state.code().to_string(), seat, name, text };
+                    for c in &self.conns {
+                        c.send(&msg);
+                    }
+                }
+            }
             TableCmd::Action { conn_id, player_id, rev, req, mv } => {
                 if let Err(e) = self.state.apply(player_id, rev, req, mv, now()) {
                     self.reply_error(conn_id, Some(req), &e);
@@ -373,7 +410,8 @@ pub async fn run(
     reports: Option<mpsc::Sender<MatchReport>>,
 ) {
     let code = state.code().to_string();
-    let mut actor = Actor { state, conns: Vec::new(), summary, bank, reports, reported: false };
+    let mut actor =
+        Actor { state, conns: Vec::new(), summary, bank, reports, reported: false, chat_at: Default::default() };
     let mut idle_since = Instant::now();
     tracing::info!(table = %code, "stol ochildi");
     loop {
@@ -405,6 +443,7 @@ pub async fn run(
         };
         if !was_finished && actor.state.stage() == Stage::Finished {
             actor.record(commission).await;
+            actor.give_xp().await;
         }
         if actor.state.rev() != before {
             actor.broadcast();

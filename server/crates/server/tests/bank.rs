@@ -3,7 +3,8 @@
 //! `TEST_DATABASE_URL` berilgan bo'lsa) haqiqiy PostgreSQL'da tekshiriladi.
 
 use kartaxona_server::auth::PlayerInfo;
-use kartaxona_server::bank::{Bank, BankError, Pot, DAILY_BONUS, WELCOME_BONUS};
+use kartaxona_server::bank::{Bank, BankError, Pot, WELCOME_BONUS};
+use kartaxona_server::progress::{level_reward, CALENDAR, CALENDAR_ITEM};
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 20_000 * DAY + 3_600;
@@ -48,14 +49,52 @@ async fn scenarios(bank: Bank) {
     assert_eq!(h.len(), 1);
     assert_eq!((h[0].kind.as_str(), h[0].amount, h[0].balance), ("welcome", WELCOME_BONUS, Some(WELCOME_BONUS)));
 
-    // Kunlik sovg'a: kuniga bir marta, UTC bo'yicha.
+    // Kunlik sovg'a: 30 kunlik kalendar, kuniga bir marta, UTC bo'yicha.
+    let (d1, d2) = (CALENDAR[0], CALENDAR[1]);
     let (w, gift) = bank.claim_daily(p.id, NOW).await.unwrap();
-    assert_eq!((gift, w.balance, w.daily_ready), (Some(DAILY_BONUS), WELCOME_BONUS + DAILY_BONUS, false));
+    assert_eq!((gift, w.balance, w.daily_ready, w.daily_day), (Some(d1), WELCOME_BONUS + d1, false, 2));
     let (w, gift) = bank.claim_daily(p.id, NOW + 600).await.unwrap();
-    assert_eq!((gift, w.balance), (None, WELCOME_BONUS + DAILY_BONUS));
+    assert_eq!((gift, w.balance), (None, WELCOME_BONUS + d1));
     assert!(w.daily_in_s > 0 && w.daily_in_s <= DAY);
-    let (w, gift) = bank.claim_daily(p.id, NOW + DAY).await.unwrap();
-    assert_eq!((gift, w.balance), (Some(DAILY_BONUS), WELCOME_BONUS + 2 * DAILY_BONUS));
+    // Kun o'tkazib yuborilsa hisob to'xtab turadi: 3 kundan keyin ham 2-kun.
+    let (w, gift) = bank.claim_daily(p.id, NOW + 3 * DAY).await.unwrap();
+    assert_eq!((gift, w.balance, w.daily_day), (Some(d2), WELCOME_BONUS + d1 + d2, 3));
+
+    // Kalendarning 30-kuni: katta mukofot va sotilmaydigan karta orqasi, keyin 1-kundan.
+    let c = fresh(&bank, &mut ids).await;
+    let mut total = 0;
+    for d in 0..30 {
+        let (_, gift) = bank.claim_daily(c, NOW + d * DAY).await.unwrap();
+        total += gift.unwrap();
+    }
+    assert_eq!(total, CALENDAR.iter().sum::<i64>());
+    assert!(bank.shop(c).await.unwrap().iter().any(|i| i.id == CALENDAR_ITEM && i.owned));
+    assert_eq!(bank.wallet(c, NOW + 30 * DAY).await.unwrap().daily_day, 1);
+
+    // Do'kon: sotib olish bir marta yechiladi, tekin va sotilmaydigan bezak sotilmaydi.
+    let s = fresh(&bank, &mut ids).await;
+    assert_eq!(bank.buy(s, "back:kok-girih").await.unwrap(), WELCOME_BONUS - 3_000);
+    assert_eq!(bank.buy(s, "back:kok-girih").await.unwrap(), WELCOME_BONUS - 3_000);
+    assert_eq!(bank.buy(s, "table:firuza").await, Err(BankError::NotFound));
+    assert_eq!(bank.buy(s, "back:tun").await, Err(BankError::NotFound));
+    assert_eq!(bank.buy(s, "table:binafsha").await, Err(BankError::Funds));
+    assert_eq!(bank.equip(s, "table:zumrad").await, Err(BankError::NotFound));
+    let pr = bank.equip(s, "back:kok-girih").await.unwrap();
+    assert_eq!((pr.table.as_str(), pr.back.as_str()), ("table:firuza", "back:kok-girih"));
+    assert_eq!(balance(&bank, s).await, WELCOME_BONUS - 3_000);
+
+    // Tajriba: 100 da 2-daraja va tanga mukofoti, bir marta.
+    let x = fresh(&bank, &mut ids).await;
+    let g = bank.add_xp(x, 60).await.unwrap();
+    assert_eq!((g.profile.level, g.level_up), (1, None));
+    let g = bank.add_xp(x, 60).await.unwrap();
+    assert_eq!(
+        (g.profile.level, g.level_up, g.balance),
+        (2, Some(level_reward(2)), Some(WELCOME_BONUS + level_reward(2)))
+    );
+    assert_eq!((g.profile.xp, g.profile.level_xp, g.profile.next_xp), (120, 100, 300));
+    let g = bank.add_xp(x, 10).await.unwrap();
+    assert_eq!(g.level_up, None);
 
     // Muzlatish takrorlansa ikki marta yechilmaydi; qaytarish ham bir marta.
     let a = fresh(&bank, &mut ids).await;
