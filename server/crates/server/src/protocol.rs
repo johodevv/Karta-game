@@ -405,6 +405,9 @@ pub struct TableSummary {
     pub stage: Stage,
     pub seated: usize,
     pub host: String,
+    /// Hozir ulangan odamlar. Hech kim ulanmagan stol ochiq ro'yxatda ko'rinmaydi.
+    #[serde(skip)]
+    pub present: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

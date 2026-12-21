@@ -35,6 +35,7 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             afk_takeover: 2,
             tour_join: Duration::from_millis(1500),
             start_countdown: Duration::ZERO,
+            wait_grace: Duration::from_millis(400),
         },
         max_tables: 10,
         admin_ids: vec![-1],
@@ -582,4 +583,39 @@ async fn shop_equip_chat_and_xp() {
     send(&mut vali, json!({"type": "chat", "code": code, "text": "salom"})).await;
     let e = recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await;
     assert_eq!(e["code"], "forbidden");
+}
+
+/// Kutish xonasidan ilovani yopib ketgan va qaytmagan o'yinchi o'rnidan chiqariladi:
+/// tikishi qaytadi, odam qolmagan stol yopiladi va ochiq ro'yxatdan yo'qoladi.
+#[tokio::test]
+async fn waiting_room_frees_seats_of_players_who_left_the_app() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "public", "stake": 500})).await;
+    assert_eq!(balance(&mut ali).await, 4500);
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, json!({"type": "open_tables"})).await;
+    let t = recv_until(&mut vali, "ro'yxat", |v| v["type"] == "tables").await;
+    assert_eq!(t["tables"].as_array().unwrap().len(), 1);
+    drop(ali);
+    // Ulanish uzildi: stol darhol ro'yxatdan yo'qoladi (hech kim ulanmagan).
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    send(&mut vali, json!({"type": "open_tables"})).await;
+    let t = recv_until(&mut vali, "ro'yxat", |v| v["type"] == "tables").await;
+    assert_eq!(t["tables"], json!([]));
+    // Muddat (testda 400 ms) o'tgach tikish qaytadi va stol yopiladi.
+    let mut refunded = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if bank.wallet(-1, 0).await.unwrap().balance == 5000 {
+            refunded = true;
+            break;
+        }
+    }
+    assert!(refunded, "tikish qaytdi");
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    send(&mut ali, json!({"type": "open_tables"})).await;
+    let t = recv_until(&mut ali, "ro'yxat", |v| v["type"] == "tables").await;
+    assert_eq!(t["tables"], json!([]));
 }

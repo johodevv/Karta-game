@@ -47,6 +47,9 @@ pub struct Timing {
     /// Onlayn stol to'lgach o'yin boshlanishidan oldingi sanoq (5-4-3-2-1).
     /// Shu orada kimdir chiqib ketsa sanoq to'xtaydi va yana o'yinchi kutiladi.
     pub start_countdown: Duration,
+    /// Kutish xonasida ulanishi uzilgan o'yinchi shuncha vaqtda qaytmasa o'rnidan
+    /// chiqariladi (tikishi qaytadi). Hech kim qolmasa stol yopiladi.
+    pub wait_grace: Duration,
 }
 
 impl Default for Timing {
@@ -62,6 +65,8 @@ impl Default for Timing {
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
             start_countdown: Duration::from_secs(5),
+            // Taklif yuborish uchun Telegram'ga o'tib qaytishga yetadi.
+            wait_grace: Duration::from_secs(120),
         }
     }
 }
@@ -82,6 +87,8 @@ struct Seat {
     /// O'yinchi stolni tark etgan.
     left: bool,
     connected: bool,
+    /// Kutish xonasida ulanish qachon uzilgani (qaytmasa o'rnidan chiqariladi).
+    away_since: Option<Instant>,
     ready: bool,
     last_req: u64,
     timeouts: u32,
@@ -94,6 +101,7 @@ impl Seat {
             autopilot: false,
             left: false,
             connected: true,
+            away_since: None,
             ready: false,
             last_req: 0,
             timeouts: 0,
@@ -192,6 +200,8 @@ pub struct TableState {
     deadline: Option<Instant>,
     /// Onlayn stol to'ldi: o'yin shu paytda boshlanadi (sanoq).
     start_at: Option<Instant>,
+    /// Kutish xonasidan chiqarilgan o'yinchilar (aktor tikishini qaytaradi).
+    dropped: Vec<i64>,
     /// `deadline` qaysi kutish uchun qo'yilgan.
     deadline_for: Vec<usize>,
 }
@@ -273,6 +283,7 @@ impl TableState {
             hold_until: None,
             deadline: None,
             start_at: None,
+            dropped: Vec::new(),
             deadline_for: Vec::new(),
         })
     }
@@ -370,7 +381,14 @@ impl TableState {
             settings: self.settings,
             stage: self.stage,
             seated: self.seats.iter().flatten().count(),
-            host: self.host.clone(),
+            // Ochgan odam chiqib ketgan bo'lsa ro'yxatda stolda qolgan birinchi odam ko'rinadi.
+            host: self
+                .seats
+                .iter()
+                .flatten()
+                .find(|s| !s.is_bot())
+                .map_or_else(|| self.host.clone(), |s| s.name().to_string()),
+            present: self.seats.iter().flatten().filter(|s| !s.is_bot() && s.connected).count(),
         }
     }
 
@@ -401,6 +419,7 @@ impl TableState {
             let returned = seat.left || !seat.connected || seat.autopilot;
             seat.left = false;
             seat.connected = true;
+            seat.away_since = None;
             seat.autopilot = false;
             seat.timeouts = 0;
             if returned {
@@ -431,6 +450,8 @@ impl TableState {
             let seat = self.seats[i].as_mut().expect("o'rin bor");
             if seat.connected != connected {
                 seat.connected = connected;
+                let waiting = self.stage == Stage::Waiting && self.tour.is_none();
+                seat.away_since = (!connected && waiting).then_some(now);
                 self.touch(now);
             }
         }
@@ -810,7 +831,45 @@ impl TableState {
             _ => None,
         };
         let join_by = self.tour.as_ref().filter(|_| self.stage == Stage::Waiting).map(|t| t.join_by);
-        [self.bot_at, self.combo_at, self.deadline, deal, join_by, self.start_at].into_iter().flatten().min()
+        let away = self.away_deadline();
+        [self.bot_at, self.combo_at, self.deadline, deal, join_by, self.start_at, away].into_iter().flatten().min()
+    }
+
+    /// Kutish xonasida ulanmagan o'yinchining eng yaqin chiqarilish vaqti.
+    fn away_deadline(&self) -> Option<Instant> {
+        if self.stage != Stage::Waiting {
+            return None;
+        }
+        self.seats.iter().flatten().filter_map(|s| s.away_since).min().map(|t| t + self.timing.wait_grace)
+    }
+
+    /// Kutish xonasidan chiqib ketib qaytmaganlar o'rnidan chiqariladi: stol
+    /// «ulanmagan» odamlar bilan ochiq qolib ketmasin. Ularning tikishini aktor qaytaradi.
+    fn drop_away(&mut self, now: Instant) -> bool {
+        if self.stage != Stage::Waiting {
+            return false;
+        }
+        let grace = self.timing.wait_grace;
+        let mut dropped = false;
+        for slot in &mut self.seats {
+            let gone = slot.as_ref().and_then(|s| s.away_since).is_some_and(|t| t + grace <= now);
+            if gone {
+                if let Some(id) = slot.take().and_then(|s| s.player_id()) {
+                    self.dropped.push(id);
+                }
+                dropped = true;
+            }
+        }
+        if dropped {
+            self.start_at = None;
+            self.touch(now);
+        }
+        dropped
+    }
+
+    /// Kutish xonasidan chiqarilganlar (tikishini qaytarish uchun), bir marta beriladi.
+    pub fn take_dropped(&mut self) -> Vec<i64> {
+        std::mem::take(&mut self.dropped)
     }
 
     /// Turnir o'yiniga vaqtida kelmaganlar: kelgani yutadi, hech kim
@@ -832,6 +891,9 @@ impl TableState {
     /// Vaqti kelgan bitta ishni bajarish. Biror narsa o'zgargan bo'lsa `true`.
     pub fn tick(&mut self, now: Instant) -> bool {
         if self.no_show(now) {
+            return true;
+        }
+        if self.drop_away(now) {
             return true;
         }
         if self.stage == Stage::Waiting && self.start_at.is_some_and(|t| t <= now) {
@@ -1049,6 +1111,7 @@ mod tests {
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
             start_countdown: Duration::ZERO,
+            wait_grace: Duration::from_secs(60),
         }
     }
 
@@ -1540,6 +1603,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn waiting_room_drops_players_who_do_not_come_back() {
+        let mut now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let grace = fast().wait_grace;
+        let mut t =
+            TableState::new("W".into(), settings(GameKind::Bura, 3, TableMode::Public), &ali, fast(), Some(1)).unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        assert_eq!((t.summary().present, t.summary().host.as_str()), (2, "Ali"));
+        // Ali ilovani yopdi, lekin vaqtida qaytdi: o'rni saqlanadi.
+        t.set_connected(1, false, now);
+        assert_eq!(t.summary().present, 1);
+        assert_eq!(t.next_wake(), Some(now + grace));
+        now += grace / 2;
+        t.join(&ali, now).unwrap();
+        assert_eq!(t.next_wake(), None);
+        now += grace;
+        assert!(!t.tick(now));
+        assert_eq!(t.seat_of(1), Some(0));
+        // Endi butunlay ketdi: muddatdan keyin o'rni bo'shaydi, tikishi qaytariladi.
+        t.set_connected(1, false, now);
+        now += grace;
+        assert!(t.tick(now));
+        assert_eq!(t.seat_of(1), None);
+        assert_eq!(t.take_dropped(), [1]);
+        assert!(t.take_dropped().is_empty(), "bir marta beriladi");
+        assert_eq!((t.summary().seated, t.summary().host.as_str()), (1, "Vali"));
+        // Vali ham ketdi: stolda odam qolmaydi (aktor stolni yopadi).
+        t.set_connected(2, false, now);
+        assert_eq!(t.summary().present, 0, "ochiq ro'yxatda ko'rinmaydi");
+        now += grace;
+        assert!(t.tick(now));
+        assert_eq!(t.humans_present(), 0);
+        assert_eq!(t.take_dropped(), [2]);
+    }
+
+    #[test]
+    fn players_are_not_dropped_once_the_game_runs() {
+        let mut now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let mut t = TableState::new("G".into(), settings(GameKind::Bura, 2, TableMode::Friends), &ali, fast(), Some(1))
+            .unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        assert_eq!(t.stage(), Stage::Playing);
+        t.set_connected(2, false, now);
+        now += fast().wait_grace * 2;
+        t.tick(now);
+        assert_eq!(t.seat_of(2), Some(1), "o'yin paytida o'rin bot boshqaruviga o'tadi, o'chmaydi");
+        assert!(t.take_dropped().is_empty());
     }
 
     #[test]

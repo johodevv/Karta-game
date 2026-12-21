@@ -214,6 +214,7 @@ Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘z
 | O‘yin paytida `leave` | O‘rin botga o‘tadi. Kutish paytida o‘rin bo‘shaydi |
 | O‘yin tugadi | Hamma qolganlar `ready` bossa yangi o‘yin. Chiqib ketganlar o‘rni bo‘shaydi, bot stolida yangi bot keladi |
 | Stolda odam qolmadi yoki 10 daqiqa hech kim ulanmadi | Stol yopiladi |
+| Kutish xonasida o‘yinchining ulanishi uzildi (ilovani yopdi) | Stol darhol ochiq ro‘yxatdan yashiriladi (hech kim ulanmagan bo‘lsa). 2 daqiqada qaytsa o‘rni saqlanadi; qaytmasa o‘rnidan chiqariladi va tikishi qaytadi (`Timing::wait_grace`). Odam qolmasa stol yopiladi. Ochgan odam ketsa ro‘yxatda qolgan birinchi odam nomi ko‘rinadi |
 
 Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 

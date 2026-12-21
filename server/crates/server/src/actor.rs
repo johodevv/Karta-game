@@ -265,6 +265,22 @@ impl Actor {
         }
     }
 
+    /// Kutish xonasidan chiqarilganlarning muzlatilgan tikishi qaytadi.
+    async fn release_dropped(&mut self) {
+        let dropped = self.state.take_dropped();
+        if self.stake() == 0 {
+            return;
+        }
+        for player_id in dropped {
+            tracing::info!(table = %self.state.code(), player = player_id, "kutish xonasidan chiqarildi");
+            let bank = self.bank.clone();
+            let pot = self.pot(self.state.hold_round());
+            if let Some(Some(balance)) = retry("release", || bank.release(&pot, player_id)).await {
+                self.send_balance(player_id, balance);
+            }
+        }
+    }
+
     /// Turnir o'yini natijasi chiqmaguncha stol yopilmaydi.
     fn waits_nothing(&self) -> bool {
         self.state.tour().is_none() || self.reported
@@ -464,6 +480,7 @@ pub async fn run(
                 break;
             }
         }
+        actor.release_dropped().await;
         let commission = match actor.state.take_settlement() {
             Some(settlement) => actor.settle(settlement).await,
             None => 0,

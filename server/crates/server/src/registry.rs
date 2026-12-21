@@ -123,7 +123,10 @@ impl Registry {
             .values()
             .map(|e| e.summary.borrow().clone())
             .filter(|s| {
-                s.settings.mode == TableMode::Public && s.stage == Stage::Waiting && s.seated < s.settings.players
+                s.settings.mode == TableMode::Public
+                    && s.stage == Stage::Waiting
+                    && s.seated < s.settings.players
+                    && s.present > 0
             })
             .collect();
         list.sort_by(|a, b| a.code.cmp(&b.code));
