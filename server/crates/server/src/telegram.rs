@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::admin::NewChannel;
 use crate::registry::normalize_code;
 
 #[derive(Clone)]
@@ -194,6 +195,32 @@ pub fn same_secret(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatInfo {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub username: Option<String>,
+    pub invite_link: Option<String>,
+}
+
+/// Admin kiritgan manzildan chat: `@nom`, `t.me/nom`, `https://t.me/nom`
+/// yoki `-100…` raqami. Yopiq taklif havolasi (`t.me/+…`) bo'yicha
+/// chatni topib bo'lmaydi: uning raqami kerak.
+pub fn chat_ref(input: &str) -> Option<Value> {
+    let s = input.trim();
+    if let Ok(id) = s.parse::<i64>() {
+        return Some(json!(id));
+    }
+    let s = s.trim_start_matches("https://").trim_start_matches("http://");
+    let s = s.strip_prefix("t.me/").or_else(|| s.strip_prefix("telegram.me/")).unwrap_or(s);
+    let name = s.trim_start_matches('@').trim_end_matches('/');
+    let ok = (4..=32).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && name.as_bytes()[0].is_ascii_alphabetic();
+    ok.then(|| json!(format!("@{name}")))
+}
+
 pub struct Telegram {
     config: TelegramConfig,
     http: reqwest::Client,
@@ -237,6 +264,73 @@ impl Telegram {
         } else {
             Err(format!("{method}: {}", value.get("description").and_then(Value::as_str).unwrap_or("noma'lum xato")))
         }
+    }
+
+    /// Bot raqami: tokenning ikki nuqtagacha qismi.
+    pub fn bot_id(&self) -> Option<i64> {
+        self.config.token.split(':').next()?.parse().ok()
+    }
+
+    /// Chat ma'lumoti (kanal yoki guruh).
+    pub async fn get_chat(&self, chat: Value) -> Result<ChatInfo, String> {
+        let v = self.call("getChat", json!({ "chat_id": chat })).await?;
+        let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        Ok(ChatInfo {
+            id: v.get("id").and_then(Value::as_i64).ok_or("getChat: id yo'q")?,
+            kind: s("type").unwrap_or_default(),
+            title: s("title").unwrap_or_default(),
+            username: s("username"),
+            invite_link: s("invite_link"),
+        })
+    }
+
+    /// Foydalanuvchi chatda a'zomi.
+    pub async fn is_member(&self, chat_id: i64, user_id: i64) -> Result<bool, String> {
+        let v = self.call("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await?;
+        Ok(match v.get("status").and_then(Value::as_str) {
+            Some("creator" | "administrator" | "member") => true,
+            Some("restricted") => v.get("is_member").and_then(Value::as_bool).unwrap_or(false),
+            _ => false,
+        })
+    }
+
+    async fn bot_status(&self, chat_id: i64) -> Result<String, String> {
+        let me = self.bot_id().ok_or("bot raqami noma'lum")?;
+        let v = self.call("getChatMember", json!({ "chat_id": chat_id, "user_id": me })).await?;
+        Ok(v.get("status").and_then(Value::as_str).unwrap_or("").to_string())
+    }
+
+    /// Admin kiritgan kanal yoki guruhni tekshirish: bot u yerda bo'lishi
+    /// (kanalda admin) va havola bo'lishi kerak.
+    pub async fn verify_channel(&self, input: &str, reward: i64) -> Result<NewChannel, String> {
+        let chat = chat_ref(input).ok_or("Manzil noto'g'ri. @nom, t.me/nom yoki -100… raqamini yozing")?;
+        let info = self.get_chat(chat).await.map_err(|_| "Kanal yoki guruh topilmadi. Avval botni u yerga qo'shing")?;
+        if !matches!(info.kind.as_str(), "channel" | "group" | "supergroup") {
+            return Err("Bu kanal yoki guruh emas".into());
+        }
+        let status = self.bot_status(info.id).await.map_err(|_| "Bot a'zoligini tekshirib bo'lmadi")?;
+        let ok = match info.kind.as_str() {
+            "channel" => status == "administrator",
+            _ => matches!(status.as_str(), "administrator" | "member"),
+        };
+        if !ok {
+            return Err(if info.kind == "channel" {
+                "Botni kanalga admin qilib qo'shing: obunani faqat shunda tekshira oladi".into()
+            } else {
+                "Botni guruhga qo'shing".into()
+            });
+        }
+        let link = match (&info.username, &info.invite_link) {
+            (Some(u), _) => format!("https://t.me/{u}"),
+            (None, Some(l)) => l.clone(),
+            (None, None) => {
+                let v = self.call("exportChatInviteLink", json!({ "chat_id": info.id })).await;
+                v.ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .ok_or("Yopiq chat uchun havola yo'q: botga taklif havolasi yaratish huquqini bering")?
+            }
+        };
+        Ok(NewChannel { chat_id: info.id, kind: info.kind, title: info.title, username: info.username, link, reward })
     }
 
     /// Ishga tushganda: bot nomini olish, webhook, buyruqlar va menyu tugmasi.
@@ -370,6 +464,17 @@ mod tests {
         assert!(same_secret(&s, &s.clone()));
         assert!(!same_secret(&s, &webhook_secret("x")));
         assert!(!same_secret(&s, ""));
+    }
+
+    #[test]
+    fn chat_refs() {
+        assert_eq!(chat_ref("@kartaxona_uz"), Some(json!("@kartaxona_uz")));
+        assert_eq!(chat_ref("https://t.me/kartaxona_uz/"), Some(json!("@kartaxona_uz")));
+        assert_eq!(chat_ref("t.me/KartaXona"), Some(json!("@KartaXona")));
+        assert_eq!(chat_ref(" -1001234567890 "), Some(json!(-1001234567890i64)));
+        assert_eq!(chat_ref("https://t.me/+AbCdEf"), None);
+        assert_eq!(chat_ref("@a b"), None);
+        assert_eq!(chat_ref("@ab"), None);
     }
 
     #[test]

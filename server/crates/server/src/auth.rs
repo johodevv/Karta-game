@@ -26,6 +26,8 @@ pub struct Session {
     pub player: PlayerInfo,
     /// Foydalanuvchi tili (Telegram `language_code`).
     pub lang: Option<String>,
+    /// Telegram foydalanuvchi nomi (@siz).
+    pub username: Option<String>,
     /// Mini App havolasidagi `startapp` qiymati, masalan `join_AB12CD`.
     pub start_param: Option<String>,
 }
@@ -139,6 +141,11 @@ pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Ses
     Ok(Session {
         player: PlayerInfo { id, name: clean_name(&format!("{first} {last}")) },
         lang: user.get("language_code").and_then(|v| v.as_str()).map(|s| s.chars().take(8).collect()),
+        username: user
+            .get("username")
+            .and_then(|v| v.as_str())
+            .filter(|u| u.len() <= 32 && u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .map(str::to_string),
         start_param: get("start_param").map(|s| s.chars().take(64).collect()),
     })
 }
@@ -149,7 +156,12 @@ fn dev_login(rest: &str) -> Result<Session, AuthError> {
     if !(1..=1_000_000).contains(&num) {
         return Err(AuthError::Malformed);
     }
-    Ok(Session { player: PlayerInfo { id: -num, name: clean_name(name) }, lang: None, start_param: None })
+    Ok(Session {
+        player: PlayerInfo { id: -num, name: clean_name(name) },
+        lang: None,
+        username: None,
+        start_param: None,
+    })
 }
 
 #[cfg(test)]

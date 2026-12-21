@@ -31,6 +31,8 @@ pub const DAILY_BONUS: i64 = 500;
 /// Bankdan server oladigan ulush, foizda (TZ 18-bo'lim, «Tikishli stollar»).
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
+/// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
+pub const MINTED: [&str; 3] = ["welcome", "daily", "task"];
 pub const STAKES: [u32; 5] = [100, 500, 1_000, 5_000, 10_000];
 const DAY: u64 = 86_400;
 
@@ -60,6 +62,8 @@ pub struct LedgerEntry {
 pub enum BankError {
     /// Balans yetmaydi.
     Funds,
+    /// O'yinchi yoki kanal topilmadi.
+    NotFound,
     /// Baza ishlamayapti.
     Unavailable(String),
 }
@@ -68,6 +72,7 @@ impl From<BankError> for ApiError {
     fn from(e: BankError) -> Self {
         match e {
             BankError::Funds => ApiError::new(ErrorCode::Funds, "tanga yetmaydi"),
+            BankError::NotFound => ApiError::new(ErrorCode::NotFound, "topilmadi"),
             BankError::Unavailable(m) => {
                 tracing::warn!(error = %m, "tanga daftari ishlamadi");
                 ApiError::new(ErrorCode::Unavailable, "tanga hisobi vaqtincha ishlamayapti")
@@ -131,7 +136,7 @@ fn wallet_from(balance: i64, last_daily: Option<i32>, now: u64) -> Wallet {
 
 #[derive(Clone)]
 pub struct Bank {
-    store: Store,
+    pub(crate) store: Store,
     /// Shu server nusxasi. Server o'chganda o'z tikishlarini qaytaradi.
     instance: Arc<str>,
     /// Server o'chmoqda: yangi tikish qabul qilinmaydi.
@@ -139,7 +144,7 @@ pub struct Bank {
 }
 
 #[derive(Clone)]
-enum Store {
+pub(crate) enum Store {
     Memory(Arc<Mutex<Memory>>),
     Pg(PgPool),
 }
@@ -210,9 +215,27 @@ impl Bank {
 
     /// Kirishda: o'yinchini yozish va birinchi kirish bonusi (bir marta).
     pub async fn ensure_player(&self, p: &PlayerInfo, lang: Option<&str>, now: u64) -> Result<Wallet, BankError> {
+        self.ensure_profile(p, lang, None, now).await
+    }
+
+    /// `ensure_player` va Telegram foydalanuvchi nomi (admin qidiruvi uchun).
+    pub async fn ensure_profile(
+        &self,
+        p: &PlayerInfo,
+        lang: Option<&str>,
+        username: Option<&str>,
+        now: u64,
+    ) -> Result<Wallet, BankError> {
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
+                let at = unix_now();
+                let prof = m.players.entry(p.id).or_insert_with(|| MemPlayer { created: at, ..MemPlayer::default() });
+                prof.name = p.name.clone();
+                if username.is_some() {
+                    prof.username = username.map(str::to_string);
+                }
+                prof.seen = at;
                 m.wallets.entry(p.id).or_default();
                 m.credit(&format!("welcome:{}", p.id), "welcome", Some(p.id), WELCOME_BONUS, None)?;
                 Ok(m.wallet(p.id, now))
@@ -220,13 +243,15 @@ impl Bank {
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
                 sqlx::query(
-                    "insert into players (id, name, lang) values ($1, $2, $3)
+                    "insert into players (id, name, lang, username) values ($1, $2, $3, $4)
                      on conflict (id) do update set name = excluded.name,
-                        lang = coalesce(excluded.lang, players.lang), last_seen = now()",
+                        lang = coalesce(excluded.lang, players.lang),
+                        username = coalesce(excluded.username, players.username), last_seen = now()",
                 )
                 .bind(p.id)
                 .bind(&p.name)
                 .bind(lang)
+                .bind(username)
                 .execute(&mut *tx)
                 .await?;
                 sqlx::query("insert into wallets (player_id) values ($1) on conflict do nothing")
@@ -484,12 +509,8 @@ impl Bank {
                 let m = m.lock().expect("qulf");
                 let wallets: i64 = m.wallets.values().map(|w| w.balance).sum();
                 let held: i64 = m.escrows.iter().filter(|e| e.status == Status::Held).map(|e| e.amount).sum();
-                let minted: i64 = m
-                    .ledger
-                    .iter()
-                    .filter(|(_, e)| e.kind == "welcome" || e.kind == "daily")
-                    .map(|(_, e)| e.amount)
-                    .sum();
+                let minted: i64 =
+                    m.ledger.iter().filter(|(_, e)| MINTED.contains(&e.kind.as_str())).map(|(_, e)| e.amount).sum();
                 Ok((wallets + held + m.house, minted))
             }
             Store::Pg(pool) => {
@@ -498,7 +519,7 @@ impl Bank {
                        (select coalesce(sum(balance), 0) from wallets)::bigint
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -549,7 +570,7 @@ async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wal
 /// Daftarga yozish va balansni o'zgartirish. Kalit oldin ishlatilgan bo'lsa
 /// hech narsa qilinmaydi (`None`). Balans manfiy bo'lib qolsa `Funds`, bunda
 /// chaqiruvchining tranzaksiyasi bekor qilinadi.
-async fn pg_credit(
+pub(crate) async fn pg_credit(
     conn: &mut PgConnection,
     key: &str,
     kind: &str,
@@ -655,25 +676,40 @@ struct MemEscrow {
 }
 
 #[derive(Default)]
-struct Memory {
-    wallets: HashMap<i64, MemWallet>,
-    keys: HashSet<String>,
-    ledger: Vec<(Option<i64>, LedgerEntry)>,
-    escrows: Vec<MemEscrow>,
-    house: i64,
+pub(crate) struct MemPlayer {
+    pub(crate) name: String,
+    pub(crate) username: Option<String>,
+    pub(crate) created: i64,
+    pub(crate) seen: i64,
 }
 
-fn unix_now() -> i64 {
+#[derive(Default)]
+pub(crate) struct Memory {
+    wallets: HashMap<i64, MemWallet>,
+    pub(crate) keys: HashSet<String>,
+    pub(crate) ledger: Vec<(Option<i64>, LedgerEntry)>,
+    escrows: Vec<MemEscrow>,
+    house: i64,
+    pub(crate) players: HashMap<i64, MemPlayer>,
+    pub(crate) admin: crate::admin::MemAdmin,
+}
+
+pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Memory {
+    pub(crate) fn balances(&self) -> (i64, i64, i64) {
+        let held = self.escrows.iter().filter(|e| e.status == Status::Held).map(|e| e.amount).sum();
+        (self.wallets.values().map(|w| w.balance).sum(), held, self.house)
+    }
+
     fn wallet(&self, player: i64, now: u64) -> Wallet {
         let w = self.wallets.get(&player);
         wallet_from(w.map_or(0, |w| w.balance), w.and_then(|w| w.last_daily), now)
     }
 
-    fn credit(
+    pub(crate) fn credit(
         &mut self,
         key: &str,
         kind: &str,

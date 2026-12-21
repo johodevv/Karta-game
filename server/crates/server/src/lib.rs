@@ -2,6 +2,7 @@
 //! Hujjat: `crates/server/README.md`.
 
 pub mod actor;
+pub mod admin;
 pub mod app;
 pub mod auth;
 pub mod bank;

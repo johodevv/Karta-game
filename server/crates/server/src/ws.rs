@@ -12,9 +12,10 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
 
 use crate::actor::{Conn, TableCmd};
+use crate::admin::Stats;
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
-use crate::protocol::{ApiError, ClientMsg, ErrorCode, ServerMsg};
+use crate::protocol::{ApiError, ClientMsg, ErrorCode, Role, ServerMsg};
 use crate::registry::normalize_code;
 
 pub const MAX_MESSAGE: usize = 16 * 1024;
@@ -107,14 +108,20 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     let conn = Conn { id: app.registry.next_conn_id(), player_id: player.id, tx: tx.clone(), kill: Arc::clone(&kill) };
     let invite = session.start_param.as_deref().and_then(|s| s.strip_prefix("join_")).and_then(normalize_code);
     // Tanga daftari ishlamasa ham o'yinchi kiradi: balans keyinroq keladi.
-    let wallet = match app.bank.ensure_player(&player, session.lang.as_deref(), now_unix()).await {
+    let wallet = match app
+        .bank
+        .ensure_profile(&player, session.lang.as_deref(), session.username.as_deref(), now_unix())
+        .await
+    {
         Ok(w) => Some(w),
         Err(e) => {
             tracing::warn!(player = player.id, error = ?e, "hamyonni ochib bo'lmadi");
             None
         }
     };
-    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, wallet });
+    let admin = role(&app, player.id).await;
+    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, wallet, admin });
+    app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
     // 3. O'quvchi sikl.
     let mut joined: HashMap<String, mpsc::Sender<TableCmd>> = HashMap::new();
@@ -155,10 +162,47 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     for tx in joined.values() {
         let _ = tx.send(TableCmd::Disconnect { conn_id: conn.id }).await;
     }
+    app.online.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     drop(conn);
     drop(tx);
     writer.abort();
     tracing::debug!(player = player.id, "uzildi");
+}
+
+/// Admin huquqi: egalar `ADMIN_IDS` dan, adminlar bazadan.
+async fn role(app: &AppState, player: i64) -> Option<Role> {
+    if app.owners.contains(&player) {
+        return Some(Role::Owner);
+    }
+    match app.bank.is_admin(player).await {
+        Ok(true) => Some(Role::Admin),
+        _ => None,
+    }
+}
+
+async fn need_role(app: &AppState, player: i64, owner: bool) -> Result<Role, ApiError> {
+    match role(app, player).await {
+        Some(Role::Owner) => Ok(Role::Owner),
+        Some(Role::Admin) if !owner => Ok(Role::Admin),
+        _ => Err(ApiError::new(ErrorCode::Forbidden, if owner { "faqat ega uchun" } else { "faqat adminlar uchun" })),
+    }
+}
+
+/// Admin panelning to'liq holati.
+async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> {
+    let mut stats: Stats = app.bank.stats().await?;
+    stats.online = app.online.load(std::sync::atomic::Ordering::Relaxed);
+    stats.tables = app.registry.len() as i64;
+    Ok(ServerMsg::Admin {
+        role,
+        stats,
+        admins: app.bank.admins(&app.owners).await?,
+        channels: app.bank.channels().await?,
+    })
+}
+
+fn telegram_down() -> ApiError {
+    ApiError::new(ErrorCode::Unavailable, "Telegram bot ulanmagan")
 }
 
 async fn join(tx: mpsc::Sender<TableCmd>, session: &Session, conn: &Conn) -> Result<(), ApiError> {
@@ -198,6 +242,82 @@ async fn handle(
         ClientMsg::Wallet => {
             let wallet = app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
             conn.send(&ServerMsg::Wallet { wallet, gift: None });
+            Ok(())
+        }
+        ClientMsg::Tasks => {
+            conn.send(&ServerMsg::Tasks { tasks: app.bank.tasks(pid).await? });
+            Ok(())
+        }
+        ClientMsg::CheckTask { id } => {
+            let ch = app
+                .bank
+                .channel(id)
+                .await?
+                .filter(|c| c.active)
+                .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "vazifa topilmadi"))?;
+            let tg = app.telegram.as_ref().ok_or_else(telegram_down)?;
+            let member = tg.is_member(ch.chat_id, pid).await.map_err(|e| {
+                tracing::warn!(error = %e, channel = ch.id, "obunani tekshirib bo'lmadi");
+                ApiError::new(ErrorCode::Unavailable, "obunani tekshirib bo'lmadi")
+            })?;
+            if !member {
+                return Err(ApiError::new(ErrorCode::NotMember, "obuna topilmadi"));
+            }
+            if let Some(balance) = app.bank.claim_task(ch.id, pid, ch.reward).await? {
+                conn.send(&ServerMsg::TaskDone { id, reward: ch.reward, balance });
+            }
+            conn.send(&ServerMsg::Tasks { tasks: app.bank.tasks(pid).await? });
+            Ok(())
+        }
+        ClientMsg::Admin => {
+            let r = need_role(app, pid, false).await?;
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminFind { query } => {
+            need_role(app, pid, false).await?;
+            let players = app.bank.find_players(&query.chars().take(64).collect::<String>()).await?;
+            conn.send(&ServerMsg::Players { players });
+            Ok(())
+        }
+        ClientMsg::AdminAdd { player } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.add_admin(player, pid).await.map_err(|e| match e {
+                crate::bank::BankError::NotFound => {
+                    ApiError::new(ErrorCode::NotFound, "o'yinchi topilmadi: u avval botni ochishi kerak")
+                }
+                e => e.into(),
+            })?;
+            tracing::info!(by = pid, player, "admin qo'shildi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminRemove { player } => {
+            let r = need_role(app, pid, true).await?;
+            if app.owners.contains(&player) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "egani o'chirib bo'lmaydi: u ADMIN_IDS da"));
+            }
+            app.bank.remove_admin(player).await?;
+            tracing::info!(by = pid, player, "admin o'chirildi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAddChannel { chat, reward } => {
+            let r = need_role(app, pid, false).await?;
+            if !(0..=crate::admin::MAX_REWARD).contains(&reward) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "mukofot 0 dan 100 000 gacha"));
+            }
+            let tg = app.telegram.as_ref().ok_or_else(telegram_down)?;
+            let new = tg.verify_channel(&chat, reward).await.map_err(|m| ApiError::new(ErrorCode::BadRequest, m))?;
+            let ch = app.bank.add_channel(&new, pid).await?;
+            tracing::info!(by = pid, channel = ch.id, title = %ch.title, "kanal qo'shildi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminSetChannel { id, active, reward } => {
+            let r = need_role(app, pid, false).await?;
+            app.bank.set_channel(id, active, reward).await?;
+            conn.send(&admin_panel(app, r).await?);
             Ok(())
         }
         ClientMsg::History => {

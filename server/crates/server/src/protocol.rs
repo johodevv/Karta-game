@@ -6,8 +6,16 @@ use kartaxona_core::durak::{DurakAction, DurakView};
 use kartaxona_core::Card;
 use serde::{Deserialize, Serialize};
 
+use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Admin,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,6 +107,34 @@ pub enum ClientMsg {
     History,
     /// Hamyon holatini qayta so'rash (masalan, stoldan qaytganda).
     Wallet,
+    /// Obuna vazifalari.
+    Tasks,
+    /// Obunani tekshirish va mukofot olish.
+    CheckTask {
+        id: i64,
+    },
+    /// Admin panel: statistika, adminlar, kanallar.
+    Admin,
+    AdminFind {
+        query: String,
+    },
+    /// Faqat ega.
+    AdminAdd {
+        player: i64,
+    },
+    /// Faqat ega.
+    AdminRemove {
+        player: i64,
+    },
+    AdminAddChannel {
+        chat: String,
+        reward: i64,
+    },
+    AdminSetChannel {
+        id: i64,
+        active: bool,
+        reward: i64,
+    },
     Ping,
 }
 
@@ -111,6 +147,26 @@ pub enum ServerMsg {
         invite: Option<String>,
         /// Hamyon. Tanga hisobi vaqtincha ishlamasa `null`.
         wallet: Option<Wallet>,
+        /// `owner` yoki `admin`; oddiy o'yinchida yo'q.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        admin: Option<Role>,
+    },
+    Tasks {
+        tasks: Vec<Task>,
+    },
+    TaskDone {
+        id: i64,
+        reward: i64,
+        balance: i64,
+    },
+    Admin {
+        role: Role,
+        stats: Stats,
+        admins: Vec<AdminRow>,
+        channels: Vec<Channel>,
+    },
+    Players {
+        players: Vec<PlayerRow>,
     },
     /// Hamyon holati. `gift` — shu so'rovda berilgan kunlik sovg'a.
     Wallet {
@@ -161,6 +217,10 @@ pub enum ErrorCode {
     Unavailable,
     /// Tanga yetmaydi.
     Funds,
+    /// Faqat adminlar uchun.
+    Forbidden,
+    /// Kanal yoki guruhga obuna topilmadi.
+    NotMember,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

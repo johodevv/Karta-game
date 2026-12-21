@@ -110,6 +110,12 @@
     resultShownRev: -1,
     wallet: null,
     history: null,
+    admin: null,      // "owner" | "admin" | null
+    panel: null,      // server yuborgan admin panel holati
+    adminTab: "stats",
+    found: null,      // admin qidiruv natijasi
+    tasks: null,
+    form: {},         // kiritish maydonlari (qayta chizishda yo'qolmasin)
   };
 
   // ---------- tangalar ----------
@@ -203,6 +209,7 @@
         S.me = m.player;
         S.conn = "open";
         setWallet(m.wallet);
+        S.admin = m.admin || null;
         retry = 0;
         const invite = !inviteUsed && (m.invite || cleanCode(query.get("join") || ""));
         inviteUsed = true;
@@ -229,6 +236,20 @@
         render();
         break;
       case "history": S.history = m.entries || []; render(); break;
+      case "admin":
+        if (S.panel && m.channels.length > S.panel.channels.length) { S.form.chat = ""; S.form.reward = ""; }
+        if (S.panel && m.admins.length !== S.panel.admins.length) S.found = null;
+        S.panel = m;
+        render();
+        break;
+      case "players": S.found = m.players || []; render(); break;
+      case "tasks": S.tasks = m.tasks || []; render(); break;
+      case "task_done":
+        if (S.wallet) S.wallet.balance = m.balance;
+        toast(t("task_got", { n: fmt(m.reward) }));
+        haptic("success");
+        render();
+        break;
       case "error": onError(m); break;
       default: break;
     }
@@ -252,7 +273,9 @@
       return;
     }
     haptic("error");
-    toast(errText(m), true);
+    // Admin xatolari server matni bilan (sababi aniq ko'rinsin).
+    const raw = S.screen === "admin" && ["bad_request", "not_found", "forbidden", "unavailable"].includes(m.code);
+    toast(raw && m.message ? m.message.charAt(0).toUpperCase() + m.message.slice(1) : errText(m), true);
     render();
   }
 
@@ -390,6 +413,8 @@
     else if (S.table && S.table.stage === "waiting") html = waitingRoom(S.table);
     else if (S.table) html = gameScreen(S.table);
     else if (S.screen === "open") html = openTablesScreen();
+    else if (S.screen === "tasks") html = tasksScreen();
+    else if (S.screen === "admin" && S.admin) html = adminScreen();
     else html = homeScreen();
     if (S.me && S.conn !== "open") html += `<div class="netbar">${esc(t("offline"))}</div>`;
     $app.innerHTML = html;
@@ -438,6 +463,10 @@
           <button class="btn" data-act="open-list">${esc(t("open_tables"))}</button>
         </div>
         <button class="btn ghost" data-act="code">${esc(t("join_code"))}</button>
+        <div class="row2">
+          <button class="btn ghost" data-act="tasks">${esc(t("tasks"))}</button>
+          ${S.admin ? `<button class="btn ghost" data-act="admin">${esc(t("admin_panel"))}</button>` : ""}
+        </div>
       </div>
       <p class="tip">${esc(t(S.game === "durak" ? "tip_durak" : "tip_bura"))}</p>
       <div class="foot"><button class="link" data-act="rules">${esc(t("rules"))}</button></div>
@@ -461,6 +490,90 @@
       ${body}
       <button class="btn gold" data-act="setup" data-v="public">${esc(t("create"))}</button>
     </div>`;
+  }
+
+  function backBar(title, extra) {
+    return `<div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">‹</button><h2>${esc(title)}</h2>${extra || ""}</div>`;
+  }
+
+  function tasksScreen() {
+    const list = S.tasks;
+    let body;
+    if (!list) body = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
+    else if (!list.length) body = `<div class="empty">${esc(t("no_tasks"))}</div>`;
+    else body = `<div class="list">${list.map((x) => `<div class="row task ${x.done ? "done" : ""}">
+        <div class="grow"><b>${esc(x.title)}</b><small>${esc(t(x.kind === "channel" ? "task_channel" : "task_group"))} · ${coin(x.reward)}</small></div>
+        ${x.done ? `<span class="badge green">${esc(t("task_done"))}</span>`
+          : `<button class="btn slim" data-act="task-open" data-v="${esc(x.link)}">${esc(t(x.kind === "channel" ? "subscribe" : "join_group"))}</button>
+             <button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>`}
+      </div>`).join("")}</div>`;
+    return `<div class="screen">${backBar(t("tasks"))}<p class="tip">${esc(t("tasks_hint"))}</p>${body}</div>`;
+  }
+
+  // ---------- admin panel ----------
+  function input(name, placeholder, type) {
+    return `<input class="code-input small-input" data-bind="${name}" type="${type || "text"}" value="${esc(S.form[name] || "")}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
+  }
+
+  function adminScreen() {
+    const p = S.panel;
+    const tabs = ["stats", "admins", "channels"];
+    const head = `<div class="seg tabs" role="tablist">${tabs.map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div>`;
+    let body = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
+    if (p && S.adminTab === "stats") body = adminStats(p.stats);
+    else if (p && S.adminTab === "admins") body = adminAdmins(p);
+    else if (p) body = adminChannels(p.channels);
+    return `<div class="screen admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">↻</button>`)}${head}${body}</div>`;
+  }
+
+  function adminStats(s) {
+    const tile = (k, v, isCoin) => `<div class="tile-stat"><div class="v">${isCoin ? coin(v) : fmt(v)}</div><div class="k">${esc(t("st_" + k))}</div></div>`;
+    return `<div class="stats">
+      ${tile("online", s.online)}${tile("tables", s.tables)}
+      ${tile("players", s.players)}${tile("players_new_24h", s.players_new_24h)}
+      ${tile("active_24h", s.active_24h)}${tile("active_7d", s.active_7d)}
+      ${tile("games_24h", s.games_24h)}${tile("games_total", s.games_total)}
+      ${tile("stake_games_24h", s.stake_games_24h)}${tile("tasks_24h", s.tasks_24h)}
+      ${tile("commission_24h", s.commission_24h, true)}${tile("commission_total", s.commission_total, true)}
+      ${tile("coins_wallets", s.coins_wallets, true)}${tile("coins_held", s.coins_held, true)}
+      ${tile("minted_total", s.minted_total, true)}${tile("tasks_total", s.tasks_total)}
+    </div>`;
+  }
+
+  function personLine(x) {
+    return `<b>${esc(x.name)}</b><small>${x.username ? "@" + esc(x.username) + " · " : ""}ID ${x.id}</small>`;
+  }
+
+  function adminAdmins(p) {
+    const owner = p.role === "owner";
+    const list = p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
+      ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
+    let add;
+    if (owner) {
+      const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
+        : S.found.map((x) => `<div class="row"><div class="grow">${personLine(x)}</div>
+            ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}</div>`).join("");
+      add = `<div class="panel"><div class="lbl">${esc(t("add_admin"))}</div>
+        <div class="inline">${input("q", t("find_hint"))}<button class="btn slim gold" data-act="admin-find">${esc(t("find"))}</button></div>
+        <div class="muted small">${esc(t("add_admin_hint"))}</div>${found}</div>`;
+    } else {
+      add = `<div class="muted small center">${esc(t("owner_only"))}</div>`;
+    }
+    return `${add}<div class="list">${list}</div>`;
+  }
+
+  function adminChannels(list) {
+    const rows = list.length ? list.map((c) => `<div class="row ${c.active ? "" : "off"}">
+        <div class="grow"><b>${esc(c.title)}</b><small>${esc(t(c.kind === "channel" ? "task_channel" : "task_group"))} · ${c.username ? "@" + esc(c.username) : esc(c.link)} · ${esc(t("claimed", { n: c.claimed }))}</small>
+        <div class="inline">${coin(c.reward)}
+          <button class="btn slim" data-act="ch-reward" data-v="${c.id}">${esc(t("change"))}</button>
+          <button class="btn slim ${c.active ? "red" : "green"}" data-act="ch-toggle" data-v="${c.id}">${esc(t(c.active ? "disable" : "enable"))}</button></div></div>
+      </div>`).join("") : `<div class="empty">${esc(t("no_channels"))}</div>`;
+    return `<div class="panel"><div class="lbl">${esc(t("add_channel"))}</div>
+      ${input("chat", "@kanal / t.me/kanal")}
+      <div class="inline">${input("reward", t("reward"), "number")}<button class="btn slim gold" data-act="ch-add">${esc(t("add"))}</button></div>
+      <div class="muted small">${esc(t("add_channel_hint"))}</div></div>
+      <div class="list">${rows}</div>`;
   }
 
   function seatBadges(s) {
@@ -955,6 +1068,39 @@
     },
     join(v) { joinTable(v, false); },
     rules() { S.modal = { kind: "rules" }; render(); },
+    tasks() { S.screen = "tasks"; S.tasks = null; send({ type: "tasks" }); render(); },
+    "task-open"(v) {
+      if (tg && tg.openTelegramLink && /^https:\/\/t\.me\//.test(v)) tg.openTelegramLink(v);
+      else window.open(v, "_blank", "noopener");
+    },
+    "task-check"(v) { send({ type: "check_task", id: parseInt(v, 10) }); haptic("light"); },
+    admin() { S.screen = "admin"; send({ type: "admin" }); render(); },
+    "admin-tab"(v) { S.adminTab = v; render(); },
+    "admin-find"() {
+      const q = (S.form.q || "").trim();
+      if (q) send({ type: "admin_find", query: q });
+    },
+    "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },
+    "admin-remove"(v) {
+      const a = S.panel && S.panel.admins.find((x) => String(x.id) === v);
+      if (a && confirm(t("remove_confirm", { name: a.name }))) send({ type: "admin_remove", player: a.id });
+    },
+    "ch-add"() {
+      const chat = (S.form.chat || "").trim();
+      const reward = parseInt(S.form.reward, 10);
+      if (!chat || !(reward >= 0)) { toast(t("fill_fields"), true); return; }
+      send({ type: "admin_add_channel", chat, reward });
+    },
+    "ch-toggle"(v) {
+      const c = S.panel.channels.find((x) => String(x.id) === v);
+      if (c) send({ type: "admin_set_channel", id: c.id, active: !c.active, reward: c.reward });
+    },
+    "ch-reward"(v) {
+      const c = S.panel.channels.find((x) => String(x.id) === v);
+      if (!c) return;
+      const n = parseInt(prompt(t("reward"), String(c.reward)) || "", 10);
+      if (n >= 0) send({ type: "admin_set_channel", id: c.id, active: c.active, reward: n });
+    },
     wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
     daily() { send({ type: "claim_daily" }); haptic("light"); if (S.modal && S.modal.kind === "wallet") send({ type: "history" }); },
     close() { S.modal = null; render(); },
@@ -1053,6 +1199,10 @@
     if (!el || el.disabled) return;
     const fn = handlers[el.dataset.act];
     if (fn) fn(el.dataset.v, el, ev);
+  });
+  document.addEventListener("input", (ev) => {
+    const k = ev.target.dataset && ev.target.dataset.bind;
+    if (k) S.form[k] = ev.target.value;
   });
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && S.modal && S.modal.kind === "code") handlers["code-join"]();

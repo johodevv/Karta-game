@@ -158,6 +158,23 @@ async fn scenarios(bank: Bank) {
     assert!(h.iter().any(|e| e.kind == "win" && e.amount == 1_900));
     assert!(h.iter().any(|e| e.kind == "stake" && e.amount == -1_000));
 
+    // O'yin statistikasi.
+    let before = bank.stats().await.unwrap();
+    let g = kartaxona_server::admin::GameRecord {
+        code: "TEST22".into(),
+        game: "bura".into(),
+        mode: "friends".into(),
+        stake: 100,
+        players: 2,
+        humans: 2,
+        commission: 10,
+    };
+    bank.record_game(&g).await.unwrap();
+    let after = bank.stats().await.unwrap();
+    assert_eq!(after.games_total, before.games_total + 1);
+    assert_eq!(after.stake_games_24h, before.stake_games_24h + 1);
+    assert!(after.players >= 4 && after.active_24h >= 1);
+
     // Hech bir tanga yo'qolmaydi va o'z-o'zidan paydo bo'lmaydi.
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
@@ -224,4 +241,79 @@ async fn postgres_races() {
     let Some(url) = pg_url() else { return };
     Bank::migrate(&url).await.unwrap();
     races(Bank::postgres(&url).unwrap()).await;
+}
+
+/// Adminlar, qidiruv va obuna vazifalari.
+async fn admin_flow(bank: Bank) {
+    use kartaxona_server::admin::NewChannel;
+    let mut ids = Ids::new();
+    let owner = ids.player();
+    let p = ids.player();
+    let uname = format!("tester_{}", p.id);
+    bank.ensure_profile(&owner, None, None, NOW).await.unwrap();
+    bank.ensure_profile(&p, Some("uz"), Some(&uname), NOW).await.unwrap();
+
+    let found = bank.find_players(&format!("@{uname}")).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].id, found[0].username.as_deref()), (p.id, Some(uname.as_str())));
+    assert_eq!(bank.find_players(&p.id.to_string()).await.unwrap()[0].id, p.id);
+    assert!(bank.find_players("x").await.unwrap().is_empty(), "juda qisqa so'rov");
+
+    assert!(!bank.is_admin(p.id).await.unwrap());
+    assert_eq!(bank.add_admin(ids.player().id, owner.id).await, Err(BankError::NotFound));
+    bank.add_admin(p.id, owner.id).await.unwrap();
+    bank.add_admin(p.id, owner.id).await.unwrap();
+    assert!(bank.is_admin(p.id).await.unwrap());
+    let admins = bank.admins(&[owner.id]).await.unwrap();
+    let mine: Vec<_> = admins.iter().filter(|a| a.id == owner.id || a.id == p.id).collect();
+    assert_eq!(mine.len(), 2);
+    assert!(mine.iter().any(|a| a.id == owner.id && a.owner && a.name == owner.name));
+    bank.remove_admin(p.id).await.unwrap();
+    assert!(!bank.is_admin(p.id).await.unwrap());
+
+    let chat_id = -1_000_000_000_000 - i64::from(rand::random::<u32>());
+    let new = NewChannel {
+        chat_id,
+        kind: "channel".into(),
+        title: "Kanal".into(),
+        username: Some("kanal".into()),
+        link: "https://t.me/kanal".into(),
+        reward: 1_000,
+    };
+    let ch = bank.add_channel(&new, owner.id).await.unwrap();
+    assert_eq!((ch.reward, ch.active, ch.claimed), (1_000, true, 0));
+    // Qayta qo'shish yangilaydi, yangi qator ochmaydi.
+    let again = bank.add_channel(&NewChannel { title: "Kanal 2".into(), ..new.clone() }, owner.id).await.unwrap();
+    assert_eq!((again.id, again.title.as_str()), (ch.id, "Kanal 2"));
+
+    let tasks = bank.tasks(p.id).await.unwrap();
+    assert!(tasks.iter().any(|t| t.id == ch.id && !t.done));
+    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), Some(6_000));
+    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), None);
+    assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id && t.done));
+    assert_eq!(bank.channel(ch.id).await.unwrap().unwrap().claimed, 1);
+
+    bank.set_channel(ch.id, false, 500).await.unwrap();
+    let other = ids.player();
+    bank.ensure_player(&other, None, NOW).await.unwrap();
+    assert!(!bank.tasks(other.id).await.unwrap().iter().any(|t| t.id == ch.id), "o'chirilgani ko'rinmaydi");
+    assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
+    assert_eq!(bank.set_channel(-5, true, 1).await, Err(BankError::NotFound));
+
+    let s = bank.stats().await.unwrap();
+    assert!(s.tasks_total >= 1 && s.minted_total >= 3 * WELCOME_BONUS + 1_000);
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_admin() {
+    admin_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_admin() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    admin_flow(Bank::postgres(&url).unwrap()).await;
 }

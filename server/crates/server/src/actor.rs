@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 
+use crate::admin::GameRecord;
 use crate::auth::PlayerInfo;
 use crate::bank::{Bank, BankError, Pot};
 use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableSummary};
@@ -90,17 +91,35 @@ impl Actor {
         }
     }
 
-    /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish.
-    async fn settle(&mut self, s: Settlement) {
+    /// Tugagan o'yinni statistikaga yozish.
+    async fn record(&self, commission: i64) {
+        let s = self.state.settings();
+        let name = |v: serde_json::Value| v.as_str().unwrap_or("?").to_string();
+        let g = GameRecord {
+            code: self.state.code().to_string(),
+            game: name(serde_json::to_value(s.game).unwrap_or_default()),
+            mode: name(serde_json::to_value(s.mode).unwrap_or_default()),
+            stake: i64::from(s.stake),
+            players: s.players as i32,
+            humans: self.state.humans() as i32,
+            commission,
+        };
+        if let Err(e) = self.bank.record_game(&g).await {
+            tracing::warn!(error = ?e, "o'yin statistikasi yozilmadi");
+        }
+    }
+
+    /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish. Qaytadi: komissiya.
+    async fn settle(&mut self, s: Settlement) -> i64 {
         if self.stake() == 0 {
-            return;
+            return 0;
         }
         let pot = self.pot(s.round);
         let bank = self.bank.clone();
         let Some(payout) = retry("settle", || bank.settle(&pot, &s.winners)).await else {
             // Tikishlar muzlagancha qoladi va stol yopilganda qaytariladi.
             tracing::error!(table = %pot.code, round = pot.round, "bankni taqsimlab bo'lmadi");
-            return;
+            return 0;
         };
         tracing::info!(
             table = %pot.code,
@@ -113,6 +132,7 @@ impl Actor {
         for &(pid, balance) in &payout.balances {
             self.send_balance(pid, balance);
         }
+        payout.commission
     }
 
     /// Stol yopildi: muzlatilgan tikishlar egalariga qaytadi.
@@ -290,6 +310,7 @@ pub async fn run(
     tracing::info!(table = %code, "stol ochildi");
     loop {
         let before = actor.state.rev();
+        let was_finished = actor.state.stage() == Stage::Finished;
         let wake = actor.state.next_wake().map(Instant::from_std);
         tokio::select! {
             cmd = rx.recv() => match cmd {
@@ -310,8 +331,12 @@ pub async fn run(
                 break;
             }
         }
-        if let Some(settlement) = actor.state.take_settlement() {
-            actor.settle(settlement).await;
+        let commission = match actor.state.take_settlement() {
+            Some(settlement) => actor.settle(settlement).await,
+            None => 0,
+        };
+        if !was_finished && actor.state.stage() == Stage::Finished {
+            actor.record(commission).await;
         }
         if actor.state.rev() != before {
             actor.broadcast();

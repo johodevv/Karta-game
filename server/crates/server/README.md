@@ -30,6 +30,7 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `PUBLIC_URL` | `RENDER_EXTERNAL_URL` | Serverning ochiq `https://` manzili. Bot webhook va Mini App tugmasi shu manzilga yo‘naltiriladi. Render’da o‘zi topiladi |
 | `MINI_APP_NAME` | yo‘q | @BotFather `/newapp` da berilgan qisqa nom. Berilsa taklif havolasi `t.me/<bot>/<nom>?startapp=join_KOD` bo‘ladi va do‘st bir bosishda stolga tushadi |
 | `TELEGRAM_API` | `https://api.telegram.org` | Bot API manzili. Faqat testlar uchun almashtiriladi |
+| `ADMIN_IDS` | yo‘q | Egalarning Telegram raqamlari, vergul bilan. Ega admin panelni ochadi va boshqa adminlarni qo‘shadi |
 | `DATABASE_URL` | yo‘q | PostgreSQL (Neon pooler). Yo‘q bo‘lsa tangalar xotirada va server qayta ishga tushsa yo‘qoladi |
 | `RUST_LOG` | `info,tower_http=warn` | Jurnal darajasi |
 
@@ -93,6 +94,13 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `claim_daily` | — | Kunlik sovg‘a (500, UTC kuni bo‘yicha bir marta). `wallet` qaytadi |
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
+| `tasks` | — | Obuna vazifalari (faol kanal va guruhlar) |
+| `check_task` | `id` | Obunani Telegram orqali tekshirish; a’zo bo‘lsa mukofot bir marta |
+| `admin` | — | Admin panel: statistika, adminlar, kanallar (faqat admin) |
+| `admin_find` | `query` | O‘yinchi qidirish: ID, `@username` yoki ism |
+| `admin_add`, `admin_remove` | `player` | Admin qo‘shish/olib tashlash (faqat ega) |
+| `admin_add_channel` | `chat`, `reward` | Kanal yoki guruh qo‘shish (`@nom`, `t.me/nom`, `-100…`). Bot kanalda admin, guruhda a’zo bo‘lishi kerak |
+| `admin_set_channel` | `id`, `active`, `reward` | Kanalni yoqish/o‘chirish, mukofotni o‘zgartirish |
 | `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
 | `open_tables` | — | `public` stollar ro‘yxati |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
@@ -120,6 +128,10 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 |---|---|
 | `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`) |
 | `wallet` | Hamyon; kunlik sovg‘a berilgan bo‘lsa `gift` |
+| `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done` |
+| `task_done` | `id`, `reward`, `balance` |
+| `admin` | `role` (`owner`/`admin`), `stats`, `admins`, `channels` |
+| `players` | Qidiruv natijasi |
 | `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
 | `history` | `entries`: `kind` (`welcome`/`daily`/`stake`/`refund`/`win`), `amount`, `balance`, `table`, `at` |
 | `state` | Stol holati (`table`), har o‘zgarishda |
@@ -128,7 +140,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `left` | Stoldan chiqdingiz yoki stol yopildi |
 | `pong` | `ping` javobi |
 
-Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`, `funds` (tanga yetmaydi).
+Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`, `funds` (tanga yetmaydi), `forbidden` (admin emas), `not_member` (obuna topilmadi). `welcome` da adminlar uchun `admin`: `owner` yoki `admin`.
 
 Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘zgarish (masalan `[450, -500]`), tikmaganlar `null`.
 
@@ -176,6 +188,12 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 - Stol yopilsa uning muzlatilgan tikishlari qaytadi. Server o‘chganda o‘zinikini qaytaradi va yangi tikish qabul qilmaydi.
 - Tangalar pulga yoki Stars’ga almashtirilmaydi (TZ K16, K19).
 
+## Admin panel (`src/admin.rs`)
+
+- Egalar `ADMIN_IDS` dan; ular adminlarni qo‘shadi va olib tashlaydi (`admins` jadvali). Egani panel orqali o‘chirib bo‘lmaydi.
+- Statistika: o‘yinchilar (jami, yangi, faol), o‘yinlar (`games` jadvali, har tugagan o‘yin), tangalar (hamyonlarda, muzlatilgan, komissiya, berilgan bonuslar), obunalar, hozir onlayn va ochiq stollar.
+- Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi.
+
 ## Cheklovlar
 
 - Bitta ulanish bir vaqtda 4 tagacha stolda.
@@ -186,7 +204,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 ## Hozircha yo‘q
 
 - Stollar xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
-- Do‘st taklifi bonusi va kanal vazifasi (admin panel bilan).
+- Do‘st taklifi bonusi.
 - Kuzatuvchi rejimi.
 
 ## Ishga tushirish va test
@@ -206,6 +224,9 @@ Testlar:
 - `tests/ws.rs` — haqiqiy WebSocket: kirish, `/health`, stol ochish, ochiq ro‘yxat, qo‘shilish, yurish, `stale`, `duplicate`, `illegal`, chiqish, bot stoli, qayta ulanish.
 - `tests/bank.rs` — bonuslar, muzlatish, tanga yetmasligi, taqsimot, durang, qaytarish, bir vaqtdagi so‘rovlar, `audit` tengligi. `TEST_DATABASE_URL` berilsa xuddi shu ssenariylar PostgreSQL’da ham.
 - `tests/ws.rs` (tangalar) — kirish bonusi, kunlik sovg‘a, tikishli stol, `funds`, chiqqan o‘yinchi bankni yo‘qotishi, «yana o‘ynaymiz» tikishi.
+- `tests/bank.rs` (admin) — admin qo‘shish, qidiruv, kanal qo‘shish va yangilash, mukofot bir marta, statistika.
+- `tests/ws.rs` (admin) — ega va admin huquqlari, qidiruv, statistika.
+- `tests/telegram.rs` (kanallar) — soxta Bot API bilan: bot admin bo‘lmagan kanal rad etiladi, a’zo mukofot oladi, a’zo bo‘lmagan `not_member`.
 - `tests/telegram.rs` — soxta Bot API serveri bilan: sozlash chaqiruvlari tartibi, webhook manzili va maxfiy kaliti, `/api/config`, noto‘g‘ri kalitga 401, `/start join_KOD` javobidagi Mini App havolasi; token yo‘q bo‘lsa webhook o‘chiq.
 
 Mini App’ni mahalliy ko‘rish:

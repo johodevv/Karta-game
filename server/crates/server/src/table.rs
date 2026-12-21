@@ -285,6 +285,11 @@ impl TableState {
         self.seats.iter().position(|s| s.as_ref().and_then(Seat::player_id) == Some(player_id))
     }
 
+    /// Stoldagi odamlar (botlarsiz), chiqib ketganlar ham.
+    pub fn humans(&self) -> usize {
+        self.seats.iter().flatten().filter(|s| !s.is_bot()).count()
+    }
+
     /// Stolda qolgan (tark etmagan) odamlar soni.
     pub fn humans_present(&self) -> usize {
         self.seats.iter().flatten().filter(|s| !s.is_bot() && !s.left).count()

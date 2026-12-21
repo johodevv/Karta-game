@@ -33,6 +33,7 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             afk_takeover: 2,
         },
         max_tables: 10,
+        admin_ids: vec![-1],
         telegram: None,
     };
     let state = app::state_with_bank(&config, bank);
@@ -344,4 +345,48 @@ async fn leaver_loses_stake_to_player_who_stayed() {
 
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn owner_manages_admins_and_sees_stats() {
+    let addr = start().await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, json!({"type": "admin"})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+
+    send(&mut ali, json!({"type": "admin"})).await;
+    let p = recv_until(&mut ali, "panel", |v| v["type"] == "admin").await;
+    assert_eq!(p["role"], "owner");
+    assert_eq!(p["stats"]["players"], 2);
+    assert_eq!(p["stats"]["online"], 2);
+    assert_eq!(p["stats"]["minted_total"], 10_000);
+    assert_eq!(p["admins"][0]["owner"], true);
+
+    send(&mut ali, json!({"type": "admin_find", "query": "val"})).await;
+    let f = recv_until(&mut ali, "qidiruv", |v| v["type"] == "players").await;
+    assert_eq!(f["players"][0]["id"], -2);
+    send(&mut ali, json!({"type": "admin_add", "player": 999})).await;
+    assert_eq!(recv_until(&mut ali, "yo'q o'yinchi", |v| v["type"] == "error").await["code"], "not_found");
+    send(&mut ali, json!({"type": "admin_add", "player": -2})).await;
+    let p = recv_until(&mut ali, "panel", |v| v["type"] == "admin").await;
+    assert_eq!(p["admins"].as_array().unwrap().len(), 2);
+
+    // Yangi admin panelni ko'radi, lekin admin qo'sha olmaydi.
+    let (mut vali2, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali2, json!({"type": "admin"})).await;
+    assert_eq!(recv_until(&mut vali2, "panel", |v| v["type"] == "admin").await["role"], "admin");
+    send(&mut vali2, json!({"type": "admin_remove", "player": -2})).await;
+    assert_eq!(recv_until(&mut vali2, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    // Telegram yo'q: kanal qo'shib bo'lmaydi.
+    send(&mut vali2, json!({"type": "admin_add_channel", "chat": "@kanal", "reward": 100})).await;
+    assert_eq!(recv_until(&mut vali2, "telegram", |v| v["type"] == "error").await["code"], "unavailable");
+
+    send(&mut ali, json!({"type": "admin_remove", "player": -1})).await;
+    assert_eq!(recv_until(&mut ali, "ega", |v| v["type"] == "error").await["code"], "bad_request");
+    send(&mut ali, json!({"type": "admin_remove", "player": -2})).await;
+    let p = recv_until(&mut ali, "panel", |v| v["type"] == "admin").await;
+    assert_eq!(p["admins"].as_array().unwrap().len(), 1);
+
+    let _ = vali;
 }

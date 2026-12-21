@@ -22,6 +22,10 @@ pub struct AppState {
     pub registry: Arc<Registry>,
     pub telegram: Option<Arc<Telegram>>,
     pub bank: Bank,
+    /// `ADMIN_IDS`: egalar.
+    pub owners: Vec<i64>,
+    /// Hozir ulangan WebSocket'lar.
+    pub online: std::sync::atomic::AtomicI64,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -35,6 +39,8 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         registry: Registry::new(config.timing, config.max_tables, bank.clone()),
         telegram: config.telegram.clone().map(Telegram::new),
         bank,
+        owners: config.admin_ids.clone(),
+        online: Default::default(),
     })
 }
 

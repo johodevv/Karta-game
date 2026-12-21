@@ -336,3 +336,16 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; font-weight: 700; color: #f3d
 .delta.up { color: #b9e07a; } .delta.down { color: var(--red); }
 .hist { max-height: 38svh; overflow-y: auto; } .hist .delta { font-size: 15px; }
 .seg button:disabled { opacity: .35; }
+
+/* ---------- vazifalar va admin panel ---------- */
+.task.done { opacity: .7; }
+.row.off { opacity: .55; }
+.row .inline, .panel .inline { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.small-input { font-size: 15px; letter-spacing: 0; text-transform: none; padding: 9px 12px; min-height: 40px; flex: 1; min-width: 0; width: 100%; }
+.panel .inline .small-input { width: auto; }
+.tabs { margin: 4px 0 2px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tile-stat { padding: 10px 12px; border-radius: 12px; background: #0b090699; border: 1px solid #7e6336; }
+.tile-stat .v { font-family: var(--serif); font-size: 22px; color: var(--gold); }
+.tile-stat .k { font-size: 11px; color: var(--muted); }
+.admin .panel { display: flex; flex-direction: column; gap: 6px; }

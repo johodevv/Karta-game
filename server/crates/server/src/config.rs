@@ -18,6 +18,8 @@ pub struct Config {
     pub max_tables: usize,
     /// Bot tokeni va ochiq manzil bo'lsa Telegram bot yoqiladi.
     pub telegram: Option<TelegramConfig>,
+    /// Egalar: Telegram raqamlari (`ADMIN_IDS`). Adminlarni ular qo'shadi.
+    pub admin_ids: Vec<i64>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -52,8 +54,18 @@ impl Config {
             }),
             _ => None,
         };
+        let admin_ids = var("ADMIN_IDS")
+            .map(|v| {
+                v.split([',', ' ', ';'])
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.parse::<i64>().map_err(|_| format!("ADMIN_IDS da noto'g'ri raqam: {s}")))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
         Ok(Config {
             addr,
+            admin_ids,
             telegram,
             auth: AuthConfig {
                 bot_token: var("BOT_TOKEN"),

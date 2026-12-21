@@ -12,6 +12,7 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 | Mini App | Server o‘zi beradi: `https://kartaxona-server.onrender.com/` |
 | `BOT_TOKEN` | Egasi Render’ga kiritgan. Bot @Kartaxona_bot ishlayapti (webhook, menyu tugmasi) |
 | `MINI_APP_NAME` | `play`: taklif havolasi `t.me/Kartaxona_bot/play?startapp=join_KOD` |
+| `ADMIN_IDS` | Egasining Telegram raqami. Admin panelni ochish uchun Render’da kerak |
 | Tanga daftari | Neon’da. Jadvallar server ishga tushganda migratsiya bilan yaratiladi; `/health` da `"ledger":"postgres"` |
 | Redis | Ochilmadi, quyida sababi |
 
@@ -37,6 +38,7 @@ Muhit o‘zgaruvchilari (Render → xizmat → Environment):
 | `BOT_TOKEN` | @BotFather bergan token | Egasi o‘zi, faqat Render sozlamasida |
 | `DATABASE_URL` | Neon ulanish satri | Neon’dan, Render sozlamasida |
 | `MINI_APP_NAME` | @BotFather `/newapp` dagi qisqa nom | ixtiyoriy, bir bosishda stolga taklif uchun |
+| `ADMIN_IDS` | Egalarning Telegram raqamlari, vergul bilan | admin panel uchun |
 | `TURN_TIMEOUT_SECS` | `30` | ixtiyoriy |
 | `RUST_LOG` | `info,tower_http=warn` | ixtiyoriy |
 
