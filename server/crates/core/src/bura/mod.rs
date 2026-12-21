@@ -7,7 +7,7 @@
 mod deal;
 mod series;
 
-pub use deal::{Combination, Deal, DealView, Event, PlayView, TrickView};
+pub use deal::{Combination, ComboLead, Deal, DealView, Event, PlayView, TrickView};
 pub use series::{penalty_for, Series, SeriesStatus, Standing};
 
 use crate::card::{Card, Rank, Suit};

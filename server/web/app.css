@@ -349,11 +349,15 @@ svg { display: block; }
   background: #fff; border: 1px solid #ffffffcc; box-shadow: 0 6px 16px #0007, 0 1px 3px #0005; overflow: hidden;
 }
 .card img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-.card:not(.back) { container-type: inline-size; }
 .card .ix { position: absolute; left: 7%; top: 4%; display: flex; flex-direction: column; align-items: center; font: 700 22cqw/1 var(--sans); color: #1d1a16; }
 .card .ix i { font-style: normal; font-size: 19cqw; }
 .card .ix-c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 52cqw; line-height: 1; color: #1d1a16; }
 .card .r { color: #c8102e; }
+/* Harf-raqam faqat rasm yuklanmasa ko'rinadi (container-type har kartada joylashuvni og'irlashtiradi). */
+.card .ix, .card .ix-c { display: none; }
+.card.noimg { container-type: inline-size; }
+.card.noimg .ix { display: flex; }
+.card.noimg .ix-c { display: block; }
 .card.back, .mini.back { background: #5a160e var(--back-bg) center/cover; border: 0; }
 .tcard { width: var(--tw); height: var(--th); border-radius: calc(var(--tw) * .07); }
 .mini { display: block; width: 18px; height: 26px; border-radius: 3px; flex: none; box-shadow: 0 1px 3px #000a; }
@@ -867,6 +871,8 @@ html.port .home .icons .it { width: 54px; font-size: 9.5px; line-height: 1.1; te
 .card:not(.back)::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none;
   background: linear-gradient(135deg, #ffffff38 0%, #ffffff00 38%, #ffffff00 70%, #0000000d 100%); box-shadow: inset 0 0 0 1px #ffffff80; }
 .hand .card.sel { box-shadow: 0 0 0 3px #ffc93c, 0 0 22px #ffc93ccc, 0 7px 16px #0008; }
+/* Qo'l va stoldagi kartalar ustma-ust turadi: katta xira soya har yangilanishda telefonni sekinlashtiradi. */
+.hand .card:not(.sel):not(.drag), .tcard:not(.back) { box-shadow: 0 1px 0 #e4ddcf, 0 2px 5px #0009; }
 .fx-throw .flip3d { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
 .fx-throw .flip3d > .fc, .fx-throw .flip3d > .bc { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .fx-throw .flip3d > .bc { transform: rotateY(180deg); }
