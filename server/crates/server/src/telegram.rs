@@ -267,14 +267,20 @@ impl Telegram {
 
     pub fn app_url(&self, join: Option<&str>) -> String {
         let base = self.config.public_url.trim_end_matches('/');
-        match join {
-            Some(code) => format!("{base}/?join={code}"),
-            None => format!("{base}/"),
+        match (join, build_tag()) {
+            (Some(code), Some(v)) => format!("{base}/?join={code}&v={v}"),
+            (Some(code), None) => format!("{base}/?join={code}"),
+            (None, Some(v)) => format!("{base}/?v={v}"),
+            (None, None) => format!("{base}/"),
         }
     }
 
     fn tour_url(&self, id: &str) -> String {
-        format!("{}/?tour={id}", self.config.public_url.trim_end_matches('/'))
+        let base = self.config.public_url.trim_end_matches('/');
+        match build_tag() {
+            Some(v) => format!("{base}/?tour={id}&v={v}"),
+            None => format!("{base}/?tour={id}"),
+        }
     }
 
     /// Shaxsiy xabar va Mini App tugmasi (stol yoki turnir ochiladi).
@@ -447,6 +453,12 @@ impl Telegram {
             tracing::warn!(error = %e, "javob yuborilmadi");
         }
     }
+}
+
+/// Har deploy uchun yangi Mini App manzili (`?v=<commit>`): Telegram eski sahifani
+/// keshdan ochib qolmasin. Render `RENDER_GIT_COMMIT` ni o'zi beradi.
+fn build_tag() -> Option<String> {
+    std::env::var("RENDER_GIT_COMMIT").ok().filter(|s| !s.is_empty()).map(|s| s.chars().take(7).collect())
 }
 
 #[cfg(test)]
