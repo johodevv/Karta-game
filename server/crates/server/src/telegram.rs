@@ -197,11 +197,6 @@ fn welcome_one(chat_id: i64, user: &User) -> Welcome {
         Lang::Uz => format!(
             "👋 Xush kelibsiz{}!\n\n\
              🃏 Bu yerda KartaXona: Bura va Durak to‘g‘ridan-to‘g‘ri Telegram ichida, hech narsa o‘rnatish shart emas.\n\n\
-             📜 Qisqacha qoidalar\n\
-             • Bura: 36 karta, har kimga 4 tadan. Bir mastdan 1–4 karta yuriladi, hammasini yopgan yurishni oladi. \
-             Ochko: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Kam ochko olgan jarima oladi, jarima chegarasiga yetgan chiqadi.\n\
-             • Durak: har kimga 6 tadan. Hujumga kelgan kartani kattarog‘i yoki kozir bilan yopasiz, yopolmasangiz olasiz. \
-             Oxirida kartasi qolgan — durak.\n\n\
              🎁 Birinchi kirishda {bonus} tanga sovg‘a, har kuni bonus va vazifalar uchun qo‘shimcha tanga.\n\
              👥 Bot bilan mashq qiling yoki do‘stlaringiz bilan stol oching.\n\n\
              👇 Boshlash uchun tugmani bosing:",
@@ -210,11 +205,6 @@ fn welcome_one(chat_id: i64, user: &User) -> Welcome {
         Lang::Ru => format!(
             "👋 Добро пожаловать{}!\n\n\
              🃏 Здесь KartaXona: Бура и Дурак прямо в Telegram, ничего устанавливать не нужно.\n\n\
-             📜 Коротко о правилах\n\
-             • Бура: 36 карт, каждому по 4. Ходят 1–4 картами одной масти, кто побил все — забирает ход. \
-             Очки: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Мало очков — штраф, дошёл до лимита — выбыл.\n\
-             • Дурак: каждому по 6. Бейте карту старшей той же масти или козырем, не можете — забираете. \
-             Последний с картами — дурак.\n\n\
              🎁 При первом входе {bonus} монет в подарок, каждый день бонус и монеты за задания.\n\
              👥 Тренируйтесь с ботом или откройте стол с друзьями.\n\n\
              👇 Нажмите кнопку, чтобы начать:",
@@ -223,11 +213,6 @@ fn welcome_one(chat_id: i64, user: &User) -> Welcome {
         Lang::En => format!(
             "👋 Welcome{}!\n\n\
              🃏 This is KartaXona: Bura and Durak right inside Telegram, nothing to install.\n\n\
-             📜 Rules in short\n\
-             • Bura: 36 cards, 4 each. Play 1–4 cards of one suit; whoever beats them all takes the lead. \
-             Points: A 11, 10 10, K 4, Q 3, J 2. Few points give penalties; reach the limit and you are out.\n\
-             • Durak: 6 cards each. Beat a card with a higher one of its suit or a trump, otherwise take it. \
-             The last one holding cards is the fool.\n\n\
              🎁 {bonus} coins on your first visit, a daily bonus and coins for tasks.\n\
              👥 Practise with a bot or open a table with friends.\n\n\
              👇 Tap the button to start:",
