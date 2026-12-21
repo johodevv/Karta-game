@@ -93,10 +93,12 @@ pub fn level_reward(level: u32) -> i64 {
     500 * i64::from(level)
 }
 
-/// Bir o'yin uchun tajriba. Bot bilan o'yin kam beradi, tikish kattaroq bo'lsa biroz ko'proq.
+/// Bir o'yin uchun tajriba, tikish kattaroq bo'lsa biroz ko'proq. Bot bilan o'yin
+/// tajriba bermaydi (egasining qarori, 2026-12-21): aks holda bot bilan o'ynab
+/// daraja mukofoti orqali cheksiz tanga yig'ish mumkin edi.
 pub fn game_xp(won: bool, with_humans: bool, stake: i64) -> i64 {
     if !with_humans {
-        return if won { 10 } else { 5 };
+        return 0;
     }
     let base = if won { 40 } else { 20 };
     base + (stake / 500).min(20)
@@ -391,6 +393,12 @@ mod tests {
     fn levels() {
         assert_eq!((level_of(0), level_of(99), level_of(100), level_of(300), level_of(599)), (1, 1, 2, 3, 3));
         assert_eq!(level_floor(2), 100);
+    }
+
+    #[test]
+    fn bot_games_give_no_xp() {
+        assert_eq!((game_xp(true, false, 0), game_xp(false, false, 0)), (0, 0));
+        assert_eq!((game_xp(true, true, 0), game_xp(false, true, 0), game_xp(true, true, 50_000)), (40, 20, 60));
     }
 
     #[test]

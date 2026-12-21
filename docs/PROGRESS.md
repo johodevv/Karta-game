@@ -31,7 +31,7 @@ Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toz
 - Kalendar: 1-kun 500, har kuni +50, 7/14/21-kun 2 000/3 000/4 000, 30-kun 7 500 va «Tun» karta orqasi.
 - Stollar: Zumrad 5 000, Anor va Tun 8 000, Yong‘oq 12 000, Qum 15 000, Binafsha 20 000; Kumush faqat mukofot.
 - Karta orqalari: Ko‘k girih 3 000, Ikat va Atlas 5 000, Suzani 8 000, Olmos 10 000, Yo‘l-yo‘l 12 000; Tun faqat kalendar.
-- Daraja: 2-daraja 100 XP, 3-daraja 300, 4-daraja 600 …; yangi darajada 500 × daraja tanga. O‘yin uchun: bot bilan 5/10, odamlar bilan 20/40 va tikishga qarab +20 gacha.
+- Daraja: 2-daraja 100 XP, 3-daraja 300, 4-daraja 600 …; yangi darajada 500 × daraja tanga. O‘yin uchun: odamlar bilan 20/40 va tikishga qarab +20 gacha; bot bilan o‘yin tajriba bermaydi (egasining qarori, 2026-12-21).
 
 ### Keyingi ishlar
 
@@ -42,4 +42,4 @@ Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toz
 
 - 2026-12-21: PR #5 va #8 birlashtirildi, Render deploy dep-dckcm68473hc73du4j0g ishlayapti. #8: Cache-Control no-cache va Mini App manziliga ?v=<commit> (Telegram eski sahifani keshdan ochmasin).
 - 2026-12-21: tekshiruvdan keyingi dizayn tuzatishlari: bosh sahifadagi bezak karta logoni yopmaydi; stoldagi maslahat yozuvi to'q fonli yorliqda (raqib kartalari ustida ham o'qiladi); bosilmaydigan tugmalar shaffof emas (orqasidan gul ko'rinmaydi); do'kon yotiq ekranda ixcham (profil bir qatorda, bezak nomlari va tugmalari birinchi ekranda).
-5. Bot bilan o'yindagi tajriba daraja mukofoti orqali cheksiz tanga beradi (har yutuqqa ~50): egasi bilan kelishib, bot o'yinlariga tajribani olib tashlash yoki kunlik chek qo'yish.
+- 2026-12-21: bot bilan o'yin endi tajriba bermaydi (egasining qarori): aks holda bot bilan o'ynab daraja mukofoti orqali cheksiz tanga yig'ish mumkin edi.

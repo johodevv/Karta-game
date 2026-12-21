@@ -132,12 +132,15 @@ impl Actor {
         }
     }
 
-    /// Tugagan o'yin uchun tajriba (odamlarga; bot bilan o'yin kam beradi).
+    /// Tugagan o'yin uchun tajriba: faqat odamlar bilan o'yinda (bot bilan o'yin bermaydi).
     async fn give_xp(&self) {
         let outcome = self.state.outcome();
         let with_humans = self.state.humans() > 1;
         for (pid, won) in outcome {
             let xp = crate::progress::game_xp(won, with_humans, self.stake());
+            if xp == 0 {
+                continue;
+            }
             match self.bank.add_xp(pid, xp).await {
                 Ok(gain) => {
                     for c in self.conns.iter().filter(|c| c.player_id == pid) {
