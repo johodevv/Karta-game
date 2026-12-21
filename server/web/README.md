@@ -8,7 +8,9 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 |---|---|
 | `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
 | `app.css` | Uslub: yorqin rangli fon (tilla, pushti, firuza, binafsha nurlar va girih naqshi), oq shisha panellar (glassmorfizm), oltin tugmalar, tik va yotiq ekran |
-| `art.js` | Logo, maskotlar, 8 stol (har birining o‘z naqshi: gullar, o‘simliklar, anor, tungi osmon, yog‘och, qum barxanlari, ikat, marmar), 8 karta orqasi (zarhal ramka, medalyon) va belgilar (SVG). Stol yotiq va tik ekran uchun alohida chiziladi, CSS o‘zgaruvchilariga yoziladi |
+| `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) |
+| `tools/paint.js`, `tools/render.mjs` | Stol va karta orqalarining manbasi (rangtasvir uslubi: qatlamli gullar, mato, bo‘rtma zarhal, pergament medalyon; naqshlar o‘zimizniki: girih, anor, Rishton sopoli, suzani, atlas, Kalta minor). O‘zgartirgandan keyin `node tools/render.mjs` rasmlarni qayta chizadi va `art.js` dagi `ART_V` oshiriladi |
+| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq va tik `-v`) va 8 karta orqasi (tik va yotiq `-h`), tayyor rasm: telefonda og‘ir filtrlar ishlamaydi |
 | `fx.js` | Effektlar: kartalar kolodadan tarqatiladi, stolga o‘yinchi tomonidan uchib tushadi, Burada qo‘l g‘olib tomonga supuriladi, Durakda «Bito» chiqindiga, olingan kartalar oluvchiga uchadi; g‘alabada konfetti, tangalar sochiladi, tanga hisobi sanab ko‘rsatiladi, tugmalarda yorug‘ to‘lqin |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |

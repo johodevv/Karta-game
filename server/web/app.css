@@ -1,5 +1,5 @@
 /* KartaXona Mini App: yangi dizayn (2026-12). Yotiq ekran asosiy, tik holatda ham ishlaydi.
-   Bezaklar art.js da SVG bilan chiziladi: --table-bg (stol) va --back-bg (karta orqasi). */
+   Stol va karta orqasi: assets/tables, assets/backs (tools/paint.js dan chizilgan), art.js ularni --table-bg, --back-bg ga yozadi. */
 :root {
   --bg: #1a1446; --wood1: #2b1b6b; --wood2: #0f0b2e; --text: #ffffff; --muted: #d9dcf5;
   --gold: #ffd36b; --gold2: #f5a623; --brass: #8a5c16; --green: #22c55e; --red: #f43f5e; --teal: #2dd4bf;
