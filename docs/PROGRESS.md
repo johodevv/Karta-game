@@ -39,3 +39,5 @@ Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toz
 2. Kolodalar (karta yuzi): hozir bitta koloda bor; yangi koloda uchun 36 ta karta chizish kerak.
 3. Liga va turnir mukofotiga `table:kumush` berish (hozir katalogda bor, berilmaydi).
 4. Narxlar egasi bilan kelishilgach `progress.rs` dagi sonlarni o‘zgartirish.
+
+- 2026-12-21: PR #5 va #8 birlashtirildi, Render deploy dep-dckcm68473hc73du4j0g ishlayapti. #8: Cache-Control no-cache va Mini App manziliga ?v=<commit> (Telegram eski sahifani keshdan ochmasin).
