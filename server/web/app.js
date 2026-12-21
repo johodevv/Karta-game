@@ -90,7 +90,7 @@
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
-  const CARD_V = "22"; // karta yuzlari o'zgarganda oshiriladi (kesh)
+  const CARD_V = "25"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   const cardSrc = (c) => `assets/cards/${c}.webp?v=${CARD_V}`;
   // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
   const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
@@ -621,7 +621,11 @@
     if (S.target && !(durakView(tbl) && durakView(tbl).table.some((p) => p.attack === S.target && !p.defense))) S.target = null;
 
     const wasMine = prev && prev.code === tbl.code && isMyTurn(prev);
-    if (isMyTurn(tbl) && !wasMine) { haptic("turn"); sfx("turn"); }
+    if (isMyTurn(tbl) && !wasMine) {
+      haptic("turn"); sfx("turn");
+      // Navbat keldi: qo'ldagi kartalar to'lqin bo'lib bir ko'tarilib tushadi.
+      S.nudgeAt = performance.now();
+    }
     else if (prev && prev.code === tbl.code && prev.rev !== tbl.rev && tbl.stage === "playing") sfx("card");
 
     if (tbl.stage === "finished" && S.resultShownRev < 0) {
@@ -1193,7 +1197,8 @@
     const s = tbl.seats[i];
     const k = Math.min(counts, 8);
     const fan = k ? `<div class="ofan ${pos}">${Array.from({ length: k }, () => `<i class="card back"></i>`).join("")}</div>` : "";
-    return `${fan}<div class="opp ${pos}" data-seat="${i}" data-n="${counts}">${avatar(tbl, i, meta.out ? "gone" : "")}
+    const think = (tbl.pending || []).includes(i) && tbl.stage === "playing" ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
+    return `${fan}<div class="opp ${pos}" data-seat="${i}" data-n="${counts}">${avatar(tbl, i, meta.out ? "gone" : "")}${think}
       <div class="info"><div class="name">${esc(s.name)}</div>
       <div class="meta">${counts > 0 ? `<span class="badge">🂠 ${counts}</span>` : ""}${meta.badges || ""}${seatBadges(s)}</div></div></div>`;
   }
@@ -2206,6 +2211,13 @@
     if (!n) return;
     // O'lchash (sahifa bir marta joylashtiriladi). Yotiq ekranda qo'l chapdagi o'z yozuvim (ism, rol,
     // jarima) va o'ngdagi tugmalar orasida turadi: ko'p karta olinsa ham ular yozuv yoki tugma tagiga kirmasin.
+    // Navbat kelganda to'lqin (faqat `translate`: yelpig'ich `transform`i buzilmaydi).
+    if (S.nudgeAt && performance.now() - S.nudgeAt < 400 && !hand.classList.contains("nudge")) {
+      S.nudgeAt = 0;
+      cards.forEach((c, i) => c.style.setProperty("--i", i));
+      hand.classList.add("nudge");
+      setTimeout(() => hand.classList.remove("nudge"), 1100);
+    }
     const cw = cards[0].offsetWidth || 60;
     const game = hand.parentElement;
     const me = game && game.querySelector(".me");
