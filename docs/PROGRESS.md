@@ -41,3 +41,5 @@ Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toz
 4. Narxlar egasi bilan kelishilgach `progress.rs` dagi sonlarni o‘zgartirish.
 
 - 2026-12-21: PR #5 va #8 birlashtirildi, Render deploy dep-dckcm68473hc73du4j0g ishlayapti. #8: Cache-Control no-cache va Mini App manziliga ?v=<commit> (Telegram eski sahifani keshdan ochmasin).
+- 2026-12-21: tekshiruvdan keyingi dizayn tuzatishlari: bosh sahifadagi bezak karta logoni yopmaydi; stoldagi maslahat yozuvi to'q fonli yorliqda (raqib kartalari ustida ham o'qiladi); bosilmaydigan tugmalar shaffof emas (orqasidan gul ko'rinmaydi); do'kon yotiq ekranda ixcham (profil bir qatorda, bezak nomlari va tugmalari birinchi ekranda).
+5. Bot bilan o'yindagi tajriba daraja mukofoti orqali cheksiz tanga beradi (har yutuqqa ~50): egasi bilan kelishib, bot o'yinlariga tajribani olib tashlash yoki kunlik chek qo'yish.

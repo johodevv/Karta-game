@@ -711,7 +711,7 @@
   // Bosh sahifa: logo, ikki katta tugma, pastda dumaloq belgilar (Burkozel tartibida, o'z ko'rinishimiz).
   function homeScreen() {
     const scatter = [["AS", "left:-3%;top:16%;transform:rotate(-18deg)"], ["b", "left:6%;top:52%;transform:rotate(12deg)"],
-      ["QH", "right:-2%;top:44%;transform:rotate(16deg)"], ["b", "right:9%;top:9%;transform:rotate(-10deg)"], ["10D", "left:20%;bottom:-14%;transform:rotate(-6deg)"], ["KC", "right:22%;bottom:-16%;transform:rotate(9deg)"]]
+      ["QH", "right:-2%;top:44%;transform:rotate(16deg)"], ["b", "right:3%;top:-13%;transform:rotate(-14deg)"], ["10D", "left:20%;bottom:-14%;transform:rotate(-6deg)"], ["KC", "right:22%;bottom:-16%;transform:rotate(9deg)"]]
       .map(([c, st]) => c === "b" ? `<i class="b" style="${st}"></i>` : `<i style="${st};background-image:url(assets/cards/${c}.webp)"></i>`).join("");
     const game = (g, label) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(label)}</button>`;
     const it = (act, ico, label, extra) => `<div class="it"><button class="rbtn" data-act="${act}" aria-label="${esc(label)}">${ART.icon(ico)}${extra || ""}</button><span>${esc(label)}</span></div>`;
