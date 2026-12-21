@@ -90,7 +90,8 @@
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
-  const cardImg = (c) => `<img src="assets/cards/${c}.webp" alt="${cardName(c)}" draggable="false" loading="eager">`;
+  const CARD_V = "14"; // karta yuzlari o'zgarganda oshiriladi (kesh)
+  const cardImg = (c) => `<img src="assets/cards/${c}.webp?v=${CARD_V}" alt="${cardName(c)}" draggable="false" loading="eager">`;
 
   // Bura: javob to'plami eng kuchli to'plamni yopadimi (core::bura::set_beats bilan bir xil).
   function buraBeats(a, d, trumpSuit) {
@@ -750,7 +751,7 @@
   function homeScreen() {
     const scatter = [["AS", "left:-3%;top:16%;transform:rotate(-18deg)"], ["b", "left:6%;top:52%;transform:rotate(12deg)"],
       ["QH", "right:-2%;top:40%;transform:rotate(16deg)"], ["10D", "left:13%;bottom:-30%;transform:rotate(-8deg)"], ["KC", "right:13%;bottom:-32%;transform:rotate(9deg)"]]
-      .map(([c, st]) => c === "b" ? `<i class="b" style="${st}"></i>` : `<i style="${st};background-image:url(assets/cards/${c}.webp)"></i>`).join("");
+      .map(([c, st]) => c === "b" ? `<i class="b" style="${st}"></i>` : `<i style="${st};background-image:url(assets/cards/${c}.webp?v=${CARD_V})"></i>`).join("");
     const game = (g, label) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(label)}</button>`;
     const it = (act, ico, label, extra) => `<div class="it"><button class="rbtn" data-act="${act}" aria-label="${esc(label)}">${ART.icon(ico)}${extra || ""}</button><span>${esc(label)}</span></div>`;
     const dailyDot = S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : "";

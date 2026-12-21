@@ -9,13 +9,14 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
 | `app.css` | Uslub: yorqin rangli fon (tilla, pushti, firuza, binafsha nurlar va girih naqshi), oq shisha panellar (glassmorfizm), oltin tugmalar, tik va yotiq ekran |
 | `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) |
-| `tools/paint.js`, `tools/render.mjs` | Stol va karta orqalarining manbasi (rangtasvir uslubi: qatlamli gullar, mato, bo‘rtma zarhal, pergament medalyon; naqshlar o‘zimizniki: girih, anor, Rishton sopoli, suzani, atlas, Kalta minor). O‘zgartirgandan keyin `node tools/render.mjs` rasmlarni qayta chizadi va `art.js` dagi `ART_V` oshiriladi |
-| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq va tik `-v`) va 8 karta orqasi (tik va yotiq `-h`), tayyor rasm: telefonda og‘ir filtrlar ishlamaydi |
+| `tools/textiles.mjs` | Stol fonlari va karta orqalarini muzey matolaridan yasaydi: matoning ichini kesadi, stolni to‘qlashtirib chetini xiralashtiradi (kartalar ko‘rinsin), orqaga oq hoshiya va oltin chiziq qo‘yadi. `node tools/textiles.mjs <kesh-papka>`; rasmlar bo‘lmasa AIC’dan yuklab oladi. Keyin `art.js` dagi `ART_V` oshiriladi |
+| `tools/cards.mjs` | Karta yuzlarini Atlas kolodasidan yig‘adi: Atlasning kirillcha mayda burchak belgilari olib tashlanadi, o‘rniga katta lotin belgisi (6–10, J, Q, K, A) va mast qo‘yiladi, qizil rang to‘qlashtiriladi. `node tools/cards.mjs <atlas-svg-papka>`; keyin `app.js` dagi `CARD_V` oshiriladi |
+| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v`) va 8 karta orqasi (tik va yotiq `-h`): muzey matolari, manbasi pastda |
 | `fx.js` | Effektlar: kartalar kolodadan tarqatiladi, stolga o‘yinchi tomonidan uchib tushadi, Burada qo‘l g‘olib tomonga supuriladi, Durakda «Bito» chiqindiga, olingan kartalar oluvchiga uchadi; g‘alabada konfetti, tangalar sochiladi, tanga hisobi sanab ko‘rsatiladi, tugmalarda yorug‘ to‘lqin |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 480×698 (katta ekranda ham aniq). Manba: Byron Knoll, Vector-Playing-Cards (public domain), prototipdagi SVG’lardan |
+| `assets/cards/*.webp` | 36 karta, 480×698. Rus «Atlas» kolodasi (1862, A. Sharleman uslubi) asosida, manbasi pastda |
 | `assets/wood.webp` | Prototipdagi fon rasmi, endi faqat `design.html` da. Ilova foni va stol `app.css` va `art.js` da chiziladi |
 
 ## Ekranlar
@@ -64,3 +65,28 @@ Fayl o‘zgarganda `index.html` dagi `?v=` raqamini oshiring: Telegram sahifani 
 - Yangi dizayn qisman: qolgani `docs/PROGRESS.md` da.
 - Do‘kon, daraja, chat, 30 kunlik kalendar (server ishi kerak).
 - Ovoz va animatsiyalar.
+
+## Rasm manbalari va litsenziyalar
+
+Hamma rasmlar bepul va erkin foydalaniladi. Boshqa o‘yinlarning (masalan, Burkozel) rasmlari ishlatilmagan.
+
+**Karta yuzlari.** «Atlasnye playing cards» SVG kolodasi, muallif Dmitry Fomin, 2014. Litsenziya: CC0 1.0 (public domain). Manba: Wikimedia Commons, `Category:SVG_Atlasnye_playing_cards` (fayllar `Atlas deck <rank> of <suit>.svg`). Burchak belgilari biz tomondan qayta chizilgan (Liberation Serif shrifti, SIL OFL).
+
+**Stol fonlari va karta orqalari.** Art Institute of Chicago ochiq kolleksiyasi (https://www.artic.edu/open-access), hammasi CC0 (public domain). Raqam: AIC asar raqami (`https://www.artic.edu/artworks/<raqam>`).
+
+| Rasm | Asar | Raqam |
+|---|---|---|
+| Stol `firuza` | William Morris, «Tulip», 1875 | 39149 |
+| Stol `zumrad` | William Morris, «Oak», 1881 | 105102 |
+| Stol `anor` | Suzani, O‘zbekiston (ehtimol Toshkent), 1840/1890 | 248380 |
+| Stol `tun`, orqa `tun` | William Morris, «Strawberry Thief», 1883 | 149052 |
+| Stol `yongoq` | William Morris, «Acanthus», 1876 | 52412 |
+| Stol `qum` | William Morris, «Tulip and Rose», 1876 | 102142 |
+| Stol `binafsha` | Ikat devoriy parda, Buxoro, 1801/50 | 185614 |
+| Stol `kumush`, orqa `yol` | William Morris, «Peacock and Dragon», 1878 | 103918 |
+| Orqa `girih` | Koshin panjara, Temuriylar davri, Eron, XV asr | 8864 |
+| Orqa `kok-girih` | Iznik koshinlari, Turkiya, taxm. 1560 | 72850 |
+| Orqa `ikat` | Ikat mato bo‘lagi, Buxoro, 1850/75 | 185617 |
+| Orqa `atlas` | Baxmal ikat, Buxoro, 1875/1900 | 185618 |
+| Orqa `suzani` | Suzani, O‘zbekiston, 1825/75 | 76338 |
+| Orqa `olmos` | Ikat devoriy parda, ehtimol Samarqand, 1850/75 | 185615 |

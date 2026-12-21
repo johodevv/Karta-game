@@ -24,7 +24,7 @@
   }
 
   // ---------- stollar va karta orqalari ----------
-  // Rasmlar oldindan chizilgan: tools/paint.js (manba) -> tools/render.mjs -> assets/tables, assets/backs (WebP).
+  // Rasmlar tayyor: tools/textiles.mjs muzey matolaridan (CC0) assets/tables, assets/backs (WebP) yasaydi.
   // Telefonda og'ir SVG filtrlar ishlamaydi, faqat tayyor rasm yuklanadi. felt: tik ekran chetlari uchun rang.
   const TABLES = [
     { id: "firuza", felt: ["#2aa6a0", "#0f5f66", "#04262c"] },
@@ -37,7 +37,7 @@
     { id: "kumush", felt: ["#f4f4f2", "#cfd2d4", "#8a9096"] },
   ];
   const BACKS = ["girih", "kok-girih", "ikat", "atlas", "suzani", "olmos", "yol", "tun"].map((id) => ({ id }));
-  const ART_V = "12";
+  const ART_V = "14";
   const known = (list, id, def) => (list.some((x) => x.id === id) ? id : def);
 
   // ---------- maskotlar (egasi bittasini tanlaydi) ----------
