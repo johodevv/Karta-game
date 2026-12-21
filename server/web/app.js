@@ -91,7 +91,7 @@
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
-  const CARD_V = "18"; // karta yuzlari o'zgarganda oshiriladi (kesh)
+  const CARD_V = "19"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   const cardImg = (c) => `<img src="assets/cards/${c}.webp?v=${CARD_V}" alt="${cardName(c)}" draggable="false" loading="eager">`;
 
   // Bura: javob to'plami eng kuchli to'plamni yopadimi (core::bura::set_beats bilan bir xil).
@@ -285,7 +285,7 @@
         break;
       case "wallet": {
         const src = m.gift && ($modal.querySelector('[data-act="daily-claim"]') || $modal.querySelector(".sheet"));
-        const from = src ? src.getBoundingClientRect() : null;
+        const from = src ? KXV.rect(src) : null;
         setWallet(m.wallet);
         if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); sfx("coin"); if (m.wallet.daily_day === 1) send({ type: "shop" }); }
         render();
@@ -2036,28 +2036,34 @@
     if (!d || !d.moved) return;
     noClickUntil = Date.now() + 350;
     d.ghost.remove();
-    d.el.style.visibility = "";
+    if (!ok) d.el.style.visibility = "";
     for (const p of $app.querySelectorAll(".pair.drop")) p.classList.remove("drop");
     const hand = $app.querySelector("[data-hand]");
     if (!ok || !hand) return;
-    if (ev.clientY > hand.getBoundingClientRect().top + 10) return;
+    if (KXV.pt(ev.clientX, ev.clientY).y > KXV.rect(hand).top + 10) { d.el.style.visibility = ""; return; }
+    // Karta qo'yilgan joydan stolga «tashlanadi» (fx.js), qo'lga qaytib chiqmaydi.
+    if (window.FX && FX.noteDrop) FX.noteDrop(d.c, d.last);
+    d.el.style.visibility = "hidden";
+    setTimeout(() => { if (d.el.isConnected) d.el.style.visibility = ""; }, 1500);
     dropCard(d.c, ev.clientX, ev.clientY);
   }
   document.addEventListener("pointerdown", (ev) => {
     const el = ev.target.closest(".hand .card");
     if (!el || !S.table || S.busy || drag) return;
-    drag = { el, c: el.dataset.v, x: ev.clientX, y: ev.clientY, id: ev.pointerId, moved: false };
+    const p = KXV.pt(ev.clientX, ev.clientY);
+    drag = { el, c: el.dataset.v, x: p.x, y: p.y, id: ev.pointerId, moved: false };
   });
   document.addEventListener("pointermove", (ev) => {
     const d = drag;
     if (!d || ev.pointerId !== d.id) return;
-    const dx = ev.clientX - d.x;
-    const dy = ev.clientY - d.y;
+    const p = KXV.pt(ev.clientX, ev.clientY);
+    const dx = p.x - d.x;
+    const dy = p.y - d.y;
     if (!d.moved) {
       if (dy > -10 || Math.hypot(dx, dy) < 16) return;
       if (!document.body.contains(d.el)) { drag = null; return; }
       d.moved = true;
-      const r = d.el.getBoundingClientRect();
+      const r = KXV.rect(d.el);
       d.ox = d.x - r.left;
       d.oy = d.y - r.top;
       d.ghost = d.el.cloneNode(true);
@@ -2069,8 +2075,9 @@
       d.el.style.visibility = "hidden";
       haptic("light");
     }
-    d.ghost.style.left = ev.clientX - d.ox + "px";
-    d.ghost.style.top = ev.clientY - d.oy + "px";
+    d.ghost.style.left = p.x - d.ox + "px";
+    d.ghost.style.top = p.y - d.oy + "px";
+    d.last = { left: p.x - d.ox, top: p.y - d.oy, width: d.ghost.offsetWidth, height: d.ghost.offsetHeight };
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     const pair = under && under.closest(".pair");
     for (const p of $app.querySelectorAll(".pair.drop")) if (p !== pair) p.classList.remove("drop");
@@ -2102,7 +2109,7 @@
     const cards = hand.querySelectorAll(".card");
     const n = cards.length;
     if (!n) return;
-    const cw = cards[0].getBoundingClientRect().width || 60;
+    const cw = cards[0].offsetWidth || 60;
     const avail = hand.clientWidth - 16;
     const step = n > 1 ? Math.min(cw + 6, (avail - cw) / (n - 1)) : cw;
     const ov = Math.max(step, Math.min(cw * 0.22, 16)) - cw;
@@ -2110,7 +2117,7 @@
     hand.style.justifyContent = (n - 1) * (cw + ov) + cw > avail ? "flex-start" : "center";
   }
   let resizeTimer = 0;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(afterRender, 80); });
+  window.addEventListener("kx-layout", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(afterRender, 80); });
 
   // ---------- taymer ----------
   function tick() {

@@ -1,0 +1,95 @@
+// Ekran: ilova doim yotiq (egasining talabi, 2026-12-21). Telefon tik tursa, butun ilova 90° burib
+// chiziladi, o'yinchi telefonni yotqizadi (avto-burilish o'chiq bo'lsa ham o'ynash mumkin). Telefon
+// o'zi yotiq bo'lsa, oddiy chiziladi va Telegram yo'nalishni qulflaydi. Telegram'da to'liq ekran:
+// tepadagi qora sarlavha yo'qoladi, o'rnida Telegram tugmalari uchun xavfsiz chegara qoladi.
+//
+// Burilgan holatda body: kengligi = ekran balandligi, transform: translateX(W) rotate(90deg).
+// Ichki (ilova) nuqta (x, y) ekranda (W - y, x) da; teskarisi: x = Y, y = W - X.
+// fx.js va app.js koordinatalarni KXV.rect / KXV.pt orqali oladi.
+(() => {
+  "use strict";
+  const TG = window.Telegram && window.Telegram.WebApp;
+  const tg = TG && (TG.initData || (TG.platform && TG.platform !== "unknown")) ? TG : null;
+  const q = new URLSearchParams(location.search);
+  const ua = navigator.userAgent || "";
+  const phone = tg ? /^(android|ios)$/.test(tg.platform) : /Android|iPhone|iPod/i.test(ua) && matchMedia("(pointer: coarse)").matches;
+  const allowRot = q.get("rot") === "1" || (q.get("rot") !== "0" && phone);
+  const v8 = !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0"));
+  const html = document.documentElement;
+  const st = html.style;
+
+  const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight };
+
+  // Telegram xavfsiz chegaralari (to'liq ekranda: tizim paneli va Telegram tugmalari).
+  function insets() {
+    const a = (tg && tg.safeAreaInset) || {};
+    const c = (tg && tg.contentSafeAreaInset) || {};
+    const g = (k) => (a[k] || 0) + (c[k] || 0);
+    return { top: g("top"), right: g("right"), bottom: g("bottom"), left: g("left") };
+  }
+
+  let locked = false;
+  function layout() {
+    const W = innerWidth, H = innerHeight;
+    if (!W || !H) return;
+    const rot = allowRot && H > W * 1.05;
+    const w = rot ? H : W, h = rot ? W : H;
+    Object.assign(V, { rot, W, H, w, h });
+    html.classList.toggle("rot", rot);
+    html.classList.toggle("land", w >= h);
+    html.classList.toggle("port", w < h);
+    html.classList.toggle("short", w >= h && h <= 420);
+    html.classList.toggle("narrow", w <= 520);
+    html.classList.toggle("tiny", w <= 350);
+    st.setProperty("--appw", w + "px");
+    st.setProperty("--apph", h + "px");
+    st.setProperty("--rotx", W + "px");
+    st.setProperty("--vw", w / 100 + "px");
+    st.setProperty("--vh", h / 100 + "px");
+    const p = insets();
+    // Burilganda ekranning o'ng cheti ilovaning tepasi, tepa cheti ilovaning chapi bo'ladi.
+    const L = rot ? { t: p.right, r: p.bottom, b: p.left, l: p.top } : { t: p.top, r: p.right, b: p.bottom, l: p.left };
+    st.setProperty("--sx-t", L.t + "px");
+    st.setProperty("--sx-r", L.r + "px");
+    st.setProperty("--sx-b", L.b + "px");
+    st.setProperty("--sx-l", L.l + "px");
+    // Telefon haqiqatan yotiq: qulflaymiz, tasodifan tik bo'lib qolmasin.
+    if (v8 && !rot && W > H && !locked && tg.lockOrientation) {
+      try { tg.lockOrientation(); locked = true; } catch { /* eski Telegram */ }
+    }
+    window.dispatchEvent(new Event("kx-layout"));
+  }
+
+  // Ekran koordinatasi -> ilova koordinatasi.
+  function rect(el) {
+    const r = el.getBoundingClientRect();
+    if (!V.rot) return { left: r.left, top: r.top, width: r.width, height: r.height };
+    return { left: r.top, top: V.W - r.left - r.width, width: r.height, height: r.width };
+  }
+  function pt(x, y) {
+    return V.rot ? { x: y, y: V.W - x } : { x, y };
+  }
+
+  window.KXV = { V, rect, pt, layout, w: () => V.w, h: () => V.h };
+
+  // Telegram sarlavhasi (qora qism) o'rniga to'liq ekran. Birinchi urinish
+  // o'tmasa, o'yinchi ekranga birinchi tekkanda yana so'raladi.
+  function full() {
+    try { if (tg.expand) tg.expand(); if (!tg.isFullscreen) tg.requestFullscreen(); } catch { /* ruxsat yo'q */ }
+  }
+  if (v8 && phone) {
+    full();
+    let tries = 0;
+    const again = () => {
+      if (tg.isFullscreen || ++tries > 3) return removeEventListener("pointerdown", again, true);
+      full();
+    };
+    addEventListener("pointerdown", again, true);
+  }
+  if (tg && tg.onEvent) {
+    for (const e of ["viewportChanged", "fullscreenChanged", "safeAreaChanged", "contentSafeAreaChanged"]) tg.onEvent(e, layout);
+  }
+  addEventListener("resize", layout);
+  addEventListener("orientationchange", () => setTimeout(layout, 120));
+  layout();
+})();

@@ -7,7 +7,7 @@ Rasmlarni egasi Google Stitch'da yaratgan (2026-12). Burkozel skrinshotlari
 import os
 import sys
 
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 src, web = sys.argv[1], sys.argv[2]
 A = os.path.join(web, "assets")
@@ -36,9 +36,17 @@ for ours, st in BACKS.items():
     im = Image.open(one("back_" + st)).resize((480, 698), Image.LANCZOS)
     save(im, f"{A}/backs/{ours}.webp", 82)
     save(im.rotate(90, expand=True), f"{A}/backs/{ours}-h.webp", 82)
+def bold(im):
+    """Egasining fikri (2026-12-21): kartalar yorqinroq va qalinroq bo'lsin."""
+    im = im.convert("RGB").resize((480, 698), Image.LANCZOS)
+    im = Image.blend(im, im.filter(ImageFilter.MinFilter(3)), 0.75)  # chiziq va belgilar qalinlashadi
+    im = ImageEnhance.Color(im).enhance(1.35)
+    return ImageEnhance.Contrast(im).enhance(1.12)
+
+
 for r in ["6", "7", "8", "9", "10", "j", "q", "k", "a"]:
     for s in "cdhs":
-        im = Image.open(one(r + s)).resize((480, 698), Image.LANCZOS)
+        im = bold(Image.open(one(r + s)))
         save(im, f"{A}/cards/{r.upper()}{s.upper()}.webp", 86)
 # Menyu foni: kartalar yoyilgan yog'och stol (Stitch ekranlaridagi umumiy fon).
 bg = Image.open(os.path.join(src, "2.10_vazifalar_liga_turnirlar_kartaxona/images/image_1.png"))
