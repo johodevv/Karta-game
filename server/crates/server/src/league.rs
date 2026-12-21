@@ -168,11 +168,14 @@ pub fn season_rewards(rows: &[(i64, i32, i32)]) -> Vec<(i64, i64)> {
         .collect()
 }
 
+/// (o'yinchi, o'yin turi, mavsum).
+type RatingKey = (i64, String, i32);
+
 /// Xotiradagi daftar uchun liga ma'lumotlari.
 #[derive(Default)]
 pub(crate) struct MemLeague {
     /// (o'yinchi, o'yin, mavsum) → (reyting, eng yuqori, o'yinlar, g'alabalar)
-    ratings: HashMap<(i64, String, i32), (i32, i32, i32, i32)>,
+    ratings: HashMap<RatingKey, (i32, i32, i32, i32)>,
     pairs: HashMap<(i32, String, i64, i64), i32>,
     closed: Vec<i32>,
 }
