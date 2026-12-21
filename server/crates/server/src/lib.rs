@@ -4,6 +4,7 @@
 pub mod actor;
 pub mod app;
 pub mod auth;
+pub mod bank;
 pub mod config;
 pub mod protocol;
 pub mod registry;

@@ -7,9 +7,9 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 | Papka | Vazifa | Holat |
 |---|---|---|
 | [crates/core](crates/core/README.md) | O‘yin qoidalari va bot: Bura, Durak | Tayyor, testlar bilan. Bura 2×2 qoldi |
-| [crates/server](crates/server/README.md) | Axum + WebSocket: kirish, stollar, navbat, taymer, botlar, qayta ulanish. Telegram bot (webhook): /start, til, Mini App tugmasi, taklif havolalari | Tayyor, testlar bilan. Tikish 5-bosqichda, Stars 10-bosqichda |
-| [web](web/README.md) | Mini App: bosh menyu, stol ochish, kutish xonasi, Bura va 6 krit stoli, natija. Server o‘zi beradi | Tayyor. Tanga, liga, turnir ekranlari keyin |
-| migrations | PostgreSQL: hisoblar, tanga daftari, liga, turnir | Rejada |
+| [crates/server](crates/server/README.md) | Axum + WebSocket: kirish, stollar, navbat, taymer, botlar, qayta ulanish. Telegram bot (webhook): /start, til, Mini App tugmasi, taklif havolalari | Tayyor, testlar bilan. Tanga tikish bor, Stars 10-bosqichda |
+| [web](web/README.md) | Mini App: bosh menyu, stol ochish, kutish xonasi, Bura va 6 krit stoli, natija. Server o‘zi beradi | Tayyor: balans, kunlik sovg‘a, tikish. Liga, turnir ekranlari va yangi dizayn keyin |
+| migrations | PostgreSQL: o‘yinchilar, hamyon, tanga daftari, muzlatilgan tikishlar | Tayyor. Liga, turnir keyin |
 
 ## Qurilish holati
 
@@ -20,7 +20,7 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 | 2a | Bura 2×2 | Navbatda |
 | 3 | Durak qoidalari (ustiga tashlash, o‘tkazish) | Bajarildi |
 | 4 | Server: stol yaratish, qo‘shilish, WebSocket, holat versiyasi, qayta ulanish | Bajarildi |
-| 5 | Tanga daftari: bonus, tikish muzlatish, bank, komissiya, aynan bir marta yozish | Navbatda |
+| 5 | Tanga daftari: bonus, tikish muzlatish, bank, komissiya, aynan bir marta yozish | Tayyor |
 | 6 | Telegram bot va Mini App kirishi (initData tekshiruvi) | Bajarildi: webhook, buyruqlar, «O‘ynash» tugmasi, `/start join_KOD` taklifi. Ishlashi uchun Render’ga `BOT_TOKEN` kerak |
 | 7 | Mini App: dizayn prototipini serverga ulash | Bajarildi: Bura va 6 krit bot bilan va do‘stlar bilan to‘liq o‘ynaladi |
 | 8 | Ligalar va mavsumlar | Navbatda |

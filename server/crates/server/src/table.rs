@@ -13,9 +13,10 @@ use kartaxona_core::durak::{Durak, DurakAction, DurakConfig};
 use kartaxona_core::Card;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
-use rand::SeedableRng;
+use rand::{RngExt, SeedableRng};
 
 use crate::auth::PlayerInfo;
+use crate::bank::STAKES;
 use crate::protocol::{
     ApiError, BuraView, DealResult, DurakTableView, ErrorCode, GameKind, GameMove, GameView, SeatView, Stage,
     TableMode, TableSettings, TableSummary, TableView,
@@ -123,8 +124,23 @@ enum Game {
     Durak(Box<Durak>),
 }
 
+/// Tugagan tikishli o'yin: bankni kimga berish kerak. Aktor buni bankka uzatadi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settlement {
+    pub round: u32,
+    /// G'oliblarning o'yinchi raqamlari. Bo'sh bo'lsa durang: tikishlar qaytadi.
+    pub winners: Vec<i64>,
+}
+
 pub struct TableState {
     code: String,
+    /// Stolning shu nusxasi. Kod keyinchalik boshqa stolga berilishi mumkin,
+    /// tikishlar esa shu raqam bilan bog'lanadi.
+    uid: String,
+    /// Stoldagi o'yin raqami (1 dan). Qayta o'yinda oshadi.
+    round: u32,
+    settlement: Option<Settlement>,
+    result: Option<Vec<Option<i64>>>,
     settings: TableSettings,
     timing: Timing,
     host: String,
@@ -155,7 +171,19 @@ pub fn validate_settings(s: &TableSettings) -> Result<(), ApiError> {
             Err(bad("o'yinchilar soni 2, 3 yoki 4 bo'lishi kerak".into()))
         }
         GameKind::Durak => Ok(()),
+    }?;
+    if s.stake != 0 && s.mode == TableMode::Bot {
+        return Err(bad("bot bilan mashq tikishsiz".into()));
     }
+    if s.stake != 0 && !STAKES.contains(&s.stake) {
+        return Err(bad("tikish 100, 500, 1000, 5000 yoki 10000 tanga bo'lishi kerak".into()));
+    }
+    Ok(())
+}
+
+/// Chiqib ketgan yoki uzilib qaytmagan o'yinchi mag'lub hisoblanadi (TZ 18-bo'lim).
+fn forfeited(s: &Seat) -> bool {
+    s.left || (s.autopilot && !s.connected)
 }
 
 impl TableState {
@@ -181,8 +209,13 @@ impl TableState {
                 *seat = Some(Seat::bot(name));
             }
         }
+        let uid = hex::encode(rng.random::<[u8; 8]>());
         Ok(TableState {
             code,
+            uid,
+            round: 1,
+            settlement: None,
+            result: None,
             settings,
             timing,
             host: host.name.clone(),
@@ -209,6 +242,44 @@ impl TableState {
     pub fn settings(&self) -> TableSettings {
         self.settings
     }
+    pub fn uid(&self) -> &str {
+        &self.uid
+    }
+    pub fn round(&self) -> u32 {
+        self.round
+    }
+    /// Hozir stolga o'tirgan yoki «yana o'ynaymiz» degan o'yinchining tikishi
+    /// qaysi o'yinga yoziladi: o'yin tugagan bo'lsa keyingisiga.
+    pub fn hold_round(&self) -> u32 {
+        if self.stage == Stage::Finished {
+            self.round + 1
+        } else {
+            self.round
+        }
+    }
+    pub fn is_ready(&self, player_id: i64) -> bool {
+        self.seat_of(player_id).and_then(|i| self.seats[i].as_ref()).is_some_and(|s| s.ready)
+    }
+    /// Tugagan o'yinning taqsimoti (bir marta qaytadi).
+    pub fn take_settlement(&mut self) -> Option<Settlement> {
+        self.settlement.take()
+    }
+    /// Bank taqsimoti natijasini o'yinchilarga ko'rsatish.
+    pub fn set_result(&mut self, round: u32, deltas: &[(i64, i64)], now: Instant) {
+        if round != self.round {
+            return;
+        }
+        let per_seat = self
+            .seats
+            .iter()
+            .map(|s| {
+                let id = s.as_ref().and_then(Seat::player_id)?;
+                deltas.iter().find(|d| d.0 == id).map(|d| d.1)
+            })
+            .collect();
+        self.result = Some(per_seat);
+        self.touch(now);
+    }
 
     pub fn seat_of(&self, player_id: i64) -> Option<usize> {
         self.seats.iter().position(|s| s.as_ref().and_then(Seat::player_id) == Some(player_id))
@@ -229,6 +300,23 @@ impl TableState {
         }
     }
 
+    /// Yangi o'yinchi o'tira oladimi (tikish yechishdan oldin tekshiriladi).
+    pub fn can_join(&self, player: &PlayerInfo) -> Result<(), ApiError> {
+        if self.seat_of(player.id).is_some() {
+            return Ok(());
+        }
+        if self.settings.mode == TableMode::Bot && self.seats.iter().flatten().any(|s| !s.is_bot()) {
+            return Err(ApiError::new(ErrorCode::BotTable, "bu bot bilan mashq stoli"));
+        }
+        if self.stage != Stage::Waiting {
+            return Err(ApiError::new(ErrorCode::Started, "o'yin allaqachon boshlangan"));
+        }
+        if !self.seats.iter().any(Option::is_none) {
+            return Err(ApiError::new(ErrorCode::Full, "stol to'la"));
+        }
+        Ok(())
+    }
+
     /// Stolga o'tirish yoki qaytish. Qaytgan qiymat — o'rin raqami.
     pub fn join(&mut self, player: &PlayerInfo, now: Instant) -> Result<usize, ApiError> {
         if let Some(i) = self.seat_of(player.id) {
@@ -243,14 +331,8 @@ impl TableState {
             }
             return Ok(i);
         }
-        if self.settings.mode == TableMode::Bot && self.seats.iter().flatten().any(|s| !s.is_bot()) {
-            return Err(ApiError::new(ErrorCode::BotTable, "bu bot bilan mashq stoli"));
-        }
-        if self.stage != Stage::Waiting {
-            return Err(ApiError::new(ErrorCode::Started, "o'yin allaqachon boshlangan"));
-        }
-        let free =
-            self.seats.iter().position(Option::is_none).ok_or_else(|| ApiError::new(ErrorCode::Full, "stol to'la"))?;
+        self.can_join(player)?;
+        let free = self.seats.iter().position(Option::is_none).expect("can_join tekshirdi");
         self.seats[free] = Some(Seat::human(player.clone()));
         if self.seats.iter().all(Option::is_some) {
             self.start(now);
@@ -323,6 +405,7 @@ impl TableState {
             }
         }
         self.game = None;
+        self.round += 1;
         if self.seats.iter().all(Option::is_some) {
             self.start(now);
         } else {
@@ -347,6 +430,8 @@ impl TableState {
             s.timeouts = 0;
         }
         self.stage = Stage::Playing;
+        self.result = None;
+        self.settlement = None;
         let deck = self.shuffled_deck();
         self.game = Some(match self.settings.game {
             GameKind::Bura => {
@@ -419,6 +504,7 @@ impl TableState {
     /// o'yin tugashini tekshirish, taymerlarni qayta qo'yish.
     fn after_change(&mut self, now: Instant) {
         let pause = self.timing.next_deal_pause;
+        let mut finished = false;
         match &mut self.game {
             Some(Game::Bura(g)) if g.deal.is_finished() && !g.recorded => {
                 g.recorded = true;
@@ -438,15 +524,44 @@ impl TableState {
                     last_trick_winner: g.deal_seats[winner],
                 });
                 if matches!(g.series.status(), SeriesStatus::Finished { .. }) {
-                    self.stage = Stage::Finished;
+                    finished = true;
                 } else {
                     g.next_deal_at = Some(now + pause);
                 }
             }
-            Some(Game::Durak(g)) if g.is_finished() => self.stage = Stage::Finished,
+            Some(Game::Durak(g)) if g.is_finished() => finished = true,
             _ => {}
         }
+        if finished && self.stage == Stage::Playing {
+            self.stage = Stage::Finished;
+            self.settlement = self.compute_settlement();
+        }
         self.touch(now);
+    }
+
+    /// Tikishli o'yin tugadi: g'oliblarni aniqlash. Chiqib ketganlar
+    /// yutmaydi: ular o'rniga o'rinlar ro'yxatidagi keyingi qatnashchi oladi.
+    fn compute_settlement(&self) -> Option<Settlement> {
+        if self.settings.stake == 0 {
+            return None;
+        }
+        let n = self.seats.len();
+        let present = |i: usize| self.seats[i].as_ref().is_some_and(|s| !s.is_bot() && !forfeited(s));
+        let ranked: Vec<Vec<usize>> = match &self.game {
+            Some(Game::Bura(g)) => g.series.standings().into_iter().map(|s| s.seats).collect(),
+            Some(Game::Durak(g)) => match g.loser() {
+                Some(l) => vec![(0..n).filter(|&s| s != l).collect(), vec![l]],
+                None => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        let seats = ranked
+            .into_iter()
+            .map(|group| group.into_iter().filter(|&s| present(s)).collect::<Vec<_>>())
+            .find(|group| !group.is_empty())
+            .unwrap_or_default();
+        let winners = seats.iter().filter_map(|&s| self.seats[s].as_ref().and_then(Seat::player_id)).collect();
+        Some(Settlement { round: self.round, winners })
     }
 
     /// Holat raqamini oshirish va taymerlarni yangilash.
@@ -628,6 +743,7 @@ impl TableState {
             your_req: you.and_then(|i| self.seats[i].as_ref()).map_or(0, |s| s.last_req),
             pending: self.pending(),
             deadline_ms: self.deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64),
+            result: self.result.clone(),
             play: game,
         }
     }
@@ -684,7 +800,7 @@ mod tests {
     }
 
     fn settings(game: GameKind, players: usize, mode: TableMode) -> TableSettings {
-        TableSettings { game, players, mode, penalty_limit: 6, closed_discards: false, passing: false }
+        TableSettings { game, players, mode, penalty_limit: 6, closed_discards: false, passing: false, stake: 0 }
     }
 
     fn fast() -> Timing {
@@ -963,6 +1079,141 @@ mod tests {
         assert_eq!(t.stage(), Stage::Finished);
         t.ready(1, now).unwrap();
         assert_eq!(t.stage(), Stage::Playing);
+    }
+
+    /// Hamma o'rinda odam, har biri bot mantig'i bilan yuradi. `leaver`
+    /// o'yin boshida chiqib ketadi (uning o'rnini server yuradi).
+    fn play_friends(game: GameKind, players: usize, seed: u64, stake: u32, leaver: Option<i64>) -> TableState {
+        let mut now = Instant::now();
+        let people: Vec<PlayerInfo> = (1..=players as i64).map(|i| p(i, &format!("P{i}"))).collect();
+        let mut s = settings(game, players, TableMode::Friends);
+        s.stake = stake;
+        s.passing = seed.is_multiple_of(2);
+        let mut t = TableState::new("S".into(), s, &people[0], fast(), Some(seed)).unwrap();
+        for x in &people {
+            t.join(x, now).unwrap();
+        }
+        assert_eq!(t.stage(), Stage::Playing);
+        if let Some(id) = leaver {
+            t.leave(id, now).unwrap();
+        }
+        let mut req = 0;
+        for _ in 0..20_000 {
+            run_until_human(&mut t, &mut now);
+            if t.stage() == Stage::Finished {
+                return t;
+            }
+            let seat = t.pending().into_iter().find(|&s| !t.server_drives(s)).expect("odam navbati");
+            let id = seat as i64 + 1;
+            let v = t.view(Some(id), now);
+            let mv = match v.play.as_ref().unwrap() {
+                GameView::Bura(b) => bot::bura_move(&b.deal).map(|cards| GameMove::Bura { cards }),
+                GameView::Durak(d) => bot::durak_move(&d.view).map(|action| GameMove::Durak { action }),
+            };
+            req += 1;
+            t.apply(id, v.rev, req, mv.expect("yurish bor"), now).unwrap();
+        }
+        panic!("o'yin tugamadi");
+    }
+
+    /// O'yin natijasidan kutilgan o'rinlar guruhi (chiqib ketganlarsiz).
+    fn expected_winners(t: &TableState, leaver: Option<i64>) -> Vec<i64> {
+        let v = t.view(None, Instant::now());
+        let groups: Vec<Vec<usize>> = match v.play.as_ref().unwrap() {
+            GameView::Bura(b) => b.standings.clone().unwrap().into_iter().map(|s| s.seats).collect(),
+            GameView::Durak(_) => match &t.game {
+                Some(Game::Durak(g)) => match g.loser() {
+                    Some(l) => vec![(0..t.seats.len()).filter(|&s| s != l).collect(), vec![l]],
+                    None => Vec::new(),
+                },
+                _ => unreachable!(),
+            },
+        };
+        groups
+            .into_iter()
+            .map(|g| g.into_iter().map(|s| s as i64 + 1).filter(|&id| Some(id) != leaver).collect::<Vec<_>>())
+            .find(|g| !g.is_empty())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn stake_settings_are_checked() {
+        let ali = p(1, "Ali");
+        let mut s = settings(GameKind::Durak, 2, TableMode::Bot);
+        s.stake = 100;
+        assert_eq!(TableState::new("A".into(), s, &ali, fast(), None).err().unwrap().code, ErrorCode::BadRequest);
+        let mut s = settings(GameKind::Durak, 2, TableMode::Friends);
+        s.stake = 123;
+        assert!(TableState::new("A".into(), s, &ali, fast(), None).is_err());
+        for stake in STAKES {
+            s.stake = stake;
+            assert!(TableState::new("A".into(), s, &ali, fast(), None).is_ok());
+        }
+    }
+
+    #[test]
+    fn stake_games_name_winners_once() {
+        for seed in 0..10 {
+            for players in 2..=4 {
+                for game in [GameKind::Bura, GameKind::Durak] {
+                    let mut t = play_friends(game, players, seed, 100, None);
+                    let s = t.take_settlement().expect("tikishli o'yin taqsimotga tushadi");
+                    assert_eq!(s.round, 1);
+                    assert_eq!(s.winners, expected_winners(&t, None), "{game:?} {players} seed {seed}");
+                    if game == GameKind::Bura {
+                        assert!(!s.winners.is_empty());
+                    }
+                    assert!(t.take_settlement().is_none(), "ikkinchi marta qaytmaydi");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn free_games_have_no_settlement() {
+        let mut t = play_friends(GameKind::Durak, 2, 3, 0, None);
+        assert!(t.take_settlement().is_none());
+    }
+
+    #[test]
+    fn leaver_never_wins() {
+        for seed in 0..10 {
+            for players in 2..=3 {
+                for game in [GameKind::Bura, GameKind::Durak] {
+                    let leaver = players as i64;
+                    let mut t = play_friends(game, players, seed, 500, Some(leaver));
+                    let s = t.take_settlement().unwrap();
+                    assert!(!s.winners.contains(&leaver), "{game:?} {players} seed {seed}");
+                    assert_eq!(s.winners, expected_winners(&t, Some(leaver)));
+                    if players == 2 && !s.winners.is_empty() {
+                        assert_eq!(s.winners, vec![1], "qolgan yagona o'yinchi yutadi");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn result_and_rematch_rounds() {
+        let now = Instant::now();
+        let mut t = play_friends(GameKind::Bura, 2, 1, 1_000, None);
+        assert_eq!((t.round(), t.hold_round()), (1, 2));
+        let s = t.take_settlement().unwrap();
+        let rev = t.rev();
+        t.set_result(s.round, &[(1, 900), (2, -1_000)], now);
+        assert!(t.rev() > rev);
+        assert_eq!(t.view(Some(1), now).result, Some(vec![Some(900), Some(-1_000)]));
+        assert!(!t.is_ready(1));
+        t.ready(1, now).unwrap();
+        assert!(t.is_ready(1));
+        t.ready(2, now).unwrap();
+        assert_eq!(t.stage(), Stage::Playing);
+        assert_eq!((t.round(), t.hold_round()), (2, 2));
+        assert!(t.view(Some(1), now).result.is_none(), "yangi o'yinda eski natija yo'q");
+        // Kechikkan natija yangi o'yinga yozilmaydi.
+        t.set_result(1, &[(1, 900)], now);
+        assert!(t.view(Some(1), now).result.is_none());
+        assert_ne!(t.uid(), play_friends(GameKind::Bura, 2, 2, 100, None).uid());
     }
 
     #[test]

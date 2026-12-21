@@ -108,7 +108,25 @@
     deadlineKey: "",
     seen: new Set(),
     resultShownRev: -1,
+    wallet: null,
+    history: null,
   };
+
+  // ---------- tangalar ----------
+  const STAKES = [0, 100, 500, 1000, 5000, 10000];
+  const fmt = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+  const short = (n) => (n >= 1000 ? n / 1000 + "K" : String(n));
+  const coin = (n, cls) => `<span class="coins ${cls || ""}"><i class="coin"></i>${n < 0 ? "−" : ""}${fmt(n)}</span>`;
+  function setWallet(w) {
+    S.wallet = w ? Object.assign({}, w, { at: Date.now() }) : null;
+  }
+  const balance = () => (S.wallet ? S.wallet.balance : 0);
+  function dailyLeft() {
+    const w = S.wallet;
+    if (!w || w.daily_ready) return "";
+    const s = Math.max(0, w.daily_in_s - Math.floor((Date.now() - w.at) / 1000));
+    return t("hm", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+  }
 
   // ---------- ulanish ----------
   let ws = null;
@@ -184,6 +202,7 @@
       case "welcome": {
         S.me = m.player;
         S.conn = "open";
+        setWallet(m.wallet);
         retry = 0;
         const invite = !inviteUsed && (m.invite || cleanCode(query.get("join") || ""));
         inviteUsed = true;
@@ -197,8 +216,19 @@
       case "tables": S.openList = m.tables || []; render(); break;
       case "left":
         if (S.table && S.table.code === m.code) clearTable();
+        send({ type: "wallet" });
         render();
         break;
+      case "wallet":
+        setWallet(m.wallet);
+        if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); }
+        render();
+        break;
+      case "balance":
+        if (S.wallet) S.wallet.balance = m.balance; else setWallet({ balance: m.balance, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
+        render();
+        break;
+      case "history": S.history = m.entries || []; render(); break;
       case "error": onError(m); break;
       default: break;
     }
@@ -212,7 +242,7 @@
     }
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
-    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit"].includes(m.code)) {
+    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
       if (S.table && S.table.code === S.pendingJoin.code) clearTable();
       if (silent || S.pendingJoin.code === store.get("table")) store.del("table");
@@ -392,7 +422,9 @@
   function homeScreen() {
     const fan = (cards) => `<span class="fan">${cards.map((c) => `<img src="assets/cards/${c}.webp" alt="">`).join("")}</span>`;
     return `<div class="screen">
-      <div class="home-head"><div class="hello">${esc(t("hello", { name: S.me.name }))}</div>${langSwitch()}</div>
+      <div class="home-head"><div class="hello">${esc(t("hello", { name: S.me.name }))}</div>
+        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}</button>${langSwitch()}</div>
+      ${S.wallet && S.wallet.daily_ready ? `<button class="btn green slim gift" data-act="daily">${esc(t("daily_ready", { n: fmt(S.wallet.daily_amount) }))}</button>` : ""}
       <div class="brand"><div class="logo">KartaXona</div><div class="tagline">Bura · 6 krit</div></div>
       <div class="lbl muted small center">${esc(t("choose_game"))}</div>
       <div class="games">
@@ -421,7 +453,7 @@
       body = `<div class="list">${list.map((x) => `<button class="row" data-act="join" data-v="${esc(x.code)}">
         <div class="grow"><b>${esc(gameName(x.game))}${x.game === "bura" ? ` · ${esc(t("limit", { n: x.penalty_limit }))}` : x.passing ? ` · ${esc(t("passing"))}` : ""}</b>
         <small>${esc(t("host", { name: x.host }))} · ${esc(x.code)}</small></div>
-        <span class="cnt">${x.seated}/${x.players}</span></button>`).join("")}</div>`;
+        ${x.stake ? coin(x.stake, x.stake > balance() ? "poor" : "") : ""}<span class="cnt">${x.seated}/${x.players}</span></button>`).join("")}</div>`;
     }
     return `<div class="screen">
       <div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">‹</button><h2>${esc(t("open_tables"))}</h2>
@@ -449,7 +481,8 @@
     return `<div class="screen">
       <div class="bar"><button class="iconbtn" data-act="leave" aria-label="${esc(t("leave"))}">‹</button><h2>${esc(t("waiting_title"))}</h2></div>
       <div class="panel codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div>
-        <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div></div>
+        <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
+        ${tbl.stake ? `<div class="small">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}</div>
       <button class="btn gold big" data-act="invite">${esc(t("invite"))}</button>
       <div class="seats">${seats}</div>
       <button class="btn ghost" data-act="leave" style="margin-top:auto">${esc(t("leave"))}</button>
@@ -493,7 +526,7 @@
     const opps = opponentSeats(tbl).map((i) => opponent(tbl, i, info.counts[i] || 0, info.meta(i))).join("");
     return `<div class="g-top">
       <button class="iconbtn" data-act="leave" aria-label="${esc(t("leave"))}">‹</button>
-      <div class="info"><b>${esc(gameName(tbl.game))}</b><br>${info.line}</div>
+      <div class="info"><b>${esc(gameName(tbl.game))}</b>${tbl.stake ? " " + coin(tbl.stake * tbl.players, "pot") : ""}<br>${info.line}</div>
       <div class="opps">${opps}</div>
       <div class="trumpbox"><div class="stock"><b>${stock}</b>${esc(t("deck"))}</div>
         <div class="tc" title="${esc(t("trump"))}"><div class="card">${cardImg(trump)}</div></div></div>
@@ -760,6 +793,7 @@
     else if (m.kind === "leave") body = `<h2>${esc(t("leave"))}?</h2><div class="txt">${esc(t("leave_confirm"))}</div>
       <div class="btns"><button class="btn" data-act="close">${esc(t("stay"))}</button><button class="btn red" data-act="leave-yes">${esc(t("leave"))}</button></div>`;
     else if (m.kind === "result") body = resultSheet();
+    else if (m.kind === "wallet") body = walletSheet();
     const dismiss = m.kind === "result" ? "" : `data-act="backdrop"`;
     $modal.innerHTML = `<div class="backdrop" ${dismiss}><div class="sheet" role="dialog" aria-modal="true">${body}</div></div>`;
     if (m.kind === "code") {
@@ -768,8 +802,8 @@
     }
   }
 
-  function seg(name, values, current, label) {
-    return `<div class="seg" role="group">${values.map((v) => `<button class="${String(v) === String(current) ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${v}">${esc(label ? label(v) : v)}</button>`).join("")}</div>`;
+  function seg(name, values, current, label, off) {
+    return `<div class="seg" role="group">${values.map((v) => `<button class="${String(v) === String(current) ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${v}" ${off && off(v) ? "disabled" : ""}>${esc(label ? label(v) : v)}</button>`).join("")}</div>`;
   }
   function toggle(name, on, title, hint) {
     return `<button class="toggle ${on ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${on ? "0" : "1"}" role="switch" aria-checked="${on}">
@@ -789,6 +823,9 @@
     if (mode !== "bot") {
       const cur = mode === "public" ? "public" : s.mode;
       parts.push(`<div class="field"><div class="lbl">${esc(t("who_joins"))}</div>${seg("mode", ["friends", "public"], cur, (v) => t("mode_" + v))}</div>`);
+      const stake = s.stake > balance() ? 0 : s.stake || 0;
+      parts.push(`<div class="field"><div class="lbl">${esc(t("stake"))}</div>${seg("stake", STAKES, stake, (v) => (v ? short(v) : t("stake_free")), (v) => v > balance())}
+        <div class="muted small">${esc(t("stake_hint"))}</div></div>`);
     }
     parts.push(`<div class="btns"><button class="btn" data-act="close">${esc(t("back"))}</button><button class="btn gold" data-act="create">${esc(t("create"))}</button></div>`);
     return parts.join("");
@@ -824,14 +861,39 @@
         }
       }
     }
+    let coins = "";
+    if (tbl.stake && tbl.you != null) {
+      const d = tbl.result ? tbl.result[tbl.you] : undefined;
+      coins = d == null ? `<div class="center muted small">${esc(t(tbl.result ? "result_none" : "result_pending"))}</div>`
+        : `<div class="center delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div>`;
+    }
     const humans = tbl.seats.filter((s) => s && !s.bot);
     const ready = humans.filter((s) => s.ready).length;
     const meReady = tbl.you != null && tbl.seats[tbl.you] && tbl.seats[tbl.you].ready;
-    return `<div class="result-hero">${esc(hero)}</div>
+    const poor = tbl.stake > balance() && !meReady;
+    return `<div class="result-hero">${esc(hero)}</div>${coins}
       ${list ? `<div class="standings">${list}</div>` : ""}
+      ${poor ? `<div class="center small" style="color:var(--red)">${esc(t("e_funds"))}</div>` : ""}
       ${humans.length > 1 ? `<div class="center muted small">${esc(t("ready_n", { n: ready, m: humans.length }))}</div>` : ""}
       <div class="btns"><button class="btn" data-act="leave-yes">${esc(t("home"))}</button>
-      <button class="btn gold" data-act="ready" ${meReady ? "disabled" : ""}>${esc(t("play_again"))}</button></div>`;
+      <button class="btn gold" data-act="ready" ${meReady || poor ? "disabled" : ""}>${esc(t("play_again"))}${tbl.stake ? " · " + short(tbl.stake) : ""}</button></div>`;
+  }
+
+  function walletSheet() {
+    const w = S.wallet;
+    const h = S.history;
+    const rows = !h ? `<div class="spinner" style="margin:8px auto"></div>`
+      : !h.length ? `<div class="muted small center">${esc(t("no_history"))}</div>`
+      : h.map((e) => `<div class="st"><span class="grow">${esc(t("h_" + e.kind))}${e.table ? ` <small class="muted">${esc(e.table)}</small>` : ""}</span>
+          <span class="delta ${e.amount > 0 ? "up" : "down"}">${e.amount > 0 ? "+" : ""}${coin(e.amount)}</span></div>`).join("");
+    return `<h2>${esc(t("wallet"))}</h2>
+      <div class="center result-hero">${w ? coin(w.balance) : "—"}</div>
+      ${w ? (w.daily_ready ? `<button class="btn green" data-act="daily">${esc(t("daily_ready", { n: fmt(w.daily_amount) }))}</button>`
+        : `<div class="center muted small">${esc(t("daily_wait", { time: dailyLeft() }))}</div>`) : ""}
+      <div class="lbl muted small">${esc(t("history"))}</div>
+      <div class="standings hist">${rows}</div>
+      <div class="muted small center">${esc(t("coins_note"))}</div>
+      <button class="btn" data-act="close">${esc(t("back"))}</button>`;
   }
 
   // ---------- Telegram tugmalari ----------
@@ -862,7 +924,7 @@
     setup(v) { S.modal = { kind: "setup", mode: v }; render(); },
     opt(v, el) {
       const k = el.dataset.k;
-      S.setup[k] = k === "players" || k === "penalty_limit" ? parseInt(v, 10) : k === "mode" ? v : v === "1";
+      S.setup[k] = k === "players" || k === "penalty_limit" || k === "stake" ? parseInt(v, 10) : k === "mode" ? v : v === "1";
       if (k === "mode" && S.modal && S.modal.mode === "public") S.modal.mode = "friends";
       store.set("setup", S.setup);
       haptic("select");
@@ -874,6 +936,7 @@
       const msg = { type: "create_table", game: S.game, mode, players: s.players };
       if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards });
       else msg.passing = s.passing;
+      if (mode !== "bot" && s.stake && s.stake <= balance()) msg.stake = s.stake;
       S.modal = null;
       S.leftCode = null;
       if (!send(msg)) toast(t("offline"), true);
@@ -892,6 +955,8 @@
     },
     join(v) { joinTable(v, false); },
     rules() { S.modal = { kind: "rules" }; render(); },
+    wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
+    daily() { send({ type: "claim_daily" }); haptic("light"); if (S.modal && S.modal.kind === "wallet") send({ type: "history" }); },
     close() { S.modal = null; render(); },
     backdrop(v, el, ev) { if (ev.target === el) { S.modal = null; render(); } },
     leave() {

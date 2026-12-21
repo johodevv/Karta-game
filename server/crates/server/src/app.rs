@@ -11,6 +11,7 @@ use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
 use crate::auth::AuthConfig;
+use crate::bank::Bank;
 use crate::config::Config;
 use crate::registry::Registry;
 use crate::telegram::{same_secret, Telegram, Update};
@@ -20,19 +21,31 @@ pub struct AppState {
     pub auth: AuthConfig,
     pub registry: Arc<Registry>,
     pub telegram: Option<Arc<Telegram>>,
+    pub bank: Bank,
 }
 
+/// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
 pub fn state(config: &Config) -> Arc<AppState> {
+    state_with_bank(config, Bank::memory())
+}
+
+pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
     Arc::new(AppState {
         auth: config.auth.clone(),
-        registry: Registry::new(config.timing, config.max_tables),
+        registry: Registry::new(config.timing, config.max_tables, bank.clone()),
         telegram: config.telegram.clone().map(Telegram::new),
+        bank,
     })
 }
 
 /// UptimeRobot va Render tekshiruvi uchun. Maxfiy narsa qaytarmaydi.
 async fn health(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "tables": app.registry.len() }))
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "tables": app.registry.len(),
+        "ledger": if app.bank.is_persistent() { "postgres" } else { "memory" },
+    }))
 }
 
 /// Mini App uchun ochiq sozlama: taklif havolasini yasashga bot nomi kerak.

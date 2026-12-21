@@ -30,6 +30,7 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `PUBLIC_URL` | `RENDER_EXTERNAL_URL` | Serverning ochiq `https://` manzili. Bot webhook va Mini App tugmasi shu manzilga yo‘naltiriladi. Render’da o‘zi topiladi |
 | `MINI_APP_NAME` | yo‘q | @BotFather `/newapp` da berilgan qisqa nom. Berilsa taklif havolasi `t.me/<bot>/<nom>?startapp=join_KOD` bo‘ladi va do‘st bir bosishda stolga tushadi |
 | `TELEGRAM_API` | `https://api.telegram.org` | Bot API manzili. Faqat testlar uchun almashtiriladi |
+| `DATABASE_URL` | yo‘q | PostgreSQL (Neon pooler). Yo‘q bo‘lsa tangalar xotirada va server qayta ishga tushsa yo‘qoladi |
 | `RUST_LOG` | `info,tower_http=warn` | Jurnal darajasi |
 
 Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil ikkalasi bo‘lganda yoqiladi.
@@ -88,7 +89,10 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 | `type` | Maydonlar | Ma’nosi |
 |---|---|---|
-| `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing` | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi |
+| `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing`, `stake`: 0/100/500/1000/5000/10000 | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi. Bot stolida tikish yo‘q |
+| `claim_daily` | — | Kunlik sovg‘a (500, UTC kuni bo‘yicha bir marta). `wallet` qaytadi |
+| `wallet` | — | Hamyonni qayta so‘rash |
+| `history` | — | Oxirgi 30 ta yozuv |
 | `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
 | `open_tables` | — | `public` stollar ro‘yxati |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
@@ -114,14 +118,19 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 | `type` | Ma’nosi |
 |---|---|
-| `welcome` | Kirish muvaffaqiyatli |
+| `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`) |
+| `wallet` | Hamyon; kunlik sovg‘a berilgan bo‘lsa `gift` |
+| `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
+| `history` | `entries`: `kind` (`welcome`/`daily`/`stake`/`refund`/`win`), `amount`, `balance`, `table`, `at` |
 | `state` | Stol holati (`table`), har o‘zgarishda |
 | `tables` | Ochiq stollar |
 | `error` | `code`, `message`, ba’zan `req` |
 | `left` | Stoldan chiqdingiz yoki stol yopildi |
 | `pong` | `ping` javobi |
 
-Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`.
+Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`, `funds` (tanga yetmaydi).
+
+Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘zgarish (masalan `[450, -500]`), tikmaganlar `null`.
 
 ### Stol holati
 
@@ -158,6 +167,15 @@ Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `du
 
 Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
+## Tanga daftari (`src/bank.rs`)
+
+- Birinchi kirishda 5000 tanga (kalit `welcome:<id>`), kunlik sovg‘a 500 (`daily:<id>:<kun>`).
+- Tikish o‘yinchi stolga o‘tirganda (yoki «yana o‘ynaymiz» bosganda) muzlatiladi. O‘yin boshlanmasdan yoki tugagach chiqsa qaytadi. O‘yin paytida chiqqan yoki uzilib qaytmagan yutqazadi.
+- G‘olib bankni oladi, 5% komissiya. Bir nechta g‘olib teng bo‘ladi; komissiya pastga yaxlitlanadi, bo‘linmagan qoldiq komissiyaga. Durak: «durak» bo‘lmaganlar bo‘lishadi, durang bo‘lsa hamma tikishi qaytadi. Bura: 1-o‘rin. Chiqib ketganlar o‘rniga keyingi o‘rin oladi.
+- Har yozuv noyob kalit bilan: takroriy so‘rov ikki marta yozilmaydi. Taqsimot `select … for update` bilan, ikki marta bajarilmaydi.
+- Stol yopilsa uning muzlatilgan tikishlari qaytadi. Server o‘chganda o‘zinikini qaytaradi va yangi tikish qabul qilmaydi.
+- Tangalar pulga yoki Stars’ga almashtirilmaydi (TZ K16, K19).
+
 ## Cheklovlar
 
 - Bitta ulanish bir vaqtda 4 tagacha stolda.
@@ -167,8 +185,8 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 ## Hozircha yo‘q
 
-- Tanga tikish va daftar (5-bosqich). Hozir hamma stol tangasiz.
-- Holat xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi. Tanga daftari kelganda tikilgan tangalar bazada muzlatiladi va qaytariladi.
+- Stollar xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
+- Do‘st taklifi bonusi va kanal vazifasi (admin panel bilan).
 - Kuzatuvchi rejimi.
 
 ## Ishga tushirish va test
@@ -186,6 +204,8 @@ Testlar:
 - `src/table.rs` — stol to‘lishi, chiqish, eskirgan va takroriy yurish, yashirin qo‘llar, 72 ta to‘liq o‘yin (Bura va Durak, 2–4 kishi), taymer va avtopilot, qayta o‘yin, seriyadan chiqqan o‘yinchi ko‘rinishi.
 - `src/auth.rs` — imzo, eskirgan va soxta ma’lumot, takroriy maydon, `dev:` faqat yoqilganda.
 - `tests/ws.rs` — haqiqiy WebSocket: kirish, `/health`, stol ochish, ochiq ro‘yxat, qo‘shilish, yurish, `stale`, `duplicate`, `illegal`, chiqish, bot stoli, qayta ulanish.
+- `tests/bank.rs` — bonuslar, muzlatish, tanga yetmasligi, taqsimot, durang, qaytarish, bir vaqtdagi so‘rovlar, `audit` tengligi. `TEST_DATABASE_URL` berilsa xuddi shu ssenariylar PostgreSQL’da ham.
+- `tests/ws.rs` (tangalar) — kirish bonusi, kunlik sovg‘a, tikishli stol, `funds`, chiqqan o‘yinchi bankni yo‘qotishi, «yana o‘ynaymiz» tikishi.
 - `tests/telegram.rs` — soxta Bot API serveri bilan: sozlash chaqiruvlari tartibi, webhook manzili va maxfiy kaliti, `/api/config`, noto‘g‘ri kalitga 401, `/start join_KOD` javobidagi Mini App havolasi; token yo‘q bo‘lsa webhook o‘chiq.
 
 Mini App’ni mahalliy ko‘rish:

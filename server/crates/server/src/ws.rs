@@ -106,7 +106,15 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
 
     let conn = Conn { id: app.registry.next_conn_id(), player_id: player.id, tx: tx.clone(), kill: Arc::clone(&kill) };
     let invite = session.start_param.as_deref().and_then(|s| s.strip_prefix("join_")).and_then(normalize_code);
-    conn.send(&ServerMsg::Welcome { player: player.clone(), invite });
+    // Tanga daftari ishlamasa ham o'yinchi kiradi: balans keyinroq keladi.
+    let wallet = match app.bank.ensure_player(&player, session.lang.as_deref(), now_unix()).await {
+        Ok(w) => Some(w),
+        Err(e) => {
+            tracing::warn!(player = player.id, error = ?e, "hamyonni ochib bo'lmadi");
+            None
+        }
+    };
+    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, wallet });
 
     // 3. O'quvchi sikl.
     let mut joined: HashMap<String, mpsc::Sender<TableCmd>> = HashMap::new();
@@ -157,7 +165,8 @@ async fn join(tx: mpsc::Sender<TableCmd>, session: &Session, conn: &Conn) -> Res
     let gone = || ApiError::new(ErrorCode::NotFound, "stol topilmadi");
     let (reply, wait) = oneshot::channel();
     tx.send(TableCmd::Join { player: session.player.clone(), conn: conn.clone(), reply }).await.map_err(|_| gone())?;
-    timeout(Duration::from_secs(5), wait).await.map_err(|_| gone())?.map_err(|_| gone())?.map(drop)
+    // Tikishli stolda aktor avval bazaga yozadi, Neon uyg'onishi bir necha soniya.
+    timeout(Duration::from_secs(20), wait).await.map_err(|_| gone())?.map_err(|_| gone())?.map(drop)
 }
 
 async fn handle(
@@ -176,6 +185,24 @@ async fn handle(
         ClientMsg::Hello { .. } => Err(ApiError::new(ErrorCode::BadRequest, "siz allaqachon kirgansiz")),
         ClientMsg::Ping => {
             conn.send(&ServerMsg::Pong);
+            Ok(())
+        }
+        ClientMsg::ClaimDaily => {
+            let now = now_unix();
+            // Birinchi kirishda baza ishlamagan bo'lsa hamyon shu yerda ochiladi.
+            app.bank.ensure_player(&session.player, session.lang.as_deref(), now).await?;
+            let (wallet, gift) = app.bank.claim_daily(pid, now).await?;
+            conn.send(&ServerMsg::Wallet { wallet, gift });
+            Ok(())
+        }
+        ClientMsg::Wallet => {
+            let wallet = app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            conn.send(&ServerMsg::Wallet { wallet, gift: None });
+            Ok(())
+        }
+        ClientMsg::History => {
+            let entries = app.bank.history(pid, 30).await?;
+            conn.send(&ServerMsg::History { entries });
             Ok(())
         }
         ClientMsg::OpenTables => {

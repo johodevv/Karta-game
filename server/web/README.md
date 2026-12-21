@@ -50,6 +50,6 @@ Fayl o‘zgarganda `index.html` dagi `?v=` raqamini oshiring: Telegram sahifani 
 
 ## Hozircha yo‘q
 
-- Tanga, tikish, liga, turnir va Stars ekranlari (keyingi bosqichlar).
+- Liga, turnir va Stars ekranlari, yangi dizayn (keyingi bosqichlar). Balans, kunlik sovg‘a, tikish tanlash, natijadagi ± tangalar va tarix tayyor.
 - Kartalarni sudrab tashlash: hozir bosib tanlanadi.
 - Ovoz.

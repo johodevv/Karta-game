@@ -323,3 +323,16 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; font-weight: 700; color: #f3d
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- tangalar ---------- */
+.coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--gold); white-space: nowrap; }
+.coin { display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b8, #f1ce79 40%, #a8741f 75%, #6a4510); box-shadow: inset 0 0 0 1.5px #7a5214, 0 1px 2px #000; }
+.coins.poor { opacity: .45; }
+.coins.pot { font-size: 12px; }
+.chip { padding: 4px 10px; border-radius: 16px; border: 1px solid #9f7a43; background: #0c0905d9; font-size: 14px; margin-left: auto; }
+.gift { width: 100%; }
+.delta { font-family: var(--serif); font-size: 22px; }
+.delta .coins { color: inherit; }
+.delta.up { color: #b9e07a; } .delta.down { color: var(--red); }
+.hist { max-height: 38svh; overflow-y: auto; } .hist .delta { font-size: 15px; }
+.seg button:disabled { opacity: .35; }

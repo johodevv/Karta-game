@@ -2,7 +2,7 @@
 
 Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL), 5-bosqichdan boshlab ishlatiladi. UptimeRobot `/health` manzilini tekshirib turadi va bepul Render xizmati uxlab qolmaydi.
 
-## Holat (2026-12-20)
+## Holat (2026-12-21)
 
 | Qism | Holat |
 |---|---|
@@ -10,7 +10,9 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 | Neon | Loyiha `kartaxona` (`odd-hat-27740973`), Frankfurt, PostgreSQL 17, baza `kartaxona`, rol `kartaxona_app`. Render’da `DATABASE_URL` sifatida saqlangan |
 | UptimeRobot | `KartaXona server /health`: har 5 daqiqada `"ok":true` kalit so‘zini tekshiradi, 5 daqiqa ishlamasa egasining pochtasiga xabar |
 | Mini App | Server o‘zi beradi: `https://kartaxona-server.onrender.com/` |
-| `BOT_TOKEN` | Egasi Render → `kartaxona-server` → Environment bo‘limiga o‘zi kiritadi. Shu paytgacha bot va Telegram orqali kirish o‘chiq |
+| `BOT_TOKEN` | Egasi Render’ga kiritgan. Bot @Kartaxona_bot ishlayapti (webhook, menyu tugmasi) |
+| `MINI_APP_NAME` | `play`: taklif havolasi `t.me/Kartaxona_bot/play?startapp=join_KOD` |
+| Tanga daftari | Neon’da. Jadvallar server ishga tushganda migratsiya bilan yaratiladi; `/health` da `"ledger":"postgres"` |
 | Redis | Ochilmadi, quyida sababi |
 
 Render GitHub’ga ulangan: `claude/rust-yadro` branchidagi `server/` papkasiga tushgan har bir commit avtomatik deploy qilinadi. PR qo‘shilgach Render’da branch `main` ga almashtiriladi.
@@ -65,7 +67,11 @@ Bot boshqa joyda (masalan polling bilan) ishlab turgan bo‘lsa uni to‘xtating
 | Baza | `kartaxona` |
 | Ulanish | pooler (`-pooler` li host), `sslmode=require` |
 
-Hozirgi server bazaga ulanmaydi: stollar xotirada. Tanga daftari (5-bosqich) bilan migratsiyalar `server/migrations` ga qo‘shiladi.
+Server tanga daftarini shu bazada yuritadi (`DATABASE_URL`, pooler manzil). Migratsiyalar `crates/server/migrations` da, server ishga tushganda o‘zi bajaradi. Migratsiya sessiya qulfini ishlatadi, shuning uchun u pooler emas, to‘g‘ridan-to‘g‘ri manzil orqali ketadi (`-pooler.` olib tashlanadi). Baza uyg‘onmagan bo‘lsa server baribir ishga tushadi va migratsiyani qayta urinadi.
+
+Jadvallar: `players`, `wallets`, `ledger` (har yozuv noyob kalit bilan, aynan bir marta), `escrows` (muzlatilgan tikishlar). Stollar hamon xotirada: server o‘chganda (SIGTERM) o‘z muzlatilgan tikishlarini qaytaradi; qulab tushgan bo‘lsa keyingi ishga tushishdan 2 daqiqa o‘tib qaytariladi.
+
+Tekshirish: `select sum(balance) from wallets` + muzlatilgan + komissiya = berilgan bonuslar yig‘indisi (`Bank::audit`).
 
 ## Redis
 

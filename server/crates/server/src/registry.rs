@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::actor::{self, TableCmd};
 use crate::auth::PlayerInfo;
+use crate::bank::Bank;
 use crate::protocol::{ApiError, ErrorCode, Stage, TableMode, TableSettings, TableSummary};
 use crate::table::{TableState, Timing};
 
@@ -26,11 +27,18 @@ pub struct Registry {
     timing: Timing,
     max_tables: usize,
     next_conn: AtomicU64,
+    bank: Bank,
 }
 
 impl Registry {
-    pub fn new(timing: Timing, max_tables: usize) -> Arc<Registry> {
-        Arc::new(Registry { tables: Mutex::new(HashMap::new()), timing, max_tables, next_conn: AtomicU64::new(1) })
+    pub fn new(timing: Timing, max_tables: usize, bank: Bank) -> Arc<Registry> {
+        Arc::new(Registry {
+            tables: Mutex::new(HashMap::new()),
+            timing,
+            max_tables,
+            next_conn: AtomicU64::new(1),
+            bank,
+        })
     }
 
     pub fn next_conn_id(&self) -> u64 {
@@ -68,7 +76,7 @@ impl Registry {
         let (tx, rx) = mpsc::channel(256);
         tables.insert(code.clone(), Entry { tx: tx.clone(), summary: summary_rx });
         drop(tables);
-        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self)));
+        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone()));
         Ok((code, tx))
     }
 

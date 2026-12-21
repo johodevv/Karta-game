@@ -7,6 +7,7 @@ use kartaxona_core::Card;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::PlayerInfo;
+use crate::bank::{LedgerEntry, Wallet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +43,9 @@ pub struct TableSettings {
     /// Durak: o'tkazish varianti.
     #[serde(default)]
     pub passing: bool,
+    /// Har bir o'yinchining tikishi, tangada. 0 — tikishsiz. Bot stolida faqat 0.
+    #[serde(default)]
+    pub stake: u32,
 }
 
 fn two() -> usize {
@@ -89,6 +93,12 @@ pub enum ClientMsg {
     Leave {
         code: String,
     },
+    /// Kunlik sovg'ani olish.
+    ClaimDaily,
+    /// Tanga tarixi (oxirgi yozuvlar).
+    History,
+    /// Hamyon holatini qayta so'rash (masalan, stoldan qaytganda).
+    Wallet,
     Ping,
 }
 
@@ -99,6 +109,21 @@ pub enum ServerMsg {
         player: PlayerInfo,
         /// Havoladan kelgan taklif kodi (`startapp=join_KOD`).
         invite: Option<String>,
+        /// Hamyon. Tanga hisobi vaqtincha ishlamasa `null`.
+        wallet: Option<Wallet>,
+    },
+    /// Hamyon holati. `gift` — shu so'rovda berilgan kunlik sovg'a.
+    Wallet {
+        wallet: Wallet,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gift: Option<i64>,
+    },
+    /// Stolda balans o'zgardi (tikish muzlatildi, qaytdi yoki yutuq tushdi).
+    Balance {
+        balance: i64,
+    },
+    History {
+        entries: Vec<LedgerEntry>,
     },
     State {
         table: TableView,
@@ -134,6 +159,8 @@ pub enum ErrorCode {
     BotTable,
     NotFinished,
     Unavailable,
+    /// Tanga yetmaydi.
+    Funds,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +224,9 @@ pub struct TableView {
     pub pending: Vec<usize>,
     /// Navbatdagi yurish uchun qolgan vaqt, millisekund.
     pub deadline_ms: Option<u64>,
+    /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
+    /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
+    pub result: Option<Vec<Option<i64>>>,
     /// O'yin holati. Sozlamadagi `game` (o'yin turi) bilan to'qnashmasligi
     /// uchun alohida nom: JSON'da bitta kalit ikki marta chiqmasin.
     pub play: Option<GameView>,
@@ -254,7 +284,8 @@ mod tests {
                     mode: TableMode::Bot,
                     penalty_limit: 12,
                     closed_discards: false,
-                    passing: false
+                    passing: false,
+                    stake: 0
                 }
             }
         );

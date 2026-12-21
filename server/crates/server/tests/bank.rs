@@ -1,0 +1,227 @@
+//! Tanga daftari: bonuslar, tikishni muzlatish, bank taqsimoti va
+//! qaytarish. Bir xil ssenariylar xotira daftarida va (agar
+//! `TEST_DATABASE_URL` berilgan bo'lsa) haqiqiy PostgreSQL'da tekshiriladi.
+
+use kartaxona_server::auth::PlayerInfo;
+use kartaxona_server::bank::{Bank, BankError, Pot, DAILY_BONUS, WELCOME_BONUS};
+
+const DAY: u64 = 86_400;
+const NOW: u64 = 20_000 * DAY + 3_600;
+
+/// Har bir ishga tushirishda yangi o'yinchi raqamlari: PostgreSQL'dagi
+/// eski yozuvlar bilan to'qnashmaydi.
+struct Ids(i64);
+
+impl Ids {
+    fn new() -> Ids {
+        Ids(i64::from(rand::random::<u32>()) * 1_000 + 1_000_000_000_000)
+    }
+    fn player(&mut self) -> PlayerInfo {
+        self.0 += 1;
+        PlayerInfo { id: self.0, name: format!("p{}", self.0) }
+    }
+}
+
+fn pot(tag: &str, round: u32) -> Pot {
+    Pot { table_uid: format!("{tag}-{:016x}", rand::random::<u64>()), round, code: "TEST22".into() }
+}
+
+async fn fresh(bank: &Bank, ids: &mut Ids) -> i64 {
+    let p = ids.player();
+    let w = bank.ensure_player(&p, Some("uz"), NOW).await.unwrap();
+    assert_eq!(w.balance, WELCOME_BONUS);
+    p.id
+}
+
+async fn balance(bank: &Bank, id: i64) -> i64 {
+    bank.wallet(id, NOW).await.unwrap().balance
+}
+
+async fn scenarios(bank: Bank) {
+    let mut ids = Ids::new();
+
+    // Kirish bonusi faqat bir marta.
+    let p = ids.player();
+    assert_eq!(bank.ensure_player(&p, None, NOW).await.unwrap().balance, WELCOME_BONUS);
+    assert_eq!(bank.ensure_player(&p, Some("ru"), NOW + 5).await.unwrap().balance, WELCOME_BONUS);
+    let h = bank.history(p.id, 10).await.unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!((h[0].kind.as_str(), h[0].amount, h[0].balance), ("welcome", WELCOME_BONUS, Some(WELCOME_BONUS)));
+
+    // Kunlik sovg'a: kuniga bir marta, UTC bo'yicha.
+    let (w, gift) = bank.claim_daily(p.id, NOW).await.unwrap();
+    assert_eq!((gift, w.balance, w.daily_ready), (Some(DAILY_BONUS), WELCOME_BONUS + DAILY_BONUS, false));
+    let (w, gift) = bank.claim_daily(p.id, NOW + 600).await.unwrap();
+    assert_eq!((gift, w.balance), (None, WELCOME_BONUS + DAILY_BONUS));
+    assert!(w.daily_in_s > 0 && w.daily_in_s <= DAY);
+    let (w, gift) = bank.claim_daily(p.id, NOW + DAY).await.unwrap();
+    assert_eq!((gift, w.balance), (Some(DAILY_BONUS), WELCOME_BONUS + 2 * DAILY_BONUS));
+
+    // Muzlatish takrorlansa ikki marta yechilmaydi; qaytarish ham bir marta.
+    let a = fresh(&bank, &mut ids).await;
+    let p1 = pot("hold", 1);
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.release(&p1, a).await.unwrap(), Some(5_000));
+    assert_eq!(bank.release(&p1, a).await.unwrap(), None);
+    assert_eq!(balance(&bank, a).await, 5_000);
+    // Qaytarilgandan keyin shu o'yinga yana o'tirsa yana yechiladi.
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.release(&p1, a).await.unwrap(), Some(5_000));
+
+    // Tanga yetmasa hech narsa o'zgarmaydi.
+    let p2 = pot("funds", 1);
+    assert_eq!(bank.hold(&p2, a, 10_000).await, Err(BankError::Funds));
+    assert_eq!(balance(&bank, a).await, 5_000);
+    assert_eq!(bank.release(&p2, a).await.unwrap(), None);
+    // Hamyoni ochilmagan o'yinchi tikish qila olmaydi.
+    let ghost = ids.player();
+    assert!(bank.hold(&p2, ghost.id, 100).await.is_err());
+
+    // Bitta g'olib: 2000 dan 5% komissiya.
+    let b = fresh(&bank, &mut ids).await;
+    let p3 = pot("win", 1);
+    bank.hold(&p3, a, 1_000).await.unwrap();
+    bank.hold(&p3, b, 1_000).await.unwrap();
+    let pay = bank.settle(&p3, &[a]).await.unwrap();
+    assert_eq!(pay.commission, 100);
+    let mut deltas = pay.deltas.clone();
+    deltas.sort();
+    let mut want = vec![(a, 900), (b, -1_000)];
+    want.sort();
+    assert_eq!(deltas, want);
+    assert_eq!(pay.balances, vec![(a, 5_900)]);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+    // Ikkinchi taqsimot hech narsa qilmaydi.
+    let again = bank.settle(&p3, &[a]).await.unwrap();
+    assert!(again.balances.is_empty() && again.commission == 0);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+    // O'yindan keyin chiqib ketsa ham taqsimlangan tikish qaytmaydi.
+    assert_eq!(bank.release(&p3, b).await.unwrap(), None);
+    assert_eq!(bank.refund_table(&p3.table_uid).await.unwrap(), vec![]);
+
+    // Durang (g'olib yo'q): hamma tikishi qaytadi, komissiya yo'q.
+    let p4 = pot("draw", 1);
+    bank.hold(&p4, a, 500).await.unwrap();
+    bank.hold(&p4, b, 500).await.unwrap();
+    let pay = bank.settle(&p4, &[]).await.unwrap();
+    assert_eq!(pay.commission, 0);
+    assert!(pay.deltas.iter().all(|d| d.1 == 0));
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+
+    // G'olib tikmagan bo'lsa ham durang kabi.
+    let c = fresh(&bank, &mut ids).await;
+    let p5 = pot("outsider", 1);
+    bank.hold(&p5, a, 100).await.unwrap();
+    let pay = bank.settle(&p5, &[c]).await.unwrap();
+    assert_eq!(pay.commission, 0);
+    assert_eq!(balance(&bank, a).await, 5_900);
+
+    // Uch kishi, ikki g'olib: 300 → 142 + 142, qoldiq 16 komissiyaga.
+    let p6 = pot("split", 1);
+    for id in [a, b, c] {
+        bank.hold(&p6, id, 100).await.unwrap();
+    }
+    let pay = bank.settle(&p6, &[a, c]).await.unwrap();
+    assert_eq!(pay.commission, 16);
+    assert_eq!(balance(&bank, a).await, 5_900 + 42);
+    assert_eq!(balance(&bank, b).await, 4_000 - 100);
+    assert_eq!(balance(&bank, c).await, 5_000 + 42);
+
+    // Har o'yin alohida: keyingi o'yinning tikishi oldingisiga aralashmaydi.
+    let uid = format!("rounds-{:016x}", rand::random::<u64>());
+    let r1 = Pot { table_uid: uid.clone(), round: 1, code: "TEST22".into() };
+    let r2 = Pot { round: 2, ..r1.clone() };
+    bank.hold(&r1, a, 100).await.unwrap();
+    bank.hold(&r1, b, 100).await.unwrap();
+    bank.hold(&r2, a, 100).await.unwrap();
+    bank.settle(&r1, &[b]).await.unwrap();
+    assert_eq!(balance(&bank, b).await, 3_900 - 100 + 190);
+    // Stol yopildi: faqat ikkinchi o'yinning tikishi qaytadi.
+    let back = bank.refund_table(&uid).await.unwrap();
+    assert_eq!(back, vec![(a, 5_942 - 100)]);
+
+    // Server o'chmoqda: o'z tikishlarini qaytaradi va yangisini qabul qilmaydi.
+    let p7 = pot("own", 1);
+    bank.hold(&p7, c, 1_000).await.unwrap();
+    let own = bank.refund_own().await.unwrap();
+    assert!(own.contains(&(c, 5_042)));
+    bank.close();
+    assert!(matches!(bank.hold(&p7, c, 100).await, Err(BankError::Unavailable(_))));
+    // Taqsimot va qaytarish yopilgandan keyin ham ishlaydi (hech narsa qolmagan).
+    assert_eq!(bank.settle(&p7, &[c]).await.unwrap().commission, 0);
+    assert_eq!(balance(&bank, c).await, 5_042);
+
+    // Tarix: yangisi birinchi.
+    let h = bank.history(a, 50).await.unwrap();
+    assert_eq!(h[0].kind, "refund");
+    assert!(h.iter().any(|e| e.kind == "win" && e.amount == 1_900));
+    assert!(h.iter().any(|e| e.kind == "stake" && e.amount == -1_000));
+
+    // Hech bir tanga yo'qolmaydi va o'z-o'zidan paydo bo'lmaydi.
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Bir vaqtdagi so'rovlar: bitta bank faqat bir marta taqsimlanadi,
+/// bitta tikish faqat bir marta yechiladi.
+async fn races(bank: Bank) {
+    let mut ids = Ids::new();
+    let a = fresh(&bank, &mut ids).await;
+    let b = fresh(&bank, &mut ids).await;
+    let p = pot("race", 1);
+    let holds: Vec<_> = (0..8)
+        .map(|_| {
+            let (bank, p) = (bank.clone(), p.clone());
+            tokio::spawn(async move { bank.hold(&p, a, 1_000).await })
+        })
+        .collect();
+    for h in holds {
+        assert_eq!(h.await.unwrap().unwrap(), 4_000);
+    }
+    bank.hold(&p, b, 1_000).await.unwrap();
+    let settles: Vec<_> = (0..8)
+        .map(|_| {
+            let (bank, p) = (bank.clone(), p.clone());
+            tokio::spawn(async move { bank.settle(&p, &[b]).await })
+        })
+        .collect();
+    let mut paid = 0;
+    for s in settles {
+        paid += s.await.unwrap().unwrap().balances.len();
+    }
+    assert_eq!(paid, 1);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (4_000, 5_900));
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_ledger() {
+    scenarios(Bank::memory()).await;
+    races(Bank::memory()).await;
+}
+
+fn pg_url() -> Option<String> {
+    let url = std::env::var("TEST_DATABASE_URL").ok().filter(|u| !u.is_empty());
+    if url.is_none() {
+        eprintln!("TEST_DATABASE_URL yo'q: PostgreSQL sinovi o'tkazib yuborildi");
+    }
+    url
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_ledger() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    // Migratsiya qayta ishga tushsa ham xato bermaydi.
+    Bank::migrate(&url).await.unwrap();
+    scenarios(Bank::postgres(&url).unwrap()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_races() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    races(Bank::postgres(&url).unwrap()).await;
+}
