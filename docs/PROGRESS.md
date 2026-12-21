@@ -12,28 +12,30 @@ Manba: `outputs/KartaXona-dizayn-reja.md` (egasining javoblari bilan) va 249 ta 
 
 | Bosqich | Holat | Nima |
 |---|---|---|
-| 0. Dizayn asoslari | tayyor | `server/web/art.js`: logo (4 maskot varianti), dumaloq nishon, 8 stol, 8 karta orqasi, belgilar. Hammasi o‘zimiz chizgan SVG. Ko‘rish sahifasi: `/design.html` |
-| 1. Bosh sahifa | tayyor | Logo, «Bot bilan o‘ynash», «Onlayn», Bura/6 krit almashtirgich, tanga chipi, pastda dumaloq tugmalar (qoidalar, til, kod, kunlik sovg‘a, turnirlar, liga, vazifalar, admin) |
-| 2. Onlayn zal | tayyor | Ikki ustun: ochiq stollar yoki turnirlar, liga reytingi (Bura/6 krit). Pastda yangilash, kod bilan kirish, katta yashil «Stol ochish» |
-| 3. Stol ochish | tayyor | Bitta ekran: tikish surgichi, o‘yinchilar soni kartochkalari, katakchalar, jarima 6/8/12, «Stol ochish». Bot uchun ixcham «Tez o‘yin» oynasi |
-| 4. Bura stoli | tayyor | Yotiq, firuza stol va medalyon, 2–4 kishilik o‘rinlar, raqib kartalari chetdan chiqib turadi, dasta va kozir o‘ng tepada, harakat tugmasi o‘ng pastda |
-| 5. 6 krit stoli | tayyor | Xuddi shu uslub, kartani sudrab tashlash (yopishda juftlik ustiga), xato yurishda qizil izoh |
-| 6. Oynalar | tayyor | Kutish xonasi (o‘rinlar, stol kodi, chaqirish), natija, pauza («Menyu»), hamyon, qoidalar |
-| 7. Qolgan ekranlar | qisman | Vazifalar, liga, turnir, admin yangi ranglar va tugmalarda, lekin tuzilmasi eski (tik ro‘yxat) |
+| 0. Dizayn asoslari | tayyor | `server/web/art.js`: logo (4 maskot, egasi **Qalqon**ni tanladi), dumaloq nishon, 8 stol, 8 karta orqasi, belgilar. Ko‘rish: `/design.html` |
+| 1. Bosh sahifa | tayyor | Logo, «Bot bilan o‘ynash», «Onlayn», Bura/6 krit, tanga, profil va daraja, pastda dumaloq tugmalar (qoidalar, til, kod, ovoz, kalendar, do‘kon, turnirlar, liga, vazifalar, admin) |
+| 2. Onlayn zal | tayyor | Ochiq stollar yoki turnirlar, liga reytingi, «Stol ochish» |
+| 3. Stol ochish | tayyor | Bitta ekran: tikish surgichi, o‘yinchilar soni, katakchalar, jarima 6/8/12. Bot uchun «Tez o‘yin» |
+| 4. Bura stoli | tayyor | Yotiq, 2–4 kishi, raqib kartalari chetdan, dasta va kozir, harakat tugmasi |
+| 5. 6 krit stoli | tayyor | Sudrab tashlash, xato yurish izohi |
+| 6. Oynalar | tayyor | Kutish xonasi, natija (daraja va XP chizig‘i), pauza, hamyon, qoidalar |
+| 7. Qolgan ekranlar | tayyor | Vazifalar (kalendar bilan), liga, turnir: yotiqda ikki ustun. Admin: chatni yopish/ochish |
+| 8. Server | tayyor | `progress.rs`: 30 kunlik kalendar (kun o‘tkazilsa to‘xtab turadi, 30-kuni `back:tun`), do‘kon (`shop`, `buy`, `equip`), daraja va XP (yangi darajada `level` tanga), stol chati (`chat`, soniyasiga 1, so‘kinish yopiladi, `admin_chat_ban`). Migratsiya `20261223000001_progress.sql` |
+| 9. Yangi ekranlar | tayyor | Kalendar oynasi, do‘kon va profil, chat paneli va pufakchalar. Tanlangan stol va karta orqasi stolda ko‘rinadi |
+| 10. Jilo | qisman | Tarqatish va yurish animatsiyalari, ovozlar (WebAudio, fayl yo‘q), ovozni o‘chirish. Telegram `requestFullscreen`/`lockOrientation` hali yo‘q |
 
-Tik telefon: hamma ekran ishlaydi, stolda «Telefonni yotqizing» ko‘rsatmasi chiqadi.
+Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toza. Ekranlar headless Chromium’da 780×360 va 360×740 o‘lchamda tekshirildi.
 
-Testlar: `cargo test` 99 ta, hammasi o‘tdi. Server kodi o‘zgarmagan, faqat `server/web`.
+### Egasi bilan kelishiladigan narsalar (hozircha taklif)
 
-### Hozircha tanlangan narsalar (egasi o‘zgartirishi mumkin)
-
-- Logo: 4-variant «Qalqon» (hozirgi bot logosidan: to‘q ko‘k, oltin, qalqon). Boshqasini ko‘rish: `?logo=tulki`, `?logo=lochin`, `?logo=minor`.
-- Standart stol: «firuza», karta orqasi: «girih».
-- Kalendarda kun o‘tkazib yuborilsa hisob to‘xtab turadi (egasi 2026-12-21 da aytgan).
+- Kalendar: 1-kun 500, har kuni +50, 7/14/21-kun 2 000/3 000/4 000, 30-kun 7 500 va «Tun» karta orqasi.
+- Stollar: Zumrad 5 000, Anor va Tun 8 000, Yong‘oq 12 000, Qum 15 000, Binafsha 20 000; Kumush faqat mukofot.
+- Karta orqalari: Ko‘k girih 3 000, Ikat va Atlas 5 000, Suzani 8 000, Olmos 10 000, Yo‘l-yo‘l 12 000; Tun faqat kalendar.
+- Daraja: 2-daraja 100 XP, 3-daraja 300, 4-daraja 600 …; yangi darajada 500 × daraja tanga. O‘yin uchun: bot bilan 5/10, odamlar bilan 20/40 va tikishga qarab +20 gacha.
 
 ### Keyingi ishlar
 
-1. 7-bosqichni tugatish: vazifalar va kunlik mukofot oynasi, liga, turnir qavsi, admin panel yotiq uslubda.
-2. 8-bosqich, server: bezaklar do‘koni (stol, karta orqasi, koloda), daraja va tajriba (XP), o‘yin ichidagi chat, 30 kunlik kalendar (o‘tkazib yuborilsa to‘xtab turadi). Narxlar egasi bilan kelishiladi.
-3. 9-bosqich: do‘kon, profil, kalendar va chat ekranlari; tanlangan bezak stol va kartalarda (`ART.apply(stol, orqa)`).
-4. 10-bosqich: tarqatish va uchish animatsiyalari, ovoz, eski Telegram va sekin telefonlarda tekshiruv, `requestFullscreen`/`lockOrientation`.
+1. Haqiqiy Telegram’da sinash (Android va iPhone), `requestFullscreen` va `lockOrientation`.
+2. Kolodalar (karta yuzi): hozir bitta koloda bor; yangi koloda uchun 36 ta karta chizish kerak.
+3. Liga va turnir mukofotiga `table:kumush` berish (hozir katalogda bor, berilmaydi).
+4. Narxlar egasi bilan kelishilgach `progress.rs` dagi sonlarni o‘zgartirish.
