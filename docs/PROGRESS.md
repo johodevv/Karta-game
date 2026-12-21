@@ -4,7 +4,7 @@ Bu fayl dizayn ishini qaysi seans qayerda to‘xtatganini ko‘rsatadi. Har bosq
 
 ## 2026-12-21 · yangi dizayn, 1-qism
 
-Tarmoq: `claude/project-thread-idi077` (asosi `claude/rust-yadro`). PR: shu tarmoqdan `main` ga ochilgan PR (birlashtirilmagan, deploy qilinmagan).
+Tarmoq: `claude/project-thread-idi077` (asosi `claude/rust-yadro`). PR: https://github.com/johodevv/Karta-game/pull/5 (`claude/rust-yadro` ga, birlashtirilmagan, deploy qilinmagan).
 
 Manba: `outputs/KartaXona-dizayn-reja.md` (egasining javoblari bilan) va 249 ta skrinshot. Skrinshotlar bo‘yicha eslatmalar: `outputs/skrinshot-eslatmalar.md`. Skrinshotlarning o‘zi repoga qo‘shilmagan.
 
