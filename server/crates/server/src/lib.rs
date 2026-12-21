@@ -7,6 +7,7 @@ pub mod app;
 pub mod auth;
 pub mod bank;
 pub mod config;
+pub mod league;
 pub mod protocol;
 pub mod registry;
 pub mod table;

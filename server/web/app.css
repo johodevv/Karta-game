@@ -349,3 +349,16 @@ h1, h2, h3 { font-family: var(--serif); margin: 0; font-weight: 700; color: #f3d
 .tile-stat .v { font-family: var(--serif); font-size: 22px; color: var(--gold); }
 .tile-stat .k { font-size: 11px; color: var(--muted); }
 .admin .panel { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- liga ---------- */
+.league-card { display: flex; gap: 14px; align-items: center; }
+.league-card .lg-icon { font-size: 46px; line-height: 1; }
+.league-card b { font-family: var(--serif); font-size: 18px; color: var(--gold); }
+.league-card small { display: block; }
+.big-r { font-family: var(--serif); font-size: 30px; color: #fff1c9; line-height: 1.1; }
+.ladder { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ladder .step { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 10px; background: #0b090699; border: 1px solid #5e4a2a; font-size: 12px; }
+.ladder .step.on { border-color: var(--gold); background: #4a341766; }
+.ladder .step span { font-size: 20px; }
+.board .row.me { border-color: var(--gold); }
+.board .rk { font-family: var(--serif); width: 28px; color: var(--gold); font-size: 17px; }

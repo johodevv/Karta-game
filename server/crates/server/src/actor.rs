@@ -9,6 +9,10 @@ use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 
 use crate::admin::GameRecord;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
 use crate::auth::PlayerInfo;
 use crate::bank::{Bank, BankError, Pot};
 use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableSummary};
@@ -131,6 +135,23 @@ impl Actor {
         self.state.set_result(s.round, &payout.deltas, std::time::Instant::now());
         for &(pid, balance) in &payout.balances {
             self.send_balance(pid, balance);
+        }
+        // Liga reytingi: g'oliblar tikkan boshqa o'yinchilarga qarshi.
+        let winners: Vec<i64> = payout.deltas.iter().filter(|d| s.winners.contains(&d.0)).map(|d| d.0).collect();
+        let losers: Vec<i64> = payout.deltas.iter().filter(|d| !s.winners.contains(&d.0)).map(|d| d.0).collect();
+        if payout.commission > 0 || payout.deltas.iter().any(|d| d.1 < 0) {
+            let game = serde_json::to_value(self.state.settings().game).ok();
+            let game = game.as_ref().and_then(|v| v.as_str()).unwrap_or("?");
+            match self.bank.rate_game(game, &winners, &losers, unix_now()).await {
+                Ok(changes) => {
+                    for c in changes {
+                        for conn in self.conns.iter().filter(|x| x.player_id == c.player) {
+                            conn.send(&ServerMsg::Rating { change: c.clone() });
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(error = ?e, "reyting yozilmadi"),
+            }
         }
         payout.commission
     }

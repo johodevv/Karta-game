@@ -317,3 +317,81 @@ async fn postgres_admin() {
     Bank::migrate(&url).await.unwrap();
     admin_flow(Bank::postgres(&url).unwrap()).await;
 }
+
+/// Liga: reyting, juftlik chegarasi, jadval, mavsum mukofoti.
+async fn league_flow(bank: Bank) {
+    use kartaxona_server::league::{League, SEASON_EPOCH, SEASON_SECS};
+    let mut ids = Ids::new();
+    // Har ishga tushishda boshqa mavsum: PostgreSQL'dagi eski ma'lumotga tegmaydi.
+    let k = 1_000 + u64::from(rand::random::<u32>() % 1_000_000);
+    let now = SEASON_EPOCH + k * SEASON_SECS + 3_600;
+    let season = k as i32 + 1;
+    let mut p = Vec::new();
+    for _ in 0..4 {
+        p.push(fresh(&bank, &mut ids).await);
+    }
+    let (a, b, c, d) = (p[0], p[1], p[2], p[3]);
+
+    let ch = bank.rate_game("bura", &[a], &[b], now).await.unwrap();
+    let by = |id: i64| ch.iter().find(|c| c.player == id).map(|c| (c.old, c.new));
+    assert_eq!((by(a), by(b)), (Some((1000, 1016)), Some((1000, 984))));
+    // Bir juftlik kuniga 5 tadan ortiq hisoblanmaydi.
+    for _ in 0..6 {
+        bank.rate_game("bura", &[a], &[b], now).await.unwrap();
+    }
+    let ra = bank.my_rating(a, "bura", season).await.unwrap();
+    assert_eq!((ra.games, ra.wins, ra.rank), (5, 5, 1), "faqat 5 tasi hisoblandi");
+    let frozen = ra.rating;
+    assert_eq!(
+        bank.rate_game("bura", &[a], &[b], now).await.unwrap().len(),
+        0,
+        "6-o'yindan keyin juftlik hisoblanmaydi"
+    );
+    assert_eq!(bank.my_rating(a, "bura", season).await.unwrap().rating, frozen);
+    // Ertasiga yana hisoblanadi.
+    assert_eq!(bank.rate_game("bura", &[a], &[b], now + 86_400).await.unwrap().len(), 2);
+
+    // Ko'p kishilik o'yin: bir yutqazgan, uch g'olib.
+    bank.rate_game("durak", &[a, b, c], &[d], now).await.unwrap();
+    let rd = bank.my_rating(d, "durak", season).await.unwrap();
+    assert_eq!((rd.rating, rd.games, rd.rank), (984, 1, 4));
+    // Tikmagan yoki durang: hech narsa.
+    assert!(bank.rate_game("durak", &[], &[a, b], now).await.unwrap().is_empty());
+    assert!(bank.rate_game("chess", &[a], &[b], now).await.unwrap().is_empty());
+
+    let top = bank.leaderboard("bura", season, 10).await.unwrap();
+    assert_eq!(top.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, b]);
+    assert!(top[0].rating > 1050);
+    assert!(matches!(top[0].league, League::Bronze | League::Silver));
+    // O'ynamagan: o'rin yo'q, boshlang'ich reyting.
+    let rc = bank.my_rating(c, "bura", season).await.unwrap();
+    assert_eq!((rc.rank, rc.rating, rc.games), (0, 1000, 0));
+
+    // Mavsum tugadi: kamida 5 o'yinli birinchi o'rin mukofot oladi.
+    let before = balance(&bank, a).await;
+    let rewards = bank.close_seasons(now + SEASON_SECS).await.unwrap();
+    let mine: Vec<_> = rewards.iter().filter(|r| r.0 == a || r.0 == b).cloned().collect();
+    assert_eq!(mine.len(), 2, "{mine:?}");
+    let got_a = mine.iter().find(|r| r.0 == a).unwrap().2;
+    assert!(got_a >= 10_000, "1-o'rin bonusi");
+    assert_eq!(balance(&bank, a).await, before + got_a);
+    assert!(bank.close_seasons(now + SEASON_SECS).await.unwrap().iter().all(|r| r.0 != a), "ikkinchi marta yo'q");
+    // Yangi mavsum: reyting yarim yo'l 1000 ga qaytadi.
+    let last = bank.my_rating(a, "bura", season).await.unwrap().rating;
+    let next = bank.my_rating(a, "bura", season + 1).await.unwrap();
+    assert_eq!((next.rating, next.rank), (1000 + (last - 1000) / 2, 0));
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_league() {
+    league_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_league() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    league_flow(Bank::postgres(&url).unwrap()).await;
+}

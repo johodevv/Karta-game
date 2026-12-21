@@ -84,6 +84,7 @@ async fn main() {
     }
     let bank = open_bank();
     let state = app::state_with_bank(&config, bank.clone());
+    tokio::spawn(kartaxona_server::league::season_worker(bank.clone()));
     if let Some(tg) = state.telegram.clone() {
         tokio::spawn(tg.setup_with_retry());
     }

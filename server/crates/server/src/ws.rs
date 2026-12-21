@@ -244,6 +244,14 @@ async fn handle(
             conn.send(&ServerMsg::Wallet { wallet, gift: None });
             Ok(())
         }
+        ClientMsg::League { game } => {
+            let name = if game == crate::protocol::GameKind::Bura { "bura" } else { "durak" };
+            let (season, ends_in_s) = crate::league::season_at(now_unix());
+            let me = app.bank.my_rating(pid, name, season).await?;
+            let top = app.bank.leaderboard(name, season, 50).await?;
+            conn.send(&ServerMsg::League { game, season, ends_in_s, leagues: crate::league::leagues(), me, top });
+            Ok(())
+        }
         ClientMsg::Tasks => {
             conn.send(&ServerMsg::Tasks { tasks: app.bank.tasks(pid).await? });
             Ok(())

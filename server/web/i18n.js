@@ -1,6 +1,15 @@
 // KartaXona Mini App matnlari. Kalit topilmasa inglizcha, u ham bo'lmasa kalitning o'zi chiqadi.
 window.I18N = {
   uz: {
+    league: "Liga",
+    lg_bronze: "Bronza", lg_silver: "Kumush", lg_gold: "Oltin", lg_platinum: "Platina", lg_diamond: "Olmos", lg_master: "Usta",
+    lg_rank: "{n}-o‘rin · {g} o‘yin · {w} g‘alaba",
+    lg_no_games: "Bu mavsumda hali tikishli o‘yin yo‘q",
+    lg_next: "{l} ligasigacha {n} ball",
+    lg_season: "{n}-mavsum · tugashiga {d} kun",
+    lg_rules: "Reytingga faqat odamlar bilan tikishli o‘yinlar kiradi. Mavsum oxirida kamida 5 o‘yin o‘ynaganlar ligasiga qarab tanga oladi, eng yaxshi uchtalikka qo‘shimcha mukofot.",
+    lg_top: "Mavsum yetakchilari", lg_empty: "Bu mavsumda hali hech kim o‘ynamadi", lg_gw: "{g} o‘yin · {w} g‘alaba",
+    rating_changed: "Reyting {d} → {r} ({l})",
     tasks: "Vazifalar",
     tasks_hint: "Kanal yoki guruhga obuna bo‘ling, keyin «Tekshirish» ni bosing. Har biriga bir marta tanga beriladi.",
     no_tasks: "Hozircha vazifa yo‘q",
@@ -153,6 +162,15 @@ window.I18N = {
     rules_durak: "36 karta, har kimga 6 tadan. Kozir — dastaning ostidagi ochiq karta.\n\nHujumchi bir yoki bir xil qiymatli bir nechta karta qo‘yadi. Himoyachi har birini o‘sha mastdagi kattaroq karta yoki kozir bilan yopadi, yopolmasa hammasini oladi.\n\nBoshqalar stolda bor qiymatdagi kartalarni qo‘shishi mumkin. Birinchi hujumda 5 tagacha, keyin 6 tagacha.\n\nHamma yopilsa «Bito»: kartalar chiqadi va himoyachi hujum qiladi. Dasta tugagach kartasi tugagan o‘yinchi chiqadi. Oxirida kartasi qolgan — durak."
   },
   ru: {
+    league: "Лига",
+    lg_bronze: "Бронза", lg_silver: "Серебро", lg_gold: "Золото", lg_platinum: "Платина", lg_diamond: "Алмаз", lg_master: "Мастер",
+    lg_rank: "{n} место · {g} игр · {w} побед",
+    lg_no_games: "В этом сезоне ещё нет игр со ставкой",
+    lg_next: "До лиги «{l}» {n} очков",
+    lg_season: "Сезон {n} · до конца {d} дн.",
+    lg_rules: "В рейтинг идут только игры со ставкой против людей. В конце сезона сыгравшие не меньше 5 игр получают монеты по своей лиге, тройка лучших — дополнительную награду.",
+    lg_top: "Лидеры сезона", lg_empty: "В этом сезоне ещё никто не играл", lg_gw: "{g} игр · {w} побед",
+    rating_changed: "Рейтинг {d} → {r} ({l})",
     tasks: "Задания",
     tasks_hint: "Подпишитесь на канал или группу и нажмите «Проверить». За каждое — монеты один раз.",
     no_tasks: "Пока заданий нет",
@@ -305,6 +323,15 @@ window.I18N = {
     rules_durak: "36 карт, каждому по 6. Козырь — открытая карта под колодой.\n\nАтакующий кладёт карту или несколько одного достоинства. Защитник бьёт каждую старшей картой той же масти или козырем, иначе забирает все.\n\nОстальные подкидывают карты достоинств, что есть на столе. В первом ходе до 5, потом до 6.\n\nЕсли всё побито — «Бито», и защитник атакует. Когда колода кончилась, вышедший без карт выбывает. Последний с картами — дурак."
   },
   en: {
+    league: "League",
+    lg_bronze: "Bronze", lg_silver: "Silver", lg_gold: "Gold", lg_platinum: "Platinum", lg_diamond: "Diamond", lg_master: "Master",
+    lg_rank: "#{n} · {g} games · {w} wins",
+    lg_no_games: "No stake games yet this season",
+    lg_next: "{n} points to {l}",
+    lg_season: "Season {n} · {d} days left",
+    lg_rules: "Only stake games against people count. At season end, players with 5+ games get coins by league; the top three get a bonus.",
+    lg_top: "Season leaders", lg_empty: "Nobody has played this season yet", lg_gw: "{g} games · {w} wins",
+    rating_changed: "Rating {d} → {r} ({l})",
     tasks: "Tasks",
     tasks_hint: "Join a channel or group, then tap “Check”. Each pays coins once.",
     no_tasks: "No tasks yet",

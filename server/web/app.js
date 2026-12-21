@@ -115,6 +115,8 @@
     adminTab: "stats",
     found: null,      // admin qidiruv natijasi
     tasks: null,
+    league: null,
+    leagueGame: "bura",
     form: {},         // kiritish maydonlari (qayta chizishda yo'qolmasin)
   };
 
@@ -243,6 +245,13 @@
         render();
         break;
       case "players": S.found = m.players || []; render(); break;
+      case "league": S.league = m; render(); break;
+      case "rating": {
+        const c = m.change;
+        const d = c.new - c.old;
+        if (d) setTimeout(() => toast(t("rating_changed", { d: (d > 0 ? "+" : "−") + Math.abs(d), r: c.new, l: t("lg_" + c.league) })), 1200);
+        break;
+      }
       case "tasks": S.tasks = m.tasks || []; render(); break;
       case "task_done":
         if (S.wallet) S.wallet.balance = m.balance;
@@ -414,6 +423,7 @@
     else if (S.table) html = gameScreen(S.table);
     else if (S.screen === "open") html = openTablesScreen();
     else if (S.screen === "tasks") html = tasksScreen();
+    else if (S.screen === "league") html = leagueScreen();
     else if (S.screen === "admin" && S.admin) html = adminScreen();
     else html = homeScreen();
     if (S.me && S.conn !== "open") html += `<div class="netbar">${esc(t("offline"))}</div>`;
@@ -464,6 +474,7 @@
         </div>
         <button class="btn ghost" data-act="code">${esc(t("join_code"))}</button>
         <div class="row2">
+          <button class="btn ghost" data-act="league">${esc(t("league"))}</button>
           <button class="btn ghost" data-act="tasks">${esc(t("tasks"))}</button>
           ${S.admin ? `<button class="btn ghost" data-act="admin">${esc(t("admin_panel"))}</button>` : ""}
         </div>
@@ -508,6 +519,28 @@
              <button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>`}
       </div>`).join("")}</div>`;
     return `<div class="screen">${backBar(t("tasks"))}<p class="tip">${esc(t("tasks_hint"))}</p>${body}</div>`;
+  }
+
+  // ---------- liga ----------
+  const LEAGUE_ICON = { bronze: "🥉", silver: "🥈", gold: "🥇", platinum: "💠", diamond: "💎", master: "👑" };
+  function leagueScreen() {
+    const L = S.league;
+    const tabs = `<div class="seg tabs">${["bura", "durak"].map((g) => `<button class="${S.leagueGame === g ? "on" : ""}" data-act="league-game" data-v="${g}">${esc(gameName(g))}</button>`).join("")}</div>`;
+    if (!L || L.game !== S.leagueGame) return `<div class="screen">${backBar(t("league"))}${tabs}<div class="empty"><div class="spinner" style="margin:0 auto"></div></div></div>`;
+    const me = L.me;
+    const days = Math.max(1, Math.ceil(L.ends_in_s / 86400));
+    const next = L.leagues.find((x) => x.from > me.rating);
+    const card = `<div class="panel league-card"><div class="lg-icon">${LEAGUE_ICON[me.league]}</div>
+      <div class="grow"><b>${esc(t("lg_" + me.league))}</b><div class="big-r">${me.rating}</div>
+      <small class="muted">${me.games ? esc(t("lg_rank", { n: me.rank, g: me.games, w: me.wins })) : esc(t("lg_no_games"))}</small>
+      ${next ? `<small class="muted">${esc(t("lg_next", { l: t("lg_" + next.league), n: next.from - me.rating }))}</small>` : ""}</div></div>`;
+    const season = `<div class="muted small center">${esc(t("lg_season", { n: L.season, d: days }))}</div>`;
+    const ladder = `<div class="ladder">${L.leagues.map((x) => `<div class="step ${x.league === me.league ? "on" : ""}"><span>${LEAGUE_ICON[x.league]}</span><b>${esc(t("lg_" + x.league))}</b><small>${x.from || ""}${x.from ? "+" : ""}</small>${x.reward ? coin(x.reward) : `<small class="muted">—</small>`}</div>`).join("")}</div>
+      <div class="muted small center">${esc(t("lg_rules"))}</div>`;
+    const top = L.top.length ? `<div class="list board">${L.top.map((r) => `<div class="row ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span>
+        <div class="grow"><b>${esc(r.name)}</b><small>${LEAGUE_ICON[r.league]} ${esc(t("lg_" + r.league))} · ${esc(t("lg_gw", { g: r.games, w: r.wins }))}</small></div><span class="cnt">${r.rating}</span></div>`).join("")}</div>`
+      : `<div class="empty">${esc(t("lg_empty"))}</div>`;
+    return `<div class="screen">${backBar(t("league"))}${tabs}${card}${season}${ladder}<div class="lbl muted small">${esc(t("lg_top"))}</div>${top}</div>`;
   }
 
   // ---------- admin panel ----------
@@ -1068,6 +1101,8 @@
     },
     join(v) { joinTable(v, false); },
     rules() { S.modal = { kind: "rules" }; render(); },
+    league() { S.screen = "league"; send({ type: "league", game: S.leagueGame }); render(); },
+    "league-game"(v) { S.leagueGame = v; send({ type: "league", game: v }); render(); },
     tasks() { S.screen = "tasks"; S.tasks = null; send({ type: "tasks" }); render(); },
     "task-open"(v) {
       if (tg && tg.openTelegramLink && /^https:\/\/t\.me\//.test(v)) tg.openTelegramLink(v);

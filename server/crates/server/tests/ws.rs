@@ -319,14 +319,28 @@ async fn leaver_loses_stake_to_player_who_stayed() {
     recv_until(&mut vali, "chiqdi", |v| v["type"] == "left").await;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let mut rating = Value::Null;
     let fin = loop {
         let msg = tokio::time::timeout_at(deadline, ali.next()).await.expect("o'yin tugamadi").unwrap().unwrap();
         let Message::Text(t) = msg else { continue };
         let v: Value = serde_json::from_str(&t).unwrap();
+        if v["type"] == "rating" {
+            rating = v["change"].clone();
+        }
         if is_state(&v) && v["table"]["result"].is_array() {
             break v;
         }
     };
+    // Tikishli g'alaba ligaga yoziladi.
+    assert_eq!(
+        (rating["game"].as_str(), rating["old"].as_i64(), rating["new"].as_i64()),
+        (Some("bura"), Some(1000), Some(1016))
+    );
+    send(&mut ali, json!({"type": "league", "game": "bura"})).await;
+    let l = recv_until(&mut ali, "liga", |v| v["type"] == "league").await;
+    assert_eq!((l["me"]["rank"].as_i64(), l["me"]["rating"].as_i64()), (Some(1), Some(1016)));
+    assert_eq!(l["top"][1]["id"], -2);
+    assert_eq!(l["leagues"].as_array().unwrap().len(), 6);
     assert_eq!(fin["table"]["stage"], "finished");
     assert_eq!(fin["table"]["result"], json!([450, -500]));
     assert_eq!(bank.wallet(-1, 0).await.unwrap().balance, 5450);

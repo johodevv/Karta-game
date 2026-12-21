@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
+use crate::league::{BoardRow, LeagueInfo, RatingChange};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,6 +108,10 @@ pub enum ClientMsg {
     History,
     /// Hamyon holatini qayta so'rash (masalan, stoldan qaytganda).
     Wallet,
+    /// Liga jadvali va o'z o'rnim (`bura` yoki `durak`).
+    League {
+        game: GameKind,
+    },
     /// Obuna vazifalari.
     Tasks,
     /// Obunani tekshirish va mukofot olish.
@@ -153,6 +158,18 @@ pub enum ServerMsg {
     },
     Tasks {
         tasks: Vec<Task>,
+    },
+    League {
+        game: GameKind,
+        season: i32,
+        ends_in_s: u64,
+        leagues: Vec<LeagueInfo>,
+        me: BoardRow,
+        top: Vec<BoardRow>,
+    },
+    /// Tikishli o'yindan keyin reyting o'zgardi.
+    Rating {
+        change: RatingChange,
     },
     TaskDone {
         id: i64,

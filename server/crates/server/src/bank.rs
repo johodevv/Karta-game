@@ -32,7 +32,7 @@ pub const DAILY_BONUS: i64 = 500;
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-pub const MINTED: [&str; 3] = ["welcome", "daily", "task"];
+pub const MINTED: [&str; 4] = ["welcome", "daily", "task", "season"];
 pub const STAKES: [u32; 5] = [100, 500, 1_000, 5_000, 10_000];
 const DAY: u64 = 86_400;
 
@@ -519,7 +519,7 @@ impl Bank {
                        (select coalesce(sum(balance), 0) from wallets)::bigint
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -692,6 +692,7 @@ pub(crate) struct Memory {
     house: i64,
     pub(crate) players: HashMap<i64, MemPlayer>,
     pub(crate) admin: crate::admin::MemAdmin,
+    pub(crate) league: crate::league::MemLeague,
 }
 
 pub(crate) fn unix_now() -> i64 {
