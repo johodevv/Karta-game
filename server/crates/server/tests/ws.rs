@@ -619,3 +619,48 @@ async fn waiting_room_frees_seats_of_players_who_left_the_app() {
     let t = recv_until(&mut ali, "ro'yxat", |v| v["type"] == "tables").await;
     assert_eq!(t["tables"], json!([]));
 }
+
+/// Ega admin paneldan tanlagan o'yinchisiga tanga beradi; boshqalar bera olmaydi,
+/// bitta bosish ikki marta berilmaydi, daftar muvozanati saqlanadi.
+#[tokio::test]
+async fn owner_gives_coins_to_a_chosen_player() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut owner, _) = login_wallet(addr, 1, "Ega").await;
+    let (mut vali, w) = login_wallet(addr, 2, "Vali").await;
+    assert_eq!(w["balance"], 5000);
+    let err = |v: &Value| v["type"] == "error";
+
+    // Oddiy o'yinchi bera olmaydi.
+    send(&mut vali, json!({"type": "admin_gift", "player": -2, "amount": 1000, "nonce": "aaaaaaaa1"})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", err).await["code"], "forbidden");
+
+    // Ega beradi: o'yinchiga yangi balans darhol boradi.
+    let gift = json!({"type": "admin_gift", "player": -2, "amount": 250_000, "nonce": "bbbbbbbb1"});
+    send(&mut owner, gift.clone()).await;
+    let g = recv_until(&mut owner, "berildi", |v| v["type"] == "gifted").await;
+    assert_eq!(
+        (g["player"].as_i64(), g["amount"].as_i64(), g["balance"].as_i64()),
+        (Some(-2), Some(250_000), Some(255_000))
+    );
+    assert_eq!(balance(&mut vali).await, 255_000);
+    // Xuddi shu bosish qayta kelsa ikkinchi marta berilmaydi.
+    send(&mut owner, gift).await;
+    assert_eq!(recv_until(&mut owner, "takror", err).await["code"], "duplicate");
+    assert_eq!(bank.wallet(-2, 0).await.unwrap().balance, 255_000);
+
+    // Noto'g'ri miqdor va botni ochmagan odam.
+    for amount in [0, -5, 1_000_000_001] {
+        send(&mut owner, json!({"type": "admin_gift", "player": -2, "amount": amount, "nonce": "cccccccc1"})).await;
+        assert_eq!(recv_until(&mut owner, "miqdor", err).await["code"], "bad_request");
+    }
+    send(&mut owner, json!({"type": "admin_gift", "player": -99, "amount": 10, "nonce": "dddddddd1"})).await;
+    assert_eq!(recv_until(&mut owner, "yo'q", err).await["code"], "not_found");
+
+    // Tarixda «gift», daftar muvozanatli (berilgan tanga hisobda).
+    send(&mut vali, json!({"type": "history"})).await;
+    let h = recv_until(&mut vali, "tarix", |v| v["type"] == "history").await;
+    assert_eq!(h["entries"][0]["kind"], "gift");
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}

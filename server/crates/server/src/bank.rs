@@ -33,7 +33,10 @@ pub const DAILY_BONUS: i64 = 500;
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-pub const MINTED: [&str; 7] = ["welcome", "daily", "task", "season", "prize", "level", "quest"];
+/// `gift`: ega admin paneldan bergan tanga.
+pub const MINTED: [&str; 8] = ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift"];
+/// Ega bir martada beradigan eng ko'p tanga.
+pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
     100,
     500,
@@ -636,7 +639,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;

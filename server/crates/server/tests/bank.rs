@@ -347,8 +347,14 @@ async fn admin_flow(bank: Bank) {
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
     assert_eq!(bank.set_channel(-5, true, 1, None).await, Err(BankError::NotFound));
 
+    // Ega bergan tanga («gift») ham berilgan tangalar hisobida; kalit bir martalik.
+    let before = bank.wallet(other.id, NOW).await.unwrap().balance;
+    let key = format!("gift:test:{}", other.id);
+    assert_eq!(bank.grant(&key, "gift", other.id, 777, None).await.unwrap(), Some(before + 777));
+    assert_eq!(bank.grant(&key, "gift", other.id, 777, None).await.unwrap(), None);
+
     let s = bank.stats().await.unwrap();
-    assert!(s.tasks_total >= 1 && s.minted_total >= 3 * WELCOME_BONUS + 1_000);
+    assert!(s.tasks_total >= 1 && s.minted_total >= 3 * WELCOME_BONUS + 1_000 + 777);
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 }

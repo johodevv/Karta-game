@@ -329,6 +329,12 @@
         render();
         break;
       case "players": S.found = m.players || []; render(); break;
+      case "gifted": {
+        const who = (S.found || []).find((x) => x.id === m.player);
+        toast(t("gift_done", { n: fmt(m.amount), name: who ? who.name : "ID " + m.player, b: fmt(m.balance) }));
+        haptic("success");
+        break;
+      }
       case "league": S.league = m; render(); break;
       case "rating": {
         const c = m.change;
@@ -1145,10 +1151,13 @@
       const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
         : S.found.map((x) => `<div class="row"><div class="grow">${personLine(x)}</div>
             ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}
+            <button class="btn slim green" data-act="gift" data-v="${x.id}">${esc(t("gift_btn"))}</button>
             <button class="btn slim red" data-act="chat-ban" data-v="${x.id}">${esc(t("chat_ban"))}</button><button class="btn slim" data-act="chat-unban" data-v="${x.id}">${esc(t("chat_unban"))}</button></div>`).join("");
-      add = `<div class="panel"><div class="lbl">${esc(t("add_admin"))}</div>
+      add = `<div class="panel"><div class="lbl">${esc(t("players_title"))}</div>
         <div class="inline">${input("q", t("find_hint"))}<button class="btn slim gold" data-act="admin-find">${esc(t("find"))}</button></div>
-        <div class="muted small">${esc(t("add_admin_hint"))}</div>${found}</div>`;
+        <div class="muted small">${esc(t("add_admin_hint"))}</div>
+        <div class="inline">${input("gift", t("gift_amount"), "number")}</div>
+        <div class="muted small">${esc(t("gift_hint"))}</div>${found}</div>`;
     } else {
       add = `<div class="muted small center">${esc(t("owner_only"))}</div>`;
     }
@@ -1900,6 +1909,15 @@
       if (q) send({ type: "admin_find", query: q });
     },
     "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },
+    // Ega tanlagan o'yinchiga tanga beradi (miqdor yuqoridagi maydondan, tasdiq bilan).
+    gift(v) {
+      const amount = parseInt(S.form.gift, 10);
+      const who = (S.found || []).find((x) => String(x.id) === v);
+      if (!(amount >= 1 && amount <= 1e9) || !who) { toast(t("gift_amount_bad"), true); return; }
+      if (!confirm(t("gift_confirm", { n: fmt(amount), name: who.name }))) return;
+      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+      send({ type: "admin_gift", player: who.id, amount, nonce });
+    },
     "admin-remove"(v) {
       const a = S.panel && S.panel.admins.find((x) => String(x.id) === v);
       if (a && confirm(t("remove_confirm", { name: a.name }))) send({ type: "admin_remove", player: a.id });

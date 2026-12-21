@@ -423,6 +423,33 @@ async fn handle(
             conn.send(&ServerMsg::Players { players });
             Ok(())
         }
+        ClientMsg::AdminGift { player, amount, nonce } => {
+            need_role(app, pid, true).await?;
+            if !(1..=crate::bank::MAX_GIFT).contains(&amount) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "1 dan 1 000 000 000 gacha"));
+            }
+            let nonce: String = nonce.chars().filter(char::is_ascii_alphanumeric).take(32).collect();
+            if nonce.len() < 8 {
+                return Err(ApiError::new(ErrorCode::BadRequest, "nonce kerak"));
+            }
+            let key = format!("gift:{pid}:{nonce}");
+            let not_found = || ApiError::new(ErrorCode::NotFound, "o'yinchi topilmadi: u avval botni ochishi kerak");
+            // Faqat botni ochgan (hamyoni bor) o'yinchiga: ID qidiruvi aniq o'sha odamni topadi.
+            if !app.bank.find_players(&player.to_string()).await?.iter().any(|p| p.id == player) {
+                return Err(not_found());
+            }
+            let balance = match app.bank.grant(&key, "gift", player, amount, None).await {
+                Ok(Some(b)) => b,
+                // Shu bosish allaqachon bajarilgan: ikkinchi marta berilmaydi.
+                Ok(None) => return Err(ApiError::new(ErrorCode::Duplicate, "bu tanga allaqachon berilgan")),
+                Err(crate::bank::BankError::Funds) => return Err(not_found()),
+                Err(e) => return Err(e.into()),
+            };
+            tracing::info!(by = pid, player, amount, "ega tanga berdi");
+            app.hub.send(player, &ServerMsg::Balance { balance });
+            conn.send(&ServerMsg::Gifted { player, amount, balance });
+            Ok(())
+        }
         ClientMsg::AdminAdd { player } => {
             let r = need_role(app, pid, true).await?;
             app.bank.add_admin(player, pid).await.map_err(|e| match e {

@@ -147,6 +147,13 @@ pub enum ClientMsg {
     AdminRemove {
         player: i64,
     },
+    /// Faqat ega: tanlangan o'yinchiga tanga berish. `nonce` — mijoz har bosishda
+    /// yangisini beradi, takroriy yuborish ikki marta bermaydi.
+    AdminGift {
+        player: i64,
+        amount: i64,
+        nonce: String,
+    },
     AdminAddChannel {
         chat: String,
         reward: i64,
@@ -269,6 +276,12 @@ pub enum ServerMsg {
     },
     Players {
         players: Vec<PlayerRow>,
+    },
+    /// Ega tanga berdi: kimga, qancha, uning yangi balansi.
+    Gifted {
+        player: i64,
+        amount: i64,
+        balance: i64,
     },
     Tours {
         tours: Vec<crate::tour::TourView>,

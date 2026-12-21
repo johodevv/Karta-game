@@ -118,6 +118,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `admin` | — | Admin panel: statistika, adminlar, kanallar (faqat admin) |
 | `admin_find` | `query` | O‘yinchi qidirish: ID, `@username` yoki ism |
 | `admin_add`, `admin_remove` | `player` | Admin qo‘shish/olib tashlash (faqat ega) |
+| `admin_gift` | `player`, `amount`, `nonce` | Faqat ega: tanlangan o‘yinchiga tanga berish (1 dan 1 000 000 000 gacha). Daftarda `gift` turi, kalit `gift:<ega>:<nonce>` — bir bosish ikki marta berilmaydi. O‘yinchi avval botni ochgan bo‘lishi kerak. Javob `gifted`, o‘yinchiga `balance` |
 | `admin_add_channel` | `chat`, `reward` | Kanal yoki guruh qo‘shish (`@nom`, `t.me/nom`, `-100…`). Bot kanalda admin, guruhda a’zo bo‘lishi kerak |
 | `admin_set_channel` | `id`, `active`, `reward`, `required`? | Kanalni yoqish/o‘chirish, mukofotni o‘zgartirish, majburiy qilish (`required` berilmasa o‘zgarmaydi) |
 | `league` | `game` | Mavsum reytingi: o‘z o‘rni va eng yaxshi 50 |
