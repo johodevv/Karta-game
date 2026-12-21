@@ -251,9 +251,12 @@
     chat: P(`<path d="M4 5h16v11H9l-5 4z"/>`),
   };
 
+  const NAMES = { firuza: "Firuza", zumrad: "Zumrad", anor: "Anor", tun: "Tun", yongoq: "Yong‘oq", qum: "Qum", binafsha: "Binafsha", kumush: "Kumush",
+    girih: "Girih", "kok-girih": "Ko‘k girih", ikat: "Ikat", atlas: "Atlas", suzani: "Suzani", olmos: "Olmos", yol: "Yo‘l-yo‘l" };
   const cache = {};
   window.ART = {
     TABLES, BACKS, MASCOTS, ICONS, star8,
+    itemName: (id) => NAMES[String(id).split(":")[1]] || id,
     icon: (k) => ICONS[k] || "",
     logo, logoBadge,
     mascot: (k) => MASCOTS[k] || MASCOTS.tulki,
@@ -274,6 +277,7 @@
       st.setProperty("--table-bg", this.tableUrl(tableId || "firuza"));
       st.setProperty("--back-bg", this.backUrl(backId || "girih"));
       st.setProperty("--back-bg-h", this.backUrlH(backId || "girih"));
+      st.setProperty("--back-bg-tun", this.backUrl("tun"));
     },
   };
 })();

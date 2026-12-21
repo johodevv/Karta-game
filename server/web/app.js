@@ -30,6 +30,35 @@
     } catch { /* eski Telegram */ }
   };
 
+  // ---------- ovoz: WebAudio bilan o'zimiz yasaymiz (fayl yo'q) ----------
+  let audio = null;
+  let soundOn = store.get("sound") !== false;
+  function tone(freq, dur, type, vol, delay) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audio.currentTime + (delay || 0);
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.type = type || "sine";
+      o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(vol || 0.08, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(audio.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.02);
+    } catch { /* ovozsiz brauzer */ }
+  }
+  function sfx(kind) {
+    if (!soundOn) return;
+    if (kind === "card") { tone(420, 0.05, "triangle", 0.06); tone(260, 0.06, "triangle", 0.04, 0.03); }
+    else if (kind === "turn") { tone(660, 0.12, "sine", 0.07); tone(880, 0.14, "sine", 0.06, 0.1); }
+    else if (kind === "win") [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, "triangle", 0.07, i * 0.12));
+    else if (kind === "lose") [392, 330, 262].forEach((f, i) => tone(f, 0.25, "sine", 0.06, i * 0.15));
+    else if (kind === "coin") { tone(988, 0.08, "square", 0.04); tone(1319, 0.14, "square", 0.04, 0.07); }
+    else if (kind === "chat") tone(740, 0.08, "sine", 0.05);
+    else if (kind === "error") tone(150, 0.18, "sawtooth", 0.05);
+  }
+
   // ---------- tillar ----------
   const LANGS = ["uz", "ru", "en"];
   function detectLang() {
@@ -122,7 +151,18 @@
     tour: null,       // ochiq turnir (batafsil)
     tourId: null,
     tourSet: store.get("tourSet") || { game: "bura", size: 8, fee: 0, delay: 15, official: false },
+    shop: null,       // do'kon ro'yxati
+    profile: null,    // daraja, tajriba, tanlangan bezaklar
+    shopTab: "table",
+    lastXp: null,     // oxirgi o'yin tajribasi (natija oynasi uchun)
+    chatOff: !!store.get("chatOff"),
+    chatOpen: false,
+    bubbles: {},      // o'rin -> { text, until }
   };
+  const skinId = (item) => String(item || "").split(":")[1];
+  function applySkins() {
+    if (window.ART && S.profile) ART.apply(skinId(S.profile.table), skinId(S.profile.back));
+  }
 
   // ---------- tangalar ----------
   const STAKES = [0, 100, 500, 1000, 5000, 10000];
@@ -224,6 +264,7 @@
         tourUsed = true;
         if (invite) joinTable(invite, false);
         else if (resume) joinTable(resume, true);
+        send({ type: "shop" });
         if (tourInvite) openTour(tourInvite);
         else if (S.screen === "tour" && S.tourId) send({ type: "tour", id: S.tourId });
         render();
@@ -241,10 +282,11 @@
         break;
       case "wallet":
         setWallet(m.wallet);
-        if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); }
+        if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); sfx("coin"); if (m.wallet.daily_day === 1) send({ type: "shop" }); }
         render();
         break;
       case "balance":
+        if (S.screen === "shop" && S.wallet && m.balance < S.wallet.balance) toast(t("bought"));
         if (S.wallet) S.wallet.balance = m.balance; else setWallet({ balance: m.balance, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
         render();
         break;
@@ -264,6 +306,17 @@
         break;
       }
       case "tasks": S.tasks = m.tasks || []; render(); break;
+      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); render(); break;
+      case "profile": S.profile = m.profile; applySkins(); render(); break;
+      case "xp": {
+        const g = m.gain;
+        S.profile = Object.assign({}, S.profile || {}, g.profile);
+        S.lastXp = g;
+        if (g.level_up) setTimeout(() => { toast(t("level_up", { l: g.profile.level, n: fmt(g.level_up) })); haptic("success"); }, 900);
+        render();
+        break;
+      }
+      case "chat": onChat(m); break;
       case "task_done":
         if (S.wallet) S.wallet.balance = m.balance;
         toast(t("task_got", { n: fmt(m.reward) }));
@@ -371,7 +424,7 @@
         <small>${esc(gameName(x.game))} · ${esc(t("tour_players", { n: x.players.length, m: x.size }))} · ${statusLine(x)}</small></div>
         ${x.fee ? coin(x.fee, x.fee > balance() ? "poor" : "") : `<span class="badge green">${esc(t("tour_free"))}</span>`}
         ${x.official ? `<span class="badge gold">${esc(t("tour_official"))}</span>` : ""}</button>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
+    return `<div class="screen wide">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
       <p class="tip">${esc(t("tours_hint"))}</p>${body}
       <button class="btn gold" data-act="tour-new">${esc(t("tour_new"))}</button></div>`;
   }
@@ -418,8 +471,8 @@
       : `<div class="muted small center">${esc(t("tour_prize_rule"))}</div>`;
     const body = tr.rounds.length ? `<div class="lbl muted small">${esc(t("tour_bracket"))}</div>${bracketHtml(tr)}`
       : `<div class="lbl muted small">${esc(t("tour_list"))}</div><div class="seats">${tr.players.map((p) => `<div class="seat filled"><div class="ava">${initial(p.name)}</div><div class="grow"><b>${esc(p.name)}${p.id === S.me.id ? ` (${esc(t("you"))})` : ""}</b></div></div>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
-      ${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}${body}</div>`;
+    return `<div class="screen wide">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
+      <div class="two"><div class="list">${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}</div><div class="list">${body}</div></div></div>`;
   }
 
   function tourCreateSheet() {
@@ -525,12 +578,19 @@
     if (S.target && !(durakView(tbl) && durakView(tbl).table.some((p) => p.attack === S.target && !p.defense))) S.target = null;
 
     const wasMine = prev && prev.code === tbl.code && isMyTurn(prev);
-    if (isMyTurn(tbl) && !wasMine) haptic("turn");
+    if (isMyTurn(tbl) && !wasMine) { haptic("turn"); sfx("turn"); }
+    else if (prev && prev.code === tbl.code && prev.rev !== tbl.rev && tbl.stage === "playing") sfx("card");
 
     if (tbl.stage === "finished" && S.resultShownRev < 0) {
       S.resultShownRev = tbl.rev;
       S.modal = { kind: "result" };
       haptic("success");
+      setTimeout(() => {
+        const v = durakView(tbl);
+        const st = buraView(tbl) && buraView(tbl).standings;
+        const won = v ? v.loser != null && v.loser !== tbl.you : !!(st && st.length && st[0].seats.includes(tbl.you));
+        sfx(won ? "win" : "lose");
+      }, 150);
     }
     if (tbl.stage !== "finished") {
       S.resultShownRev = -1;
@@ -610,6 +670,7 @@
     else if (S.table) html = gameScreen(S.table);
     else if (S.screen === "open") html = openTablesScreen();
     else if (S.screen === "create") html = createScreen();
+    else if (S.screen === "shop") html = shopScreen();
     else if (S.screen === "tasks") html = tasksScreen();
     else if (S.screen === "league") html = leagueScreen();
     else if (S.screen === "tours") html = toursScreen();
@@ -658,7 +719,8 @@
     return `<div class="home">
       <div class="scatter">${scatter}</div>
       <div class="home-top">
-        <div class="who"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div><b>${esc(S.me.name)}</b></div>
+        <button class="who" data-act="shop" aria-label="${esc(t("profile"))}"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div>
+          <span><b>${esc(S.me.name)}</b>${S.profile ? `<small class="lvl">${esc(t("level"))} ${S.profile.level}</small>` : ""}</span></button>
         <div class="gamesw" role="group">${game("bura", t("bura"))}${game("durak", t("durak"))}</div>
         <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
       </div>
@@ -671,8 +733,8 @@
       <div class="icons">
         <div class="grp">${it("rules", "rules", t("rules"))}
           <div class="it"><button class="rbtn lbl" data-act="lang-next" aria-label="${esc(t("lang_btn"))}">${ART.icon("lang")}${lang.toUpperCase()}</button><span>${esc(t("lang_btn"))}</span></div>
-          ${it("code", "key", t("join_code"))}</div>
-        <div class="grp">${S.wallet && S.wallet.daily_ready ? it("daily", "gift", "+" + fmt(S.wallet.daily_amount), `<span class="dot"></span>`) : ""}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"), dailyDot)}
+          ${it("code", "key", t("join_code"))}${it("sound", soundOn ? "sound" : "mute", t("sound"))}</div>
+        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}
           ${S.admin ? it("admin", "admin", t("admin_panel")) : ""}</div>
       </div>
     </div>`;
@@ -714,7 +776,8 @@
     return `<div class="lobby">
       <div class="topbar">
         <button class="sqbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
-        <button class="sqbtn" data-act="tasks" aria-label="${esc(t("tasks"))}">${ART.icon("tasks")}${S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : ""}</button>
+        <button class="sqbtn" data-act="daily" aria-label="${esc(t("calendar"))}">${ART.icon("gift")}${S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : ""}</button>
+        <button class="sqbtn" data-act="tasks" aria-label="${esc(t("tasks"))}">${ART.icon("tasks")}</button>
         <button class="sqbtn" data-act="league" aria-label="${esc(t("league"))}">${ART.icon("league")}</button>
         <h2>${esc(t("online"))} · ${esc(gameName(S.game))}</h2>
         <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
@@ -792,7 +855,10 @@
           : `<button class="btn slim" data-act="task-open" data-v="${esc(x.link)}">${esc(t(x.kind === "channel" ? "subscribe" : "join_group"))}</button>
              <button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>`}
       </div>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tasks"))}<p class="tip">${esc(t("tasks_hint"))}</p>${body}</div>`;
+    const cal = S.wallet ? `<button class="frame pad cal-mini" data-act="daily">${I("gift")}<span class="grow"><b>${esc(t("calendar"))}</b><br>
+        <small class="muted">${esc(t("day_of", { n: S.wallet.daily_day }))}</small></span>
+        ${S.wallet.daily_ready ? `<span class="btn slim green">+${fmt(S.wallet.daily_amount)}</span>` : `<span class="badge green">✓</span>`}</button>` : "";
+    return `<div class="screen wide">${backBar(t("tasks"))}<div class="two"><div class="list">${cal}<p class="tip">${esc(t("tasks_hint"))}</p></div><div>${body}</div></div></div>`;
   }
 
   // ---------- liga ----------
@@ -814,7 +880,8 @@
     const top = L.top.length ? `<div class="list board">${L.top.map((r) => `<div class="row ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span>
         <div class="grow"><b>${esc(r.name)}</b><small>${LEAGUE_ICON[r.league]} ${esc(t("lg_" + r.league))} · ${esc(t("lg_gw", { g: r.games, w: r.wins }))}</small></div><span class="cnt">${r.rating}</span></div>`).join("")}</div>`
       : `<div class="empty">${esc(t("lg_empty"))}</div>`;
-    return `<div class="screen">${backBar(t("league"))}${tabs}${card}${season}${ladder}<div class="lbl muted small">${esc(t("lg_top"))}</div>${top}</div>`;
+    return `<div class="screen wide">${backBar(t("league"))}${tabs}<div class="two"><div class="list">${card}${season}${ladder}</div>
+      <div class="frame pad list"><div class="lbl muted small">${esc(t("lg_top"))}</div>${top}</div></div></div>`;
   }
 
   // ---------- admin panel ----------
@@ -830,7 +897,7 @@
     if (p && S.adminTab === "stats") body = adminStats(p.stats);
     else if (p && S.adminTab === "admins") body = adminAdmins(p);
     else if (p) body = adminChannels(p.channels);
-    return `<div class="screen admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}${head}${body}</div>`;
+    return `<div class="screen wide admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}${head}${body}</div>`;
   }
 
   function adminStats(s) {
@@ -859,7 +926,8 @@
     if (owner) {
       const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
         : S.found.map((x) => `<div class="row"><div class="grow">${personLine(x)}</div>
-            ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}</div>`).join("");
+            ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}
+            <button class="btn slim red" data-act="chat-ban" data-v="${x.id}">${esc(t("chat_ban"))}</button><button class="btn slim" data-act="chat-unban" data-v="${x.id}">${esc(t("chat_unban"))}</button></div>`).join("");
       add = `<div class="panel"><div class="lbl">${esc(t("add_admin"))}</div>
         <div class="inline">${input("q", t("find_hint"))}<button class="btn slim gold" data-act="admin-find">${esc(t("find"))}</button></div>
         <div class="muted small">${esc(t("add_admin_hint"))}</div>${found}</div>`;
@@ -898,7 +966,7 @@
     const opts = tbl.game === "bura"
       ? `${t("limit", { n: tbl.penalty_limit })}${tbl.closed_discards ? " · " + t("closed_discards") : ""}`
       : (tbl.passing ? t("passing") : "");
-    return `<div class="wait">
+    return `<div class="waitroom">
       <div class="topbar"><button class="rbtn" data-act="leave" aria-label="${esc(t("leave"))}">${ART.icon("back")}</button>
         <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("waiting_players"))} <span class="suits">♥<span class="k">♠</span></span></h2>
         <span style="width:44px"></span></div>
@@ -958,6 +1026,7 @@
     const trump = o.trump;
     return `<div class="game ${tbl.game}">
       <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>
+        ${tbl.you != null && tbl.players > 1 && tbl.seats.some((x, i) => i !== tbl.you && x && !x.bot) ? `<button class="rbtn" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("chat")}</button>` : ""}
         ${tbl.stake ? `<div class="g-info">${esc(t("pot"))}: ${coin(tbl.stake * tbl.players, "pot")}</div>` : ""}</div>
       <div class="g-corner tr">
         <div class="deckbox"><div class="num">${o.stock}<small>${esc(t("deck"))}</small></div>
@@ -967,6 +1036,8 @@
       <div class="felt">${o.status}${o.board}${o.caption || ""}</div>
       <div class="rotate-tip">${ART.icon("rotate")}${esc(t("rotate_tip"))}</div>
       ${o.me}
+      ${bubbles(tbl, opps, pos)}
+      ${S.chatOpen ? chatPanel() : ""}
       <div class="side"><div class="hint">${esc(o.hint || "")}</div><div class="actions">${o.actions}</div></div>
       ${o.hand}
     </div>`;
@@ -1209,6 +1280,97 @@
     });
   }
 
+  // ---------- tajriba, kalendar, do'kon, chat ----------
+  function xpBar(g) {
+    const p = (g && g.profile) || S.profile;
+    if (!p) return "";
+    const span = Math.max(1, p.next_xp - p.level_xp);
+    const pct = Math.min(100, Math.max(0, ((p.xp - p.level_xp) / span) * 100));
+    return `<div class="xpbar"><span class="lv">${esc(t("level"))}<b>${p.level}</b></span>
+      <span class="bar"><i style="width:${pct.toFixed(1)}%"></i><em>${fmt(p.xp)} / ${fmt(p.next_xp)} XP</em></span>
+      <span class="lv">${esc(t("level"))}<b>${p.level + 1}</b></span>${g && g.gained ? `<span class="gain">${esc(t("xp_gain", { n: g.gained }))}</span>` : ""}</div>`;
+  }
+
+  function calendarSheet() {
+    const w = S.wallet;
+    if (!w) return `<div class="spinner" style="margin:8px auto"></div>`;
+    const cur = w.daily_ready ? w.daily_day : w.daily_day - 1 || 30;
+    const days = (w.calendar || []).map((n, i) => {
+      const d = i + 1;
+      const big = d % 7 === 0 || d === 30;
+      const st = d < w.daily_day || (!w.daily_ready && d === cur) ? "got" : d === w.daily_day && w.daily_ready ? "now" : "";
+      return `<div class="cday ${st} ${big ? "big" : ""}"><small>${esc(t("day_n", { n: d }))}</small>${d === 30 ? `<i class="cback"></i>` : `<i class="coin"></i>`}<b>${short(n)}</b></div>`;
+    }).join("");
+    return `<h2>${esc(t("calendar"))}</h2>
+      <div class="cal-top"><span class="badge gold">${esc(t("day_of", { n: w.daily_ready ? w.daily_day : cur }))}</span>
+        ${w.daily_ready ? `<button class="btn green" data-act="daily-claim">${I("gift")}${esc(t("claim"))} +${fmt(w.daily_amount)}</button>`
+          : `<span class="muted small">${esc(t("claimed_today", { time: dailyLeft() }))}</span>`}</div>
+      <div class="cal">${days}</div>
+      <div class="muted small center">${esc(t("cal_note"))}</div>`;
+  }
+
+  function shopScreen() {
+    const p = S.profile;
+    const items = (S.shop || []).filter((x) => x.kind === S.shopTab);
+    const eq = p ? (S.shopTab === "table" ? p.table : p.back) : "";
+    const preview = (x) => S.shopTab === "table"
+      ? `<i class="pv tbl" style="background-image:${ART.tableUrl(skinId(x.id))}"></i>`
+      : `<i class="pv bk" style="background-image:${ART.backUrl(skinId(x.id))}"></i>`;
+    const btn = (x) => x.id === eq ? `<span class="btn slim ghost on">${esc(t("equipped"))}</span>`
+      : x.owned ? `<button class="btn slim green" data-act="equip" data-v="${x.id}">${esc(t("equip"))}</button>`
+      : x.price ? `<button class="btn slim gold" data-act="buy" data-v="${x.id}" ${x.price > balance() ? "disabled" : ""}><i class="coin"></i>${short(x.price)}</button>`
+      : `<span class="btn slim ghost" title="${esc(t("reward_only_hint"))}">${esc(t("reward_only"))}</span>`;
+    const grid = !S.shop ? `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`
+      : `<div class="sgrid">${items.map((x) => `<div class="sitem ${x.id === eq ? "on" : ""}">${preview(x)}<b>${esc(ART.itemName(x.id))}</b>${btn(x)}</div>`).join("")}</div>`;
+    const prof = p ? `<div class="frame pad prof"><div class="ava" style="width:56px;height:56px;font-size:24px">${initial(S.me.name)}</div>
+        <div class="grow"><b>${esc(S.me.name)}</b>${xpBar(null)}<small class="muted">${esc(t("xp_left", { n: fmt(Math.max(0, p.next_xp - p.xp)) }))}</small></div></div>` : "";
+    return `<div class="screen wide">
+      <div class="topbar"><button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
+        <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("shop"))} <span class="suits">♥<span class="k">♠</span></span></h2>
+        <button class="chip" data-act="wallet">${S.wallet ? coin(S.wallet.balance) : "—"}</button></div>
+      ${prof}
+      <div class="tabs2" style="padding:0">${["table", "back"].map((k) => `<button class="${S.shopTab === k ? "on" : ""}" data-act="shop-tab" data-v="${k}">${esc(t(k === "table" ? "tab_tables" : "tab_backs"))}</button>`).join("")}</div>
+      ${grid}
+      <div class="muted small center">${esc(t("coins_note"))}</div>
+    </div>`;
+  }
+
+  function sayChat(text) {
+    const tbl = S.table;
+    if (!tbl) return;
+    send({ type: "chat", code: tbl.code, text });
+    S.chatOpen = false;
+    render();
+  }
+  function onChat(m) {
+    if (!S.table || S.table.code !== m.code || S.chatOff) return;
+    const txt = /^p:\d$/.test(m.text) ? t("p" + m.text.slice(2)) : m.text;
+    S.bubbles[m.seat] = { text: txt, until: Date.now() + 4500 };
+    haptic("light");
+    sfx("chat");
+    render();
+    setTimeout(() => { const b = S.bubbles[m.seat]; if (b && b.until <= Date.now()) { delete S.bubbles[m.seat]; render(); } }, 4600);
+  }
+  function bubbles(tbl, opps, pos) {
+    if (S.chatOff) return "";
+    const now = Date.now();
+    return Object.entries(S.bubbles).filter(([, b]) => b.until > now).map(([seat, b]) => {
+      const i = Number(seat);
+      const k = opps.indexOf(i);
+      const where = i === tbl.you ? "me" : pos[k] || "top";
+      return `<div class="bubble at-${where}">${esc(b.text)}</div>`;
+    }).join("");
+  }
+  const EMOJI = ["😀", "😎", "😮", "😢", "😡", "👍", "👏", "🔥"];
+  function chatPanel() {
+    return `<div class="chatp frame">
+      <div class="phr">${Array.from({ length: 8 }, (_, i) => `<button class="btn slim ghost" data-act="chat-say" data-v="p:${i}">${esc(t("p" + i))}</button>`).join("")}</div>
+      <div class="emo">${EMOJI.map((e) => `<button data-act="chat-say" data-v="${e}">${e}</button>`).join("")}</div>
+      <div class="inline"><input class="code-input small-input" data-chat-input maxlength="100" placeholder="${esc(t("chat_ph"))}" autocomplete="off">
+        <button class="btn slim gold" data-act="chat-send">${esc(t("send"))}</button></div>
+      <button class="link" data-act="chat-off">${esc(t("chat_off"))}</button></div>`;
+  }
+
   // ---------- modal oynalar ----------
   function renderModal() {
     const m = S.modal;
@@ -1227,10 +1389,11 @@
       <div class="btns"><button class="btn red" data-act="leave-yes">${esc(t("to_menu"))}</button><button class="btn" data-act="close">${esc(t("cancel"))}</button></div>`;
     else if (m.kind === "result") body = resultSheet();
     else if (m.kind === "wallet") body = walletSheet();
+    else if (m.kind === "calendar") body = calendarSheet();
     else if (m.kind === "tournew") body = tourCreateSheet();
     else if (m.kind === "tourmatch") body = tourMatchSheet(m);
     const dismiss = m.kind === "result" ? "" : `data-act="backdrop"`;
-    const size = m.kind === "leave" ? " small" : m.kind === "rules" || m.kind === "wallet" ? " wide" : "";
+    const size = m.kind === "leave" ? " small" : ["rules", "wallet", "calendar"].includes(m.kind) ? " wide" : "";
     const x = m.kind === "result" || m.kind === "leave" ? "" : `<button class="rbtn x" data-act="close" aria-label="${esc(t("back"))}">${ART.icon("close")}</button>`;
     $modal.innerHTML = `<div class="backdrop" ${dismiss}><div class="sheet${size}" role="dialog" aria-modal="true">${x}${body}</div></div>`;
     if (m.kind === "code") {
@@ -1311,6 +1474,7 @@
     const meReady = tbl.you != null && tbl.seats[tbl.you] && tbl.seats[tbl.you].ready;
     const poor = tbl.stake > balance() && !meReady;
     const win = tbl.game === "bura" ? S.resultWin : (durakView(tbl) || {}).loser !== tbl.you;
+    coins = xpBar(S.lastXp) + coins;
     return `<div class="result-hero ${win ? "" : "lose"}"><span class="suits">♦<span class="k">♣</span></span>${esc(hero)}<span class="suits">♥<span class="k">♠</span></span></div>${coins}
       ${list ? `<div class="standings">${list}</div>` : ""}
       ${poor ? `<div class="center small" style="color:var(--red)">${esc(t("e_funds"))}</div>` : ""}
@@ -1328,7 +1492,7 @@
           <span class="delta ${e.amount > 0 ? "up" : "down"}">${e.amount > 0 ? "+" : ""}${coin(e.amount)}</span></div>`).join("");
     return `<h2>${esc(t("wallet"))}</h2>
       <div class="center result-hero">${w ? coin(w.balance) : "—"}</div>
-      ${w ? (w.daily_ready ? `<button class="btn green" data-act="daily">${esc(t("daily_ready", { n: fmt(w.daily_amount) }))}</button>`
+      ${w ? (w.daily_ready ? `<button class="btn green" data-act="daily">${I("gift")}${esc(t("calendar"))}: +${fmt(w.daily_amount)}</button>`
         : `<div class="center muted small">${esc(t("daily_wait", { time: dailyLeft() }))}</div>`) : ""}
       <div class="lbl muted small">${esc(t("history"))}</div>
       <div class="standings hist">${rows}</div>
@@ -1398,6 +1562,7 @@
     "lobby-tours"() { S.lobbyTab = "tours"; send({ type: "tours" }); render(); },
     "lobby-lg-bura"() { S.leagueGame = "bura"; send({ type: "league", game: "bura" }); render(); },
     "lobby-lg-durak"() { S.leagueGame = "durak"; send({ type: "league", game: "durak" }); render(); },
+    sound() { soundOn = !soundOn; store.set("sound", soundOn); if (soundOn) sfx("coin"); render(); },
     "lang-next"() { handlers.lang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]); },
     home() { S.screen = "home"; render(); },
     code() { S.modal = { kind: "code" }; render(); },
@@ -1502,7 +1667,27 @@
       openTour(v);
     },
     wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
-    daily() { send({ type: "claim_daily" }); haptic("light"); if (S.modal && S.modal.kind === "wallet") send({ type: "history" }); },
+    daily() { S.modal = { kind: "calendar" }; render(); },
+    "daily-claim"() { send({ type: "claim_daily" }); haptic("light"); },
+    shop() { S.screen = "shop"; send({ type: "shop" }); render(); },
+    "shop-tab"(v) { S.shopTab = v; render(); },
+    buy(v) {
+      const it = (S.shop || []).find((x) => x.id === v);
+      if (!it || !it.price) return;
+      if (it.price > balance()) { toast(t("e_funds"), true); return; }
+      if (confirm(`${ART.itemName(v)}: ${fmt(it.price)}?`)) send({ type: "buy", item: v });
+    },
+    equip(v) { send({ type: "equip", item: v }); haptic("select"); },
+    "chat-open"() { S.chatOpen = !S.chatOpen; render(); },
+    "chat-say"(v) { sayChat(v); },
+    "chat-send"() {
+      const inp = $app.querySelector("[data-chat-input]");
+      const v = inp ? inp.value.trim() : "";
+      if (v) sayChat(v);
+    },
+    "chat-off"() { S.chatOff = !S.chatOff; store.set("chatOff", S.chatOff); if (S.chatOff) S.chatOpen = false; render(); },
+    "chat-ban"(v) { send({ type: "admin_chat_ban", player: parseInt(v, 10), banned: true }); toast(t("chat_ban_done")); },
+    "chat-unban"(v) { send({ type: "admin_chat_ban", player: parseInt(v, 10), banned: false }); toast(t("chat_ban_done")); },
     close() { S.modal = null; render(); },
     backdrop(v, el, ev) { if (ev.target === el) { S.modal = null; render(); } },
     leave() {
@@ -1598,6 +1783,7 @@
   // Xato yurish izohi: stol markazida qisqa qizil yozuv.
   function oops(text) {
     haptic("error");
+    sfx("error");
     const g = $app.querySelector(".game");
     if (!g) { toast(text, true); return; }
     const old = g.querySelector(".oops");
