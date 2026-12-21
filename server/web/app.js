@@ -371,7 +371,7 @@
         <small>${esc(gameName(x.game))} · ${esc(t("tour_players", { n: x.players.length, m: x.size }))} · ${statusLine(x)}</small></div>
         ${x.fee ? coin(x.fee, x.fee > balance() ? "poor" : "") : `<span class="badge green">${esc(t("tour_free"))}</span>`}
         ${x.official ? `<span class="badge gold">${esc(t("tour_official"))}</span>` : ""}</button>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">↻</button>`)}
+    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
       <p class="tip">${esc(t("tours_hint"))}</p>${body}
       <button class="btn gold" data-act="tour-new">${esc(t("tour_new"))}</button></div>`;
   }
@@ -418,7 +418,7 @@
       : `<div class="muted small center">${esc(t("tour_prize_rule"))}</div>`;
     const body = tr.rounds.length ? `<div class="lbl muted small">${esc(t("tour_bracket"))}</div>${bracketHtml(tr)}`
       : `<div class="lbl muted small">${esc(t("tour_list"))}</div><div class="seats">${tr.players.map((p) => `<div class="seat filled"><div class="ava">${initial(p.name)}</div><div class="grow"><b>${esc(p.name)}${p.id === S.me.id ? ` (${esc(t("you"))})` : ""}</b></div></div>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">↻</button>`)}
+    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
       ${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}${body}</div>`;
   }
 
@@ -778,7 +778,7 @@
   }
 
   function backBar(title, extra) {
-    return `<div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">‹</button><h2>${esc(title)}</h2>${extra || ""}</div>`;
+    return `<div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button><h2>${esc(title)}</h2>${extra || ""}</div>`;
   }
 
   function tasksScreen() {
@@ -830,7 +830,7 @@
     if (p && S.adminTab === "stats") body = adminStats(p.stats);
     else if (p && S.adminTab === "admins") body = adminAdmins(p);
     else if (p) body = adminChannels(p.channels);
-    return `<div class="screen admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">↻</button>`)}${head}${body}</div>`;
+    return `<div class="screen admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}${head}${body}</div>`;
   }
 
   function adminStats(s) {
@@ -904,10 +904,12 @@
         <span style="width:44px"></span></div>
       <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
       <div class="seats-row">${seats}</div>
-      <div class="frame codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div></div>
-      ${tbl.tour ? `<div class="frame pad center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
-        : `<div class="acts"><button class="btn green big" data-act="invite">${I("share")}${esc(t("invite"))}</button></div>`}
-      ${tbl.stake ? `<div class="chip bot-l">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}
+      <div class="acts">
+        <div class="frame codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div></div>
+        ${tbl.tour ? `<div class="frame pad center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
+          : `<button class="btn green big" data-act="invite">${I("share")}${esc(t("invite"))}</button>`}
+      </div>
+      ${tbl.stake ? `<div class="chip">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}
     </div>`;
   }
 
@@ -949,13 +951,14 @@
 
   // Stol ramkasi: burchaklar, raqiblar, markaz, o'zim, tugmalar va qo'l.
   function tableFrame(tbl, o) {
+    S.tableLine = `${gameName(tbl.game)} · ${o.lineText || ""}`;
     const opps = opponentSeats(tbl);
     const pos = POS[Math.min(opps.length, 3)] || [];
     const red = (c) => (suit(c) === "H" || suit(c) === "D");
     const trump = o.trump;
     return `<div class="game ${tbl.game}">
       <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>
-        <div class="g-info"><b>${esc(gameName(tbl.game))}</b>${tbl.stake ? " · " + coin(tbl.stake * tbl.players, "pot") : ""}<br>${o.line}</div></div>
+        ${tbl.stake ? `<div class="g-info">${esc(t("pot"))}: ${coin(tbl.stake * tbl.players, "pot")}</div>` : ""}</div>
       <div class="g-corner tr">
         <div class="deckbox"><div class="num">${o.stock}<small>${esc(t("deck"))}</small></div>
           <div class="pile ${o.stock ? "" : "empty"}"><div class="card tc">${cardImg(trump)}</div><i class="card back st"></i></div></div>
@@ -964,8 +967,7 @@
       <div class="felt">${o.status}${o.board}${o.caption || ""}</div>
       <div class="rotate-tip">${ART.icon("rotate")}${esc(t("rotate_tip"))}</div>
       ${o.me}
-      <div class="hint">${esc(o.hint || "")}</div>
-      <div class="side"><div class="actions">${o.actions}</div></div>
+      <div class="side"><div class="hint">${esc(o.hint || "")}</div><div class="actions">${o.actions}</div></div>
       ${o.hand}
     </div>`;
   }
@@ -1066,7 +1068,7 @@
 
     S.dimFn = null;
     return tableFrame(tbl, {
-      trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, meta: info.meta,
+      trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, lineText: t("deal_n", { n: g.deal_no }) + " · " + t("limit", { n: tbl.penalty_limit }), meta: info.meta,
       status: statusPill(tbl), board, caption, hint,
       me: meBar(tbl, { left: `${esc(t("points"))}: <b class="v">${d.my_points}</b>`, score: pen }),
       actions, hand: handHtml(hand, { trump: trumpSuit, wait: !mine }),
@@ -1200,7 +1202,7 @@
     S.dimFn = o.lead ? null : dim;
     S.oopsMsg = o.role === "defend" ? t("oops_beat") : o.lead ? t("oops_lead") : t("oops_throw");
     return tableFrame(tbl, {
-      trump: v.trump_card, stock: v.stock, counts: info.counts, line: info.line, meta: info.meta,
+      trump: v.trump_card, stock: v.stock, counts: info.counts, line: info.line, lineText: t("limit", { n: v.limit }) + (v.passing ? " · " + t("passing") : ""), meta: info.meta,
       status: statusPill(tbl, taking && !myTurn ? taking : ""), board, hint: hint || (myTurn ? t("drag_hint") : ""),
       me: meBar(tbl, { left: left ? `<br>${left}` : "", score: `${esc(t("limit", { n: v.limit }))}: <b class="v">${score}</b>` }),
       actions: btns.join(""), hand: handHtml(hand, { trump: trumpSuit, dim, wait: !btns.length }),
@@ -1221,7 +1223,7 @@
     else if (m.kind === "code") body = codeSheet();
     else if (m.kind === "rules") body = `<h2>${esc(t("rules"))}: ${esc(gameName(S.game))}</h2><div class="txt">${esc(t(S.game === "durak" ? "rules_durak" : "rules_bura"))}</div>
       <button class="btn" data-act="close">${esc(t("back"))}</button>`;
-    else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2><div class="txt">${esc(t("leave_confirm"))}</div>
+    else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2>${S.tableLine ? `<div class="muted small">${esc(S.tableLine)}</div>` : ""}<div class="txt">${esc(t("leave_confirm"))}</div>
       <div class="btns"><button class="btn red" data-act="leave-yes">${esc(t("to_menu"))}</button><button class="btn" data-act="close">${esc(t("cancel"))}</button></div>`;
     else if (m.kind === "result") body = resultSheet();
     else if (m.kind === "wallet") body = walletSheet();
@@ -1769,5 +1771,7 @@
     render();
     if (initData()) connect();
   }
+  // Faqat mahalliy sinov (?dev=...) uchun: skrinshot skriptlari holatni ko'ra oladi.
+  if (query.get("dev")) window.KX_DEBUG = { S, render };
   boot();
 })();
