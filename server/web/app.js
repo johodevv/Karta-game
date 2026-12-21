@@ -280,11 +280,15 @@
         send({ type: "wallet" });
         render();
         break;
-      case "wallet":
+      case "wallet": {
+        const src = m.gift && ($modal.querySelector('[data-act="daily-claim"]') || $modal.querySelector(".sheet"));
+        const from = src ? src.getBoundingClientRect() : null;
         setWallet(m.wallet);
         if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); sfx("coin"); if (m.wallet.daily_day === 1) send({ type: "shop" }); }
         render();
+        if (from && window.FX) FX.coins(from, $app.querySelector("[data-bal]") || $modal.querySelector(".sheet"), 16);
         break;
+      }
       case "balance":
         if (S.screen === "shop" && S.wallet && m.balance < S.wallet.balance) toast(t("bought"));
         if (S.wallet) S.wallet.balance = m.balance; else setWallet({ balance: m.balance, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
@@ -590,6 +594,7 @@
         const st = buraView(tbl) && buraView(tbl).standings;
         const won = v ? v.loser != null && v.loser !== tbl.you : !!(st && st.length && st[0].seats.includes(tbl.you));
         sfx(won ? "win" : "lose");
+        if (won && window.FX) FX.confetti(110);
       }, 150);
     }
     if (tbl.stage !== "finished") {
@@ -597,6 +602,14 @@
       if (S.modal && S.modal.kind === "result") S.modal = null;
     }
     render();
+    // Yutilgan tangalar: natija oynasidan yuqoriga sochiladi.
+    const won = tbl.stage === "finished" && tbl.result && tbl.you != null ? tbl.result[tbl.you] : 0;
+    const ck = tbl.code + ":" + S.resultShownRev;
+    if (won > 0 && S.coinFxKey !== ck && window.FX) {
+      S.coinFxKey = ck;
+      const el = $modal.querySelector(".result-coins");
+      if (el) setTimeout(() => { FX.coins(el, null, 18); sfx("coin"); }, 450);
+    }
   }
 
   // ---------- stol ma'lumotlaridan foydali qiymatlar ----------
@@ -678,11 +691,36 @@
     else if (S.screen === "admin" && S.admin) html = adminScreen();
     else html = homeScreen();
     if (S.me && S.conn !== "open") html += `<div class="netbar">${esc(t("offline"))}</div>`;
+    const snap = window.FX ? FX.capture($app) : null;
+    const scr = S.table ? "table:" + S.table.code + ":" + S.table.stage : S.screen;
     $app.innerHTML = html;
     afterRender();
+    if (window.FX) {
+      if (S.table) {
+        // Stolga endi kirgan bo'lsak (kutish xonasidan yoki menyudan), kartalar kolodadan tarqatiladi.
+        const first = !snap && scr !== S.lastScr && S.table.stage === "playing";
+        const base = snap || (first ? FX.empty($app) : null);
+        if (base) FX.play($app, base, fxCtx(S.table));
+      }
+      // Yangi ekranga o'tilganda yengil kirish animatsiyasi.
+      if (scr !== S.lastScr && $app.firstElementChild) $app.firstElementChild.classList.add("scr-in");
+      // Tanga hisobi o'zgarsa sanab ko'rsatiladi.
+      const bal = S.wallet ? S.wallet.balance : null;
+      const be = $app.querySelector("[data-bal] .coins");
+      if (be && bal != null && S.shownBal != null && S.shownBal !== bal) FX.countTo(be, S.shownBal, bal, fmt);
+      if (bal != null) S.shownBal = bal;
+    }
+    S.lastScr = scr;
     renderModal();
     syncTelegram();
     tick();
+  }
+
+  // Effektlar uchun: kim qo'lni oldi (Bura), qaysi o'yin.
+  function fxCtx(tbl) {
+    const b = buraView(tbl);
+    const lt = b && !b.deal.trick && b.deal.last_trick;
+    return { game: tbl.game, you: tbl.you, winnerSeat: lt ? lt.best_seat : null };
   }
 
   function splash() {
@@ -722,7 +760,7 @@
         <button class="who" data-act="shop" aria-label="${esc(t("profile"))}"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div>
           <span><b>${esc(S.me.name)}</b>${S.profile ? `<small class="lvl">${esc(t("level"))} ${S.profile.level}</small>` : ""}</span></button>
         <div class="gamesw" role="group">${game("bura", t("bura"))}${game("durak", t("durak"))}</div>
-        <div class="tr"><button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+        <div class="tr"><button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
           <button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="brand">${ART.logo(LOGO)}</div>
@@ -775,7 +813,7 @@
       <div class="topbar">
         <button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
         <h2>${esc(t("online"))} · ${esc(gameName(S.game))}</h2>
-        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+        <button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
       </div>
       <div class="cols">
         <div class="frame col tb">
@@ -1007,7 +1045,7 @@
     const s = tbl.seats[i];
     const k = Math.min(counts, 8);
     const fan = k ? `<div class="ofan ${pos}">${Array.from({ length: k }, () => `<i class="card back"></i>`).join("")}</div>` : "";
-    return `${fan}<div class="opp ${pos}">${avatar(tbl, i, meta.out ? "gone" : "")}
+    return `${fan}<div class="opp ${pos}" data-seat="${i}" data-n="${counts}">${avatar(tbl, i, meta.out ? "gone" : "")}
       <div class="info"><div class="name">${esc(s.name)}</div>
       <div class="meta">${counts > 0 ? `<span class="badge">🂠 ${counts}</span>` : ""}${meta.badges || ""}${seatBadges(s)}</div></div></div>`;
   }
@@ -1053,9 +1091,9 @@
   }
 
   function tableCard(c, cls) {
-    return `<div class="card tcard ${cls || ""}${fresh("t:" + c)}">${cardImg(c)}</div>`;
+    return `<div class="card tcard ${cls || ""}${fresh("t:" + c)}" data-c="${c}">${cardImg(c)}</div>`;
   }
-  function backCard() { return `<div class="card tcard back"></div>`; }
+  function backCard(key) { return `<div class="card tcard back" ${key ? `data-c="${key}"` : ""}></div>`; }
 
   function handHtml(cards, opts) {
     const wait = opts.wait ? " wait" : "";
@@ -1069,7 +1107,7 @@
     const i = tbl.you;
     if (i == null) return "";
     const s = tbl.seats[i];
-    return `<div class="me">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b>${right.left || ""}${right.score ? `<br>${right.score}` : ""}</div></div>`;
+    return `<div class="me" data-seat="${i}" data-n="${myHand(tbl).length}">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b>${right.left || ""}${right.score ? `<br>${right.score}` : ""}</div></div>`;
   }
 
   function gameScreen(tbl) {
@@ -1153,9 +1191,10 @@
         const cuts = p.cards && best && setBeats(p.cards, best, trumpSuit);
         if (cuts) { best = p.cards; lvl = ++over; } else lvl = -(++under);
       }
-      const cards = p.cards ? p.cards.map((c) => tableCard(c)).join("") : Array.from({ length: p.count }, backCard).join("");
-      const win = !past && p.seat === trick.best_seat ? " win" : "";
-      return `<div class="lay${win}${lvl < 0 ? " under" : ""}" style="--l:${lvl};z-index:${10 + lvl}" title="${esc(seatName(tbl, p.seat))}">${cards}</div>`;
+      const lead = (plays[0].cards || []).join("");
+      const cards = p.cards ? p.cards.map((c) => tableCard(c)).join("") : Array.from({ length: p.count }, (_, j) => backCard(`x${lead}:${p.seat}:${j}`)).join("");
+      const win = p.seat === trick.best_seat ? " win" : "";
+      return `<div class="lay${win}${lvl < 0 ? " under" : ""}" data-seat-of="${p.seat}" style="--l:${lvl};z-index:${10 + lvl}" title="${esc(seatName(tbl, p.seat))}">${cards}</div>`;
     });
     return `<div class="stack${past ? " past" : ""}" style="--n:${plays[0].count};--o:${over};--u:${under}">${layers.join("")}</div>`;
   }
@@ -1278,7 +1317,8 @@
     } else if (o.role === "defend" && o.open) {
       hint = targets.length > 1 ? t("d_pick_target") : t("d_defend_hint");
       dim = (c) => !o.canBeat(c) && !(o.transferRank && rank(c) === o.transferRank);
-      if (o.canTransfer && o.canTransfer(S.sel)) chip = pc("dark", "d-transfer", t("d_transfer"));
+      if (S.sel.length === 1 && targets.length === 1) chip = pc("green", "d-beat", t("d_beat"));
+      else if (o.canTransfer && o.canTransfer(S.sel)) chip = pc("dark", "d-transfer", t("d_transfer"));
       if (o.canTake && !S.busy) main = `<button class="btn red big" data-act="d-take">${esc(t("d_take"))}</button>`;
     }
 
@@ -1345,7 +1385,7 @@
     return `<div class="screen wide">
       <div class="topbar"><button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
         <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("shop"))} <span class="suits">♥<span class="k">♠</span></span></h2>
-        <button class="chip" data-act="wallet">${S.wallet ? coin(S.wallet.balance) : "—"}</button></div>
+        <button class="chip" data-bal data-act="wallet">${S.wallet ? coin(S.wallet.balance) : "—"}</button></div>
       ${prof}
       <div class="tabs2" style="padding:0">${["table", "back"].map((k) => `<button class="${S.shopTab === k ? "on" : ""}" data-act="shop-tab" data-v="${k}">${esc(t(k === "table" ? "tab_tables" : "tab_backs"))}</button>`).join("")}</div>
       ${grid}
@@ -1776,45 +1816,25 @@
     haptic("select");
     const i = S.sel.indexOf(c);
     const b = buraView(tbl);
+    // Bosish faqat tanlaydi yoki tanlovni bekor qiladi; yurish stolga surish yoki o'ng pastdagi tugma bilan.
+    if (i >= 0) { S.sel.splice(i, 1); render(); return; }
     if (b) {
-      // Tanlangan karta yana bosilsa: tanlov tayyor bo'lsa yuriladi, bo'lmasa tanlov olinadi.
-      if (i >= 0) {
-        if (buraReady(tbl)) handlers["bura-play"]();
-        else { S.sel.splice(i, 1); render(); }
-        return;
-      }
       const trick = b.deal.trick;
       if (!trick) {
-        // Yurishda faqat bir mast: boshqa mast bosilsa tanlov yangidan boshlanadi.
-        if (S.sel.length && suit(S.sel[0]) !== suit(c)) S.sel = [];
-        if (S.sel.length >= 4) S.sel.shift();
+        // Yurish: bosilgan mastdagi hamma kartalar birdan tanlanadi (keyin keraksizini bosib olib tashlaysiz).
+        if (S.sel.length && suit(S.sel[0]) === suit(c)) S.sel.push(c);
+        else S.sel = b.deal.hand.filter((x) => suit(x) === suit(c)).slice(0, 4);
       } else {
         const k = trick.plays[0].count;
         if (S.sel.length >= k) S.sel.shift();
+        S.sel.push(c);
       }
-      S.sel.push(c);
-      // Bitta karta bilan javob: bosishning o'zi yurish.
-      if (trick && trick.plays[0].count === 1 && buraReady(tbl)) { handlers["bura-play"](); return; }
       render();
       return;
     }
     const v = durakView(tbl);
     if (!v) return;
     const o = durakOptions(tbl, v);
-    if (i >= 0) {
-      // Yana bosildi: yopish, o'tkazish yoki hujum; bo'lmasa tanlov olinadi.
-      const tg = o.targetsFor && S.sel.length === 1 ? o.targetsFor(c) : [];
-      if (o.role === "defend" && tg.length === 1) { beat(c, tg[0]); return; }
-      if (o.role === "defend" && o.canTransfer && o.canTransfer(S.sel)) { handlers["d-transfer"](); return; }
-      if (o.canAttack && o.canAttack(S.sel) && isMyTurn(tbl)) { handlers["d-attack"](); return; }
-      S.sel.splice(i, 1); render(); return;
-    }
-    if (o.role === "defend" && o.targetsFor && isMyTurn(tbl)) {
-      // Bitta kartani yopadigan karta: bosishning o'zi yopish (o'tkazish ham mumkin bo'lsa tanlanadi).
-      const tg = o.targetsFor(c);
-      const tr = o.canTransfer && o.canTransfer([c]);
-      if (tg.length === 1 && !tr) { beat(c, tg[0]); return; }
-    }
     if (o.role === "defend") {
       const transferable = o.transferRank && rank(c) === o.transferRank;
       const sameRankSel = S.sel.length && S.sel.every((x) => rank(x) === rank(c)) && transferable;
@@ -1876,9 +1896,14 @@
     }
     const b = buraView(tbl);
     if (!b) return;
-    if (!S.sel.includes(c)) onCard(c);
     const trick = b.deal.trick;
-    if (!trick || S.sel.length === trick.plays[0].count) handlers["bura-play"]();
+    const k = trick ? trick.plays[0].count : 0;
+    // Tanlovdagi karta surilsa butun tanlov yuriladi; boshqa karta surilsa faqat o'zi (javobda yetishmagani qo'shiladi).
+    let cards = S.sel.includes(c) ? S.sel.slice() : !trick ? [c] : S.sel.concat(c).slice(-k);
+    if (!trick && cards.some((x) => suit(x) !== suit(cards[0]))) cards = [c];
+    if (trick && cards.length !== k) { S.sel = cards; render(); toast(t("b_reply_hint", { k })); return; }
+    S.sel = cards;
+    handlers["bura-play"]();
   }
   function endDrag(ok, ev) {
     const d = drag;

@@ -7,13 +7,14 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | Fayl | Vazifa |
 |---|---|
 | `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
-| `app.css` | Uslub: dizayn prototipidagi ranglar (qora-jigarrang, oltin hoshiya, Georgia), tik va yotiq ekran |
-| `art.js` | Logo, maskotlar, stollar, karta orqalari va belgilar (SVG). Stol va karta orqasi CSS o‘zgaruvchilariga yoziladi |
+| `app.css` | Uslub: yorqin rangli fon (tilla, pushti, firuza, binafsha nurlar va girih naqshi), oq shisha panellar (glassmorfizm), oltin tugmalar, tik va yotiq ekran |
+| `art.js` | Logo, maskotlar, 8 stol (har birining o‘z naqshi: gullar, o‘simliklar, anor, tungi osmon, yog‘och, qum barxanlari, ikat, marmar), 8 karta orqasi (zarhal ramka, medalyon) va belgilar (SVG). Stol yotiq va tik ekran uchun alohida chiziladi, CSS o‘zgaruvchilariga yoziladi |
+| `fx.js` | Effektlar: kartalar kolodadan tarqatiladi, stolga o‘yinchi tomonidan uchib tushadi, Burada qo‘l g‘olib tomonga supuriladi, Durakda «Bito» chiqindiga, olingan kartalar oluvchiga uchadi; g‘alabada konfetti, tangalar sochiladi, tanga hisobi sanab ko‘rsatiladi, tugmalarda yorug‘ to‘lqin |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 240×349. Manba: Byron Knoll, Vector-Playing-Cards (public domain), prototipdagi SVG’lardan |
-| `assets/wood.webp` | Fon rasmi, prototipdan. Stol endi `art.js` da chiziladi (`assets/table.webp` ishlatilmaydi) |
+| `assets/cards/*.webp` | 36 karta, 480×698 (katta ekranda ham aniq). Manba: Byron Knoll, Vector-Playing-Cards (public domain), prototipdagi SVG’lardan |
+| `assets/wood.webp` | Prototipdagi fon rasmi, endi faqat `design.html` da. Ilova foni va stol `app.css` va `art.js` da chiziladi |
 
 ## Ekranlar
 
@@ -32,9 +33,9 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 Tugmalar:
 
 - Bura: 1–4 ta bir mastli karta tanlab «Yurish». Javobda kerakli sondagi karta tanlanadi, tugmada «yopadi» yoki «tashlaydi» ko‘rinadi (mijoz serverdagi qoida bilan bir xil hisoblaydi). Kombinatsiya bo‘lsa navbatsiz yurish haqida eslatma chiqadi. Oxirgi olingan yurish keyingisi boshlanguncha xira ko‘rinadi.
-- Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz, yana bossangiz yuriladi yoki stolga sudraysiz. Tanlov tayyor bo‘lsa o‘ng pastda bitta kichik tugma chiqadi. Bitta karta bilan javob berishda bosishning o‘zi yurish. Bo‘sh stolni bossangiz tanlov olinadi.
+- Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz (Bura yurishida shu mastdagi hamma kartalar birdan tanlanadi), tanlangan kartani bossangiz faqat o‘sha bekor bo‘ladi. Yurish: kartani stolga surish yoki o‘ng pastdagi bitta tugma (u tanlov tayyor bo‘lganda chiqadi). Bo‘sh stolni bossangiz tanlov olinadi.
 - Bura: yurish markazda; kesgan javob ustiga biroz siljib tushadi, kesolmagan (yopgan) javob tagiga kiradi, yopiq tashlashda orqasi bilan.
-- Durak: yopadigan kartani bosish (bitta nishon bo‘lsa darhol yopadi, bir nechta bo‘lsa stoldagisini bosing) yoki sudrash. Asosiy tugma bitta: «Olaman» yoki «Bito»/«Tamom». Ishlatib bo‘lmaydigan kartalar xiralashadi.
+- Durak: yopadigan kartani tanlab «Yopish» tugmasi yoki surish (bir nechta nishon bo‘lsa stoldagisini bosing). Asosiy tugma bitta: «Olaman» yoki «Bito»/«Tamom». Ishlatib bo‘lmaydigan kartalar xiralashadi.
 
 ## Server bilan ishlash
 
