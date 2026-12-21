@@ -770,7 +770,7 @@
       </div>
       <p class="tip">${esc(t(S.game === "durak" ? "tip_durak" : "tip_bura"))}</p>
       <div class="icons">
-        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}
+        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}${it("rules", "rules", t("rules"))}
           ${S.admin ? it("admin", "admin", t("admin_panel")) : ""}</div>
       </div>
     </div>`;
@@ -826,8 +826,8 @@
         </div>
       </div>
       <div class="foot">
-        <button class="rbtn" data-act="${tab === "tours" ? "lobby-tours" : "open-list"}" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>
-        <button class="rbtn" data-act="code" aria-label="${esc(t("join_code"))}">${ART.icon("key")}</button>
+        <button class="btn slim ghost lbl" data-act="${tab === "tours" ? "lobby-tours" : "open-list"}">${I("refresh")}<span>${esc(t("refresh"))}</span></button>
+        <button class="btn slim ghost lbl" data-act="code">${I("key")}<span>${esc(t("join_code"))}</span></button>
         ${tab === "tours" ? `<button class="btn gold big" data-act="tour-new">${I("trophy")}${esc(t("tour_new"))}</button>`
           : `<button class="btn green big" data-act="setup" data-v="online">${I("plus")}${esc(t("create_title"))}</button>`}
       </div>
@@ -1442,10 +1442,17 @@
     if (m.kind === "setup") body = setupSheet();
     else if (m.kind === "code") body = codeSheet();
     else if (m.kind === "settings") body = settingsSheet();
-    else if (m.kind === "rules") body = `<h2>${esc(t("rules"))}: ${esc(gameName(S.game))}</h2><div class="txt">${esc(t(S.game === "durak" ? "rules_durak" : "rules_bura"))}</div>
-      <button class="btn" data-act="close">${esc(t("back"))}</button>`;
-    else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2>${S.tableLine ? `<div class="muted small">${esc(S.tableLine)}</div>` : ""}<div class="txt">${esc(t("leave_confirm"))}</div>
-      <div class="btns"><button class="btn red" data-act="leave-yes">${esc(t("to_menu"))}</button><button class="btn" data-act="close">${esc(t("cancel"))}</button></div>`;
+    else if (m.kind === "rules") {
+      const g = (S.table && S.table.game) || S.game;
+      body = `<h2>${esc(t("rules"))}: ${esc(gameName(g))}</h2><div class="txt">${esc(t(g === "durak" ? "rules_durak" : "rules_bura"))}</div>
+      <button class="btn" data-act="${S.table && S.table.stage === "playing" ? "leave" : "close"}">${esc(t("back"))}</button>`;
+    }
+    else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2>${S.tableLine ? `<div class="muted small center">${esc(S.tableLine)}</div>` : ""}
+      <button class="btn gold" data-act="close">${I("back")}${esc(t("resume"))}</button>
+      <div class="btns"><button class="btn" data-act="rules">${I("rules")}${esc(t("rules"))}</button>
+        <button class="btn" data-act="sound">${I(soundOn ? "sound" : "mute")}${esc(t(soundOn ? "sound_on" : "sound_off"))}</button></div>
+      <div class="txt small muted center">${esc(t("leave_confirm"))}</div>
+      <button class="btn red" data-act="leave-yes">${I("close")}${esc(t("to_menu"))}</button>`;
     else if (m.kind === "result") body = resultSheet();
     else if (m.kind === "wallet") body = walletSheet();
     else if (m.kind === "calendar") body = calendarSheet();

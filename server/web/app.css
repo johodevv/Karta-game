@@ -577,8 +577,10 @@ svg { display: block; }
   .sheet { max-width: 560px; }
 }
 @media (orientation: landscape) and (max-height: 420px) {
-  .home .icons .rbtn { width: 44px; height: 44px; }
-  .home .icons .it span { display: none; }
+  .home .icons .rbtn { width: 40px; height: 40px; }
+  .home .icons .it { font-size: 9.5px; }
+  .home .brand { width: min(56vw, 520px, calc((100svh - 268px) * 4)); }
+  .home .main { margin: 4px 0; gap: 10px; }
   .home .tip { display: none; }
   .pill { min-height: 46px; }
   .create { gap: 6px; }
@@ -747,3 +749,19 @@ html:not([data-sweep="show"]) .stack.past .lay.win .tcard { animation: none; box
   #fx { display: none; }
   .status.mine, .ava.turn, .stack .lay.win .tcard, .chip[data-bal] .coin, .cday.now, .btn.gold::after, .pill.gold::after { animation: none !important; }
 }
+
+/* bosh sahifa pastidagi belgilar: doim yozuv bilan, shisha panelda */
+.home .icons .grp { padding: 6px 10px 4px; border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-line);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-shadow); justify-content: center; }
+.home .icons { padding-bottom: var(--safe-b); }
+.home .icons .grp { gap: 6px; }
+.home .icons .it { min-width: 56px; }
+.home .icons .it > span { white-space: nowrap; }
+@media (orientation: portrait) {
+  .home .icons .grp { flex-wrap: nowrap; gap: 2px; padding: 8px 6px 6px; }
+  .home .icons .it { min-width: 0; flex: 1 1 0; }
+  .home .icons .it > span { white-space: normal; text-align: center; line-height: 1.1; min-height: 2.2em; }
+  .home .icons .rbtn { width: 44px; height: 44px; }
+}
+.lobby .foot .btn.lbl { width: auto; flex: none; gap: 6px; }
+@media (max-width: 520px) { .lobby .foot .btn.lbl span { display: none; } }
