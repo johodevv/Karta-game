@@ -511,6 +511,20 @@ svg { display: block; }
 
 /* ---------- vazifalar, liga, turnir, admin ---------- */
 .task.done { opacity: .7; }
+.sec { font-size: 17px; margin: 4px 2px 2px; }
+.quests { display: flex; flex-direction: column; gap: 8px; }
+.qhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.qhead small { font-size: 12px; }
+.row.quest { gap: 10px; }
+.row.quest b { display: block; font-size: 14px; }
+.row.quest.done { opacity: .6; }
+.row.quest.ready { box-shadow: 0 0 0 2px var(--gold), 0 0 18px #ffd86a55; }
+.row.quest.bonus b { color: var(--gold); }
+.qbar { position: relative; height: 14px; margin-top: 6px; border-radius: 8px; background: #0005; overflow: hidden; }
+.qbar i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: linear-gradient(90deg, #22c55e, #a3e635); transition: width .4s ease; }
+.row.quest.done .qbar i { background: #9ca3af; }
+.qbar span { position: relative; display: block; text-align: center; font-size: 10.5px; line-height: 14px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000a; }
+.qreward { white-space: nowrap; font-size: 13px; opacity: .85; }
 .row.off { opacity: .55; }
 .row .inline, .panel .inline { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .small-input { font-size: 15px; letter-spacing: 0; text-transform: none; padding: 9px 12px; min-height: 40px; flex: 1; min-width: 0; width: 100%; }

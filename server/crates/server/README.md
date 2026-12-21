@@ -96,8 +96,8 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 | `type` | Maydonlar | Ma’nosi |
 |---|---|---|
-| `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing`, `stake`: 0/100/500/1000/5000/10000 | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi. Bot stolida tikish yo‘q |
-| `claim_daily` | — | 30 kunlik kalendar: navbatdagi kun mukofoti (UTC kuni bo‘yicha bir marta). Kun o‘tkazib yuborilsa hisob to‘xtab turadi, 30-kuni `back:tun` bezagi ham beriladi. `wallet` qaytadi (`daily_day`, `calendar`) |
+| `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing`, `stake`: 100/500/1 000/5 000/10 000/50 000/100 000/500 000/1 mln/5 mln/10 mln/50 mln/100 mln | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi. Bot stolida tikish yo‘q (tekin mashq); onlayn stol (`friends`, `public`) faqat tikish bilan ochiladi |
+| `claim_daily` | — | 30 kunlik kalendar: navbatdagi kun mukofoti (Toshkent kuni bo‘yicha bir marta, 00:00 da yangilanadi). Kun o‘tkazib yuborilsa hisob to‘xtab turadi, 30-kuni `back:tun` bezagi ham beriladi. `wallet` qaytadi (`daily_day`, `calendar`) |
 | `shop` | — | Bezaklar ro‘yxati (`items`: `id`, `kind`, `price`, `owned`) va `profile` (`xp`, `level`, `level_xp`, `next_xp`, `table`, `back`) |
 | `buy` | `item` | Bezak sotib olish (bir marta yechiladi). `balance` va yangi `shop` qaytadi |
 | `equip` | `item` | O‘yinchida bor bezakni tanlash. `profile` qaytadi |
@@ -105,7 +105,8 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `admin_chat_ban` | `player`, `banned` | Admin: chat taqiqi |
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
-| `tasks` | — | Obuna vazifalari (faol kanal va guruhlar) |
+| `tasks` | — | Obuna vazifalari (faol kanal va guruhlar) va bugungi kundalik vazifalar |
+| `claim_quest` | `id` | Bajarilgan kundalik vazifa mukofotini olish (kuniga bir marta). Bajarilmagan bo‘lsa faqat `tasks` qaytadi |
 | `check_task` | `id` | Obunani Telegram orqali tekshirish; a’zo bo‘lsa mukofot bir marta |
 | `admin` | — | Admin panel: statistika, adminlar, kanallar (faqat admin) |
 | `admin_find` | `query` | O‘yinchi qidirish: ID, `@username` yoki ism |
@@ -145,7 +146,9 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 |---|---|
 | `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`) |
 | `wallet` | Hamyon; kunlik sovg‘a berilgan bo‘lsa `gift` |
-| `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done` |
+| `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done`; `quests`: `id`, `goal`, `progress`, `reward`, `claimed`; `quests_reset_s` |
+| `quest_done` | `id`, `reward`, `balance` |
+| `quest_ready` | `ready` (olinmagan mukofotlar soni), `new` (shu o‘yin bilan bajarilganlar). Kirishda (agar bor bo‘lsa) va o‘yin tugaganda |
 | `task_done` | `id`, `reward`, `balance` |
 | `admin` | `role` (`owner`/`admin`), `stats`, `admins`, `channels` |
 | `players` | Qidiruv natijasi |
@@ -211,6 +214,13 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 - Har yozuv noyob kalit bilan: takroriy so‘rov ikki marta yozilmaydi. Taqsimot `select … for update` bilan, ikki marta bajarilmaydi.
 - Stol yopilsa uning muzlatilgan tikishlari qaytadi. Server o‘chganda o‘zinikini qaytaradi va yangi tikish qabul qilmaydi.
 - Tangalar pulga yoki Stars’ga almashtirilmaydi (TZ K16, K19).
+
+## Kundalik vazifalar (`src/quests.rs`)
+
+- Har kuni Toshkent vaqti bilan 00:00 da yangidan boshlanadi (kunlik sovg‘a ham shu vaqtda).
+- O‘yin tugaganda har bir odam uchun hisob oshadi (`quest_days` jadvali): o‘yinlar, g‘alabalar, Burada va Durakda g‘alaba, odamlar bilan o‘yin. Bot bilan o‘yin ham sanaladi: mukofot kuniga bir marta, shuning uchun cheklangan.
+- Vazifalar (sinov uchun, egasi bilan kelishiladi): 3 ta o‘yin — 300; 3 ta g‘alaba — 1 000; Burada g‘alaba — 300; Durakda g‘alaba — 300; odamlar bilan bitta o‘yin — 500; hammasini bajarish — 1 000. Kuniga jami 3 400.
+- Mukofotni o‘yinchi «Olish» bilan oladi: `quest` yozuvi, kalit `quest:<o‘yinchi>:<kun>:<vazifa>`.
 
 ## Admin panel (`src/admin.rs`)
 

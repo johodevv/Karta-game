@@ -312,7 +312,24 @@
         if (d) setTimeout(() => toast(t("rating_changed", { d: (d > 0 ? "+" : "−") + Math.abs(d), r: c.new, l: t("lg_" + c.league) })), 1200);
         break;
       }
-      case "tasks": S.tasks = m.tasks || []; render(); break;
+      case "tasks":
+        S.tasks = m.tasks || [];
+        S.quests = m.quests || [];
+        S.questsAt = Date.now() + (m.quests_reset_s || 0) * 1000;
+        S.questReady = S.quests.filter((q) => !q.claimed && q.progress >= q.goal).length;
+        render();
+        break;
+      case "quest_ready":
+        S.questReady = m.ready || 0;
+        if (m.new && m.new.length) setTimeout(() => { toast(t("quest_ready", { q: questTitle(m.new[0]) })); haptic("success"); }, 2200);
+        render();
+        break;
+      case "quest_done":
+        if (S.wallet) S.wallet.balance = m.balance;
+        toast(t("task_got", { n: fmt(m.reward) }));
+        haptic("success");
+        render();
+        break;
       case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); render(); break;
       case "profile": S.profile = m.profile; applySkins(); render(); break;
       case "xp": {
@@ -810,6 +827,7 @@
     const game = (g, label) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(label)}</button>`;
     const it = (act, ico, label, extra) => `<div class="it"><button class="rbtn" data-act="${act}" aria-label="${esc(label)}">${ART.icon(ico)}${extra || ""}</button><span>${esc(label)}</span></div>`;
     const dailyDot = S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : "";
+    const questDot = S.questReady ? `<span class="dot"></span>` : "";
     return `<div class="home">
       <div class="scatter">${scatter}</div>
       <div class="home-top">
@@ -826,7 +844,7 @@
       </div>
       <p class="tip">${esc(t(S.game === "durak" ? "tip_durak" : "tip_bura"))}</p>
       <div class="icons">
-        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}${it("rules", "rules", t("rules"))}
+        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"), questDot)}${it("rules", "rules", t("rules"))}
           ${S.admin ? it("admin", "admin", t("admin_panel")) : ""}</div>
       </div>
     </div>`;
@@ -949,7 +967,33 @@
     const cal = S.wallet ? `<button class="frame pad cal-mini" data-act="daily">${I("gift")}<span class="grow"><b>${esc(t("calendar"))}</b><br>
         <small class="muted">${esc(t("day_of", { n: S.wallet.daily_day }))}</small></span>
         ${S.wallet.daily_ready ? `<span class="btn slim green">+${fmt(S.wallet.daily_amount)}</span>` : `<span class="badge green">✓</span>`}</button>` : "";
-    return `<div class="screen wide">${backBar(t("tasks"))}<div class="two"><div class="list">${cal}<p class="tip">${esc(t("tasks_hint"))}</p></div><div>${body}</div></div></div>`;
+    return `<div class="screen wide">${backBar(t("tasks"))}<div class="two"><div class="list">${cal}${questsBlock()}</div>
+      <div class="list"><h3 class="sec">${esc(t("subs_title"))}</h3><p class="tip">${esc(t("tasks_hint"))}</p>${body}</div></div></div>`;
+  }
+
+  function questTitle(id) {
+    const q = (S.quests || []).find((x) => x.id === id);
+    return t("q_" + id, { n: q ? q.goal : "" });
+  }
+  function questLeft() {
+    const s = Math.max(0, Math.floor(((S.questsAt || 0) - Date.now()) / 1000));
+    return t("hm", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
+  }
+  // Kundalik vazifalar: har kuni Toshkent vaqti bilan 00:00 da yangilanadi.
+  function questsBlock() {
+    const qs = S.quests;
+    if (!qs) return "";
+    const rows = qs.map((q) => {
+      const ready = !q.claimed && q.progress >= q.goal;
+      const pct = Math.round((100 * Math.min(q.progress, q.goal)) / q.goal);
+      const act = q.claimed ? `<span class="badge green">✓</span>`
+        : ready ? `<button class="btn slim gold" data-act="quest-claim" data-v="${esc(q.id)}">${esc(t("claim"))} +${short(q.reward)}</button>`
+        : `<span class="qreward">${coin(q.reward)}</span>`;
+      return `<div class="row quest ${q.claimed ? "done" : ready ? "ready" : ""} ${q.id === "all" ? "bonus" : ""}">
+        <div class="grow"><b>${esc(t("q_" + q.id, { n: q.goal }))}</b>
+          <div class="qbar"><i style="width:${pct}%"></i><span>${Math.min(q.progress, q.goal)}/${q.goal}</span></div></div>${act}</div>`;
+    }).join("");
+    return `<div class="quests"><div class="qhead"><h3 class="sec">${esc(t("daily_quests"))}</h3><small class="muted">${esc(t("quests_reset", { t: questLeft() }))}</small></div>${rows}</div>`;
   }
 
   // ---------- liga ----------
@@ -1724,6 +1768,7 @@
       if (tg && tg.openTelegramLink && /^https:\/\/t\.me\//.test(v)) tg.openTelegramLink(v);
       else window.open(v, "_blank", "noopener");
     },
+    "quest-claim"(v) { send({ type: "claim_quest", id: v }); haptic("light"); },
     "task-check"(v) { send({ type: "check_task", id: parseInt(v, 10) }); haptic("light"); },
     admin() { S.screen = "admin"; send({ type: "admin" }); render(); },
     "admin-tab"(v) { S.adminTab = v; render(); },

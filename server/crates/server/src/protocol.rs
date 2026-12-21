@@ -10,6 +10,7 @@ use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
+use crate::quests::Quest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -118,6 +119,10 @@ pub enum ClientMsg {
     CheckTask {
         id: i64,
     },
+    /// Bajarilgan kundalik vazifa mukofotini olish.
+    ClaimQuest {
+        id: String,
+    },
     /// Admin panel: statistika, adminlar, kanallar.
     Admin,
     AdminFind {
@@ -201,8 +206,24 @@ pub enum ServerMsg {
         #[serde(skip_serializing_if = "Option::is_none")]
         admin: Option<Role>,
     },
+    /// Obuna vazifalari va kundalik vazifalar.
     Tasks {
         tasks: Vec<Task>,
+        quests: Vec<Quest>,
+        /// Kundalik vazifalar yangilanishigacha soniyalar.
+        quests_reset_s: u64,
+    },
+    /// Kundalik vazifa mukofoti olindi.
+    QuestDone {
+        id: String,
+        reward: i64,
+        balance: i64,
+    },
+    /// Olinmagan mukofotlar soni; `new`: hozir tugagan o'yin bilan bajarilganlar.
+    QuestReady {
+        ready: usize,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        new: Vec<&'static str>,
     },
     League {
         game: GameKind,

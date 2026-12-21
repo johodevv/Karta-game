@@ -506,3 +506,57 @@ async fn postgres_tour() {
     Bank::migrate(&url).await.unwrap();
     tour_flow(Bank::postgres(&url).unwrap()).await;
 }
+
+/// Kundalik vazifalar: o'yinlar sanaladi, mukofot kuniga bir marta, ertasi kun yangidan.
+async fn quest_flow(bank: Bank) {
+    use kartaxona_server::quests::GameDone;
+    let mut ids = Ids::new();
+    let p = fresh(&bank, &mut ids).await;
+    let reward = |id: &str, list: &[kartaxona_server::quests::Quest]| list.iter().find(|q| q.id == id).unwrap().clone();
+
+    // Hali hech narsa bajarilmagan: olib bo'lmaydi.
+    assert_eq!(bank.claim_quest(p, "play3", NOW).await.unwrap(), None);
+    assert!(matches!(bank.claim_quest(p, "yo'q", NOW).await, Err(BankError::NotFound)));
+
+    let bot_win = GameDone { bura: true, won: true, online: false };
+    let lose = GameDone { bura: false, won: false, online: true };
+    assert_eq!(bank.quest_game(p, bot_win, NOW).await.unwrap(), vec!["bura1"]);
+    assert!(bank.quest_game(p, lose, NOW).await.unwrap().contains(&"online1"));
+    assert_eq!(bank.quest_game(p, bot_win, NOW).await.unwrap(), vec!["play3"]);
+    let (list, reset) = bank.quests(p, NOW).await.unwrap();
+    assert!(reset > 0 && reset <= DAY);
+    let q = reward("play3", &list);
+    assert_eq!((q.progress, q.goal, q.claimed), (3, 3, false));
+    assert_eq!(reward("win3", &list).progress, 2);
+    assert_eq!(reward("all", &list).progress, 3);
+    assert_eq!(bank.quests_ready(p, NOW).await.unwrap(), 3);
+
+    let before = balance(&bank, p).await;
+    let (got, b) = bank.claim_quest(p, "play3", NOW).await.unwrap().expect("mukofot");
+    assert_eq!(b, before + got);
+    assert_eq!(bank.claim_quest(p, "play3", NOW + 60).await.unwrap(), None, "ikkinchi marta yo'q");
+    assert!(reward("play3", &bank.quests(p, NOW).await.unwrap().0).claimed);
+    assert_eq!(bank.quests_ready(p, NOW).await.unwrap(), 2);
+
+    // Ertasi kun: hisob noldan.
+    let (list, _) = bank.quests(p, NOW + DAY).await.unwrap();
+    assert!(list.iter().all(|q| q.progress == 0 && !q.claimed));
+    assert_eq!(bank.claim_quest(p, "bura1", NOW + DAY).await.unwrap(), None);
+    // Kecha bajarilgani bugun olinmaydi, lekin kechagi kunda hali olsa bo'ladi.
+    assert!(bank.claim_quest(p, "bura1", NOW).await.unwrap().is_some());
+
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_quests() {
+    quest_flow(Bank::memory()).await;
+}
+
+#[tokio::test]
+async fn postgres_quests() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    quest_flow(Bank::postgres(&url).unwrap()).await;
+}

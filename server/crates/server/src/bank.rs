@@ -33,7 +33,7 @@ pub const DAILY_BONUS: i64 = 500;
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-pub const MINTED: [&str; 6] = ["welcome", "daily", "task", "season", "prize", "level"];
+pub const MINTED: [&str; 7] = ["welcome", "daily", "task", "season", "prize", "level", "quest"];
 pub const STAKES: [u32; 13] = [
     100,
     500,
@@ -49,7 +49,9 @@ pub const STAKES: [u32; 13] = [
     50_000_000,
     100_000_000,
 ];
-const DAY: u64 = 86_400;
+pub(crate) const DAY: u64 = 86_400;
+/// Kun Toshkent vaqti (UTC+5) bilan 00:00 da almashadi.
+pub(crate) const DAY_SHIFT: u64 = 5 * 3_600;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
@@ -140,8 +142,8 @@ pub fn split(pot: i64, winners: usize) -> (i64, i64) {
     (share, pot - share * n)
 }
 
-fn day_of(now: u64) -> i64 {
-    (now / DAY) as i64
+pub(crate) fn day_of(now: u64) -> i64 {
+    ((now + DAY_SHIFT) / DAY) as i64
 }
 
 fn wallet_from(balance: i64, last_daily: Option<i32>, streak: i32, now: u64) -> Wallet {
@@ -153,7 +155,7 @@ fn wallet_from(balance: i64, last_daily: Option<i32>, streak: i32, now: u64) -> 
         daily_day: idx as u32 + 1,
         calendar: &crate::progress::CALENDAR,
         daily_ready: ready,
-        daily_in_s: if ready { 0 } else { DAY - now % DAY },
+        daily_in_s: if ready { 0 } else { crate::quests::reset_in(now) },
     }
 }
 
@@ -299,7 +301,7 @@ impl Bank {
         }
     }
 
-    /// Kunlik sovg'a: UTC kun boshiga bir marta. Qaytadi: hamyon va berilgan
+    /// Kunlik sovg'a: Toshkent kuni boshiga bir marta. Qaytadi: hamyon va berilgan
     /// miqdor (bugun allaqachon olingan bo'lsa `None`).
     pub async fn claim_daily(&self, player: i64, now: u64) -> Result<(Wallet, Option<i64>), BankError> {
         let day = day_of(now);
@@ -634,7 +636,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -812,6 +814,7 @@ pub(crate) struct Memory {
     pub(crate) league: crate::league::MemLeague,
     pub(crate) tours: crate::tour::MemTours,
     pub(crate) progress: crate::progress::MemProgress,
+    pub(crate) quests: crate::quests::MemQuests,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -983,8 +986,8 @@ mod tests {
     }
 
     #[test]
-    fn daily_window_follows_utc_days() {
-        let now = 20_000 * DAY + 3_600;
+    fn daily_window_follows_tashkent_days() {
+        let now = 20_000 * DAY + 3_600 - DAY_SHIFT;
         let w = wallet_from(10, None, 0, now);
         assert!(w.daily_ready);
         let w = wallet_from(10, Some(20_000), 0, now);

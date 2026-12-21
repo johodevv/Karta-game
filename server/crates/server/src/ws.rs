@@ -55,6 +55,13 @@ impl RateLimit {
     }
 }
 
+/// Vazifalar ekrani: obunalar va bugungi kundalik vazifalar.
+async fn tasks_msg(app: &AppState, pid: i64) -> Result<ServerMsg, ApiError> {
+    let tasks = app.bank.tasks(pid).await?;
+    let (quests, quests_reset_s) = app.bank.quests(pid, now_unix()).await?;
+    Ok(ServerMsg::Tasks { tasks, quests, quests_reset_s })
+}
+
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -122,6 +129,9 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     };
     let admin = role(&app, player.id).await;
     conn.send(&ServerMsg::Welcome { player: player.clone(), invite, tour, wallet, admin });
+    if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
+        conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
+    }
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     app.hub.add(&conn);
 
@@ -328,7 +338,14 @@ async fn handle(
             Ok(())
         }
         ClientMsg::Tasks => {
-            conn.send(&ServerMsg::Tasks { tasks: app.bank.tasks(pid).await? });
+            conn.send(&tasks_msg(app, pid).await?);
+            Ok(())
+        }
+        ClientMsg::ClaimQuest { id } => {
+            if let Some((reward, balance)) = app.bank.claim_quest(pid, &id, now_unix()).await? {
+                conn.send(&ServerMsg::QuestDone { id, reward, balance });
+            }
+            conn.send(&tasks_msg(app, pid).await?);
             Ok(())
         }
         ClientMsg::CheckTask { id } => {
@@ -349,7 +366,7 @@ async fn handle(
             if let Some(balance) = app.bank.claim_task(ch.id, pid, ch.reward).await? {
                 conn.send(&ServerMsg::TaskDone { id, reward: ch.reward, balance });
             }
-            conn.send(&ServerMsg::Tasks { tasks: app.bank.tasks(pid).await? });
+            conn.send(&tasks_msg(app, pid).await?);
             Ok(())
         }
         ClientMsg::Admin => {

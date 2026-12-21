@@ -11,6 +11,7 @@ pub mod hub;
 pub mod league;
 pub mod progress;
 pub mod protocol;
+pub mod quests;
 pub mod registry;
 pub mod table;
 pub mod telegram;

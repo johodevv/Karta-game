@@ -155,6 +155,30 @@ impl Actor {
         }
     }
 
+    /// Tugagan o'yinni kundalik vazifalar hisobiga qo'shish.
+    async fn count_quests(&self) {
+        let bura = self.state.settings().game == crate::protocol::GameKind::Bura;
+        let online = self.state.humans() > 1;
+        let now = unix_now();
+        for (pid, won) in self.state.outcome() {
+            let g = crate::quests::GameDone { bura, won, online };
+            let new = match self.bank.quest_game(pid, g, now).await {
+                Ok(new) => new,
+                Err(e) => {
+                    tracing::warn!(error = ?e, "kundalik vazifa yozilmadi");
+                    continue;
+                }
+            };
+            if new.is_empty() {
+                continue;
+            }
+            let ready = self.bank.quests_ready(pid, now).await.unwrap_or(new.len());
+            for c in self.conns.iter().filter(|c| c.player_id == pid) {
+                c.send(&ServerMsg::QuestReady { ready, new: new.clone() });
+            }
+        }
+    }
+
     /// Turnir o'yini tugadi: natija turnir xizmatiga.
     async fn report(&mut self, s: &Settlement) {
         let Some(t) = self.state.tour().cloned() else { return };
@@ -447,6 +471,7 @@ pub async fn run(
         if !was_finished && actor.state.stage() == Stage::Finished {
             actor.record(commission).await;
             actor.give_xp().await;
+            actor.count_quests().await;
         }
         if actor.state.rev() != before {
             actor.broadcast();
