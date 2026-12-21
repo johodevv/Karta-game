@@ -86,13 +86,19 @@
   const suit = (c) => c.slice(-1);
   const durakRank = (c) => RANKS.indexOf(rank(c));
   const buraRank = (c) => BURA_STRENGTH[rank(c)];
-  const cardName = (c) => rank(c) + SUITS[suit(c)];
   function sortHand(cards, trumpSuit, strength) {
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
   const CARD_V = "19"; // karta yuzlari o'zgarganda oshiriladi (kesh)
-  const cardImg = (c) => `<img src="assets/cards/${c}.webp?v=${CARD_V}" alt="${cardName(c)}" draggable="false" loading="eager">`;
+  const cardSrc = (c) => `assets/cards/${c}.webp?v=${CARD_V}`;
+  // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
+  const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager">`;
+  // Hamma karta rasmlarini oldindan yuklab qo'yamiz (o'yin boshlanguncha keshda bo'lsin).
+  function preloadCards() {
+    const keep = (window.__kxCards = []);
+    for (const r of RANKS) for (const su of "SHDC") { const im = new Image(); im.decoding = "async"; im.src = cardSrc(r + su); keep.push(im); }
+  }
 
   // Bura: javob to'plami eng kuchli to'plamni yopadimi (core::bura::set_beats bilan bir xil).
   function buraBeats(a, d, trumpSuit) {
@@ -670,6 +676,23 @@
   function act(move) {
     const tbl = S.table;
     if (!tbl || S.busy) return;
+    // Kesilgan qo'l ko'rsatilayotganda yoki kartalar tarqatilayotganda yurish navbatda turadi
+    // va tarqatish tugashi bilan yuboriladi (o'yinchi kutib turishi shart emas).
+    const cardMove = move.cards || (move.action && typeof move.action === "object");
+    if (cardMove && window.FX && FX.busy()) {
+      S.queued = move;
+      const tick = () => {
+        if (S.queued !== move) return;
+        if (FX.busy()) { setTimeout(tick, 120); return; }
+        S.queued = null;
+        act(move);
+      };
+      setTimeout(tick, 120);
+      haptic("light");
+      render();
+      return;
+    }
+    S.queued = null;
     const req = Math.max(tbl.your_req || 0, S.lastReq) + 1;
     S.lastReq = req;
     if (!send({ type: "action", code: tbl.code, rev: tbl.rev, req, move })) {
@@ -2111,10 +2134,17 @@
     if (!n) return;
     const cw = cards[0].offsetWidth || 60;
     const avail = hand.clientWidth - 16;
-    const step = n > 1 ? Math.min(cw + 6, (avail - cw) / (n - 1)) : cw;
+    // Yelpig'ich: kartalar bir-birini qisman yopadi va yoy bo'ylab biroz buriladi.
+    const step = n > 1 ? Math.min(cw * 0.74, (avail - cw) / (n - 1)) : cw;
     const ov = Math.max(step, Math.min(cw * 0.22, 16)) - cw;
     hand.style.setProperty("--ov", ov.toFixed(1) + "px");
     hand.style.justifyContent = (n - 1) * (cw + ov) + cw > avail ? "flex-start" : "center";
+    const mid = (n - 1) / 2, deg = n > 1 ? Math.min(4, 22 / n) : 0;
+    cards.forEach((c, i) => {
+      const k = i - mid;
+      c.style.setProperty("--rot", (k * deg).toFixed(2) + "deg");
+      c.style.setProperty("--ty", (k * k * cw * 0.012).toFixed(1) + "px");
+    });
   }
   let resizeTimer = 0;
   window.addEventListener("kx-layout", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(afterRender, 80); });
@@ -2165,6 +2195,7 @@
     }).catch(() => {});
     render();
     if (initData()) connect();
+    setTimeout(preloadCards, 300);
   }
   // Faqat mahalliy sinov (?dev=...) uchun: skrinshot skriptlari holatni ko'ra oladi.
   if (query.get("dev")) window.KX_DEBUG = { S, render };

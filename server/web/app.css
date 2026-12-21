@@ -27,6 +27,9 @@
   --safe-t: max(env(safe-area-inset-top, 0px), var(--sx-t, 0px));
   --safe-b: max(env(safe-area-inset-bottom, 0px), var(--sx-b, 0px));
   --safe-l: max(env(safe-area-inset-left, 0px), var(--sx-l, 0px)); --safe-r: max(env(safe-area-inset-right, 0px), var(--sx-r, 0px));
+  /* faqat tizim chegarasi (Telegram tugmalarisiz): tugmalar faqat tepa burchaklarda, o'rtadagi narsalar shuni oladi */
+  --sys-t: max(env(safe-area-inset-top, 0px), var(--sy-t, 0px)); --sys-b: max(env(safe-area-inset-bottom, 0px), var(--sy-b, 0px));
+  --sys-l: max(env(safe-area-inset-left, 0px), var(--sy-l, 0px)); --sys-r: max(env(safe-area-inset-right, 0px), var(--sy-r, 0px));
   /* ekran birliklari: screen.js ilova o'lchamidan yozadi (burilgan holatda ham to'g'ri) */
   --vw: 1vw; --vh: 1svh;
   --table-bg: none; --back-bg: none;
@@ -160,7 +163,10 @@ svg { display: block; }
 
 /* ---------- bosh sahifa ---------- */
 .home { position: relative; min-height: calc(100 * var(--vh)); overflow: hidden; display: flex; flex-direction: column; align-items: center;
-  padding: calc(10px + var(--safe-t)) calc(14px + var(--safe-r)) calc(12px + var(--safe-b)) calc(14px + var(--safe-l)); }
+  padding: calc(10px + var(--sys-t)) calc(14px + var(--sys-r)) calc(12px + var(--safe-b)) calc(14px + var(--sys-l)); }
+/* Telegram tugmalari burchakda: faqat yuqori qator surilsin, qolgan joy o'zgarmasin */
+.home-top { margin-top: calc(var(--safe-t) - var(--sys-t)); margin-bottom: calc(var(--sys-t) - var(--safe-t));
+  padding-left: calc(var(--safe-l) - var(--sys-l)); padding-right: calc(var(--safe-r) - var(--sys-r)); }
 .home .scatter { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .home .scatter i { position: absolute; width: clamp(64px, calc(13 * var(--vw)), 120px); aspect-ratio: 240/349; border-radius: 7px; background-size: cover;
   box-shadow: 2px 8px 18px #0009; filter: brightness(.95); border: 1px solid #0004; }
@@ -342,7 +348,12 @@ svg { display: block; }
   position: relative; display: block; flex: none; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .07);
   background: #fff; border: 1px solid #ffffffcc; box-shadow: 0 6px 16px #0007, 0 1px 3px #0005; overflow: hidden;
 }
-.card img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+.card img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+.card:not(.back) { container-type: inline-size; }
+.card .ix { position: absolute; left: 7%; top: 4%; display: flex; flex-direction: column; align-items: center; font: 700 22cqw/1 var(--sans); color: #1d1a16; }
+.card .ix i { font-style: normal; font-size: 19cqw; }
+.card .ix-c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 52cqw; line-height: 1; color: #1d1a16; }
+.card .r { color: #c8102e; }
 .card.back, .mini.back { background: #5a160e var(--back-bg) center/cover; border: 0; }
 .tcard { width: var(--tw); height: var(--th); border-radius: calc(var(--tw) * .07); }
 .mini { display: block; width: 18px; height: 26px; border-radius: 3px; flex: none; box-shadow: 0 1px 3px #000a; }
@@ -372,10 +383,10 @@ svg { display: block; }
 /* raqiblar: yopiq kartalar ekran chetidan chiqib turadi, avatar yonida */
 .ofan { position: absolute; z-index: 2; display: flex; pointer-events: none; }
 .ofan .card { width: calc(var(--tw) * .8); height: calc(var(--th) * .8); box-shadow: 0 2px 6px #000c; }
-.ofan.top { top: calc(var(--th) * -.42 + var(--safe-t)); left: 50%; transform: translateX(-50%); }
+.ofan.top { top: calc(var(--th) * -.42 + var(--sys-t)); left: 50%; transform: translateX(-50%); }
 .ofan.top .card + .card { margin-left: calc(var(--tw) * -.5); }
 .ofan.left, .ofan.right { top: 46%; transform: translateY(-50%); flex-direction: column; }
-.ofan.left { left: calc(var(--th) * -.36 + var(--safe-l)); }
+.ofan.left { left: calc(var(--th) * -.36 + var(--sys-l)); }
 .ofan.right { right: calc(var(--th) * -.36 + var(--safe-r)); }
 .ofan.left .card, .ofan.right .card { width: calc(var(--th) * .8); height: calc(var(--tw) * .8); background-image: var(--back-bg-h); }
 .ofan.left .card + .card, .ofan.right .card + .card { margin-top: calc(var(--tw) * -.5); }
@@ -387,7 +398,7 @@ svg { display: block; }
 .opp.top { top: calc(8px + var(--safe-t)); right: calc(50% + var(--tw) * 1.45 + 10px); flex-direction: row-reverse; }
 .opp.top .info { align-items: flex-end; }
 .opp.left, .opp.right { top: max(30%, calc(56px + var(--safe-t))); flex-direction: column; align-items: flex-start; }
-.opp.left { left: calc(var(--th) * .48 + 8px + var(--safe-l)); }
+.opp.left { left: calc(var(--th) * .48 + 8px + var(--sys-l)); }
 .opp.right { right: calc(var(--th) * .48 + 8px + var(--safe-r)); align-items: flex-end; }
 .opp.right .info { align-items: flex-end; }
 .bubble { position: absolute; z-index: 7; max-width: 180px; padding: 6px 10px; border-radius: 14px; background: #fffdf6; color: #2a1805; font-size: 12px; font-weight: 600; box-shadow: 0 4px 14px #0007; }
@@ -458,7 +469,8 @@ svg { display: block; }
 .hand .card.dim { filter: brightness(.6) saturate(.6); transform: translateY(6%); }
 .hand.wait .card { filter: none; }
 .hand .card.trump::after { content: ""; position: absolute; right: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1px #0006; }
-.hand .card.drag { position: fixed; z-index: 30; margin: 0; transition: none; pointer-events: none; box-shadow: 0 10px 24px #000c; }
+.hand .card { rotate: var(--rot, 0deg); translate: 0 var(--ty, 0px); transform-origin: 50% 100%; }
+.hand .card.drag { rotate: 0deg; translate: none; position: fixed; z-index: 30; margin: 0; transition: none; pointer-events: none; box-shadow: 0 10px 24px #000c; }
 .ghost-slot { visibility: hidden; }
 
 /* tik holatda: telefonni yotqizish taklifi */
@@ -511,9 +523,9 @@ svg { display: block; }
   position: fixed; left: 50%; top: calc(12px + var(--safe-t)); transform: translate(-50%, -160%); z-index: 100;
   max-width: calc(90 * var(--vw)); padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; text-align: center;
   background: #fffaf0f2; color: #35240e; border: 1px solid #fff; box-shadow: 0 8px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  transition: transform .25s ease; pointer-events: none;
+  transition: transform .25s ease, visibility 0s .25s; pointer-events: none; visibility: hidden;
 }
-#toast.show { transform: translate(-50%, 0); }
+#toast.show { transform: translate(-50%, 0); visibility: visible; transition: transform .25s ease; }
 #toast.err { background: #ffe4e6f2; color: #881337; }
 .netbar { position: fixed; left: 0; right: 0; top: 0; z-index: 90; padding: calc(6px + var(--safe-t)) 10px 6px; text-align: center; font-size: 13px; background: #9f1239f0; color: #ffe2d6; }
 
@@ -581,10 +593,10 @@ svg { display: block; }
 .two { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---------- yotiq ekran (telefon yon tomonga) ---------- */
-html.land { --ch: min(calc(46 * var(--vh)), calc(21 * var(--vw)), 210px); --th: min(calc(35 * var(--vh)), calc(17 * var(--vw)), 170px); }
+html.land { --ch: min(calc(38 * var(--vh)), calc(16 * var(--vw)), 190px); --th: min(calc(28 * var(--vh)), calc(13 * var(--vw)), 150px); }
   html.land .home .brand { width: min(calc(62 * var(--vw)), 560px, calc((calc(100 * var(--vh)) - 236px) * 4)); }
   html.land .home .main { margin: 6px 0; gap: 12px; }
-  html.land .home .gamesw { position: absolute; top: calc(10px + var(--safe-t)); left: 50%; transform: translateX(-50%); }
+  html.land .home .gamesw { position: absolute; top: calc(10px + var(--sys-t) - var(--safe-t)); /* .home-top ga nisbatan: Telegram tugmalari surgan joyni qaytaradi */ left: 50%; transform: translateX(-50%); }
   html.land .lobby .cols { flex-direction: row; }
   html.land .lobby .col.lg { flex: 0 0 38%; }
   html.land .lobby .col.tb { flex: 1; }
@@ -693,7 +705,7 @@ html.land .cal { grid-template-columns: repeat(10, 1fr); }
 .bubble::after { content: ""; position: absolute; width: 10px; height: 10px; background: #fffdf6; transform: rotate(45deg); }
 .bubble.at-top { left: 50%; transform: translateX(-50%); top: calc(var(--th) * .45 + 56px + var(--safe-t)); }
 .bubble.at-top::after { top: -4px; left: calc(50% - 5px); }
-.bubble.at-left { left: calc(var(--th) * .5 + 60px + var(--safe-l)); top: 30%; }
+.bubble.at-left { left: calc(var(--th) * .5 + 60px + var(--sys-l)); top: 30%; }
 .bubble.at-left::after { left: -4px; top: 12px; }
 .bubble.at-right { right: calc(var(--th) * .5 + 60px + var(--safe-r)); top: 30%; }
 .bubble.at-right::after { right: -4px; top: 12px; }
@@ -854,7 +866,8 @@ html.port .home .icons .it { width: 54px; font-size: 9.5px; line-height: 1.1; te
 .fx-throw > .card { box-shadow: 0 2px 0 #cfc6b4, 0 3px 0 #a89f8c; }
 
 /* ---------- doim yotiq: telefon tik bo'lsa ilova 90° burib chiziladi (screen.js) ---------- */
-html.rot { --safe-t: var(--sx-t, 0px); --safe-b: var(--sx-b, 0px); --safe-l: var(--sx-l, 0px); --safe-r: var(--sx-r, 0px); }
+html.rot { --safe-t: var(--sx-t, 0px); --safe-b: var(--sx-b, 0px); --safe-l: var(--sx-l, 0px); --safe-r: var(--sx-r, 0px);
+  --sys-t: var(--sy-t, 0px); --sys-b: var(--sy-b, 0px); --sys-l: var(--sy-l, 0px); --sys-r: var(--sy-r, 0px); }
 html.rot, html.rot body { overflow: hidden; height: 100%; }
 html.rot body { position: fixed; left: 0; top: 0; width: var(--appw); height: var(--apph); transform-origin: 0 0; transform: translateX(var(--rotx)) rotate(90deg); }
 html.rot #app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }

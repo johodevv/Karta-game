@@ -49,7 +49,9 @@ impl Default for Timing {
             bot_delay: Duration::from_millis(900),
             turn_timeout: Duration::from_secs(30),
             next_deal_pause: Duration::from_millis(2500),
-            trick_pause: Duration::from_millis(1800),
+            // Kesilgan qo'l ko'rinib turadi (~2.5 s), g'olibga yig'iladi, keyin dastadan
+            // qo'llar birin-ketin to'ldiriladi; bot shundan keyin yuradi (web/fx.js bilan bir xil).
+            trick_pause: Duration::from_millis(4300),
             claim_window: Duration::from_secs(5),
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
@@ -563,7 +565,11 @@ impl TableState {
                 let events = g.deal.play(d, &cards).map_err(illegal)?;
                 Ok(events.iter().any(|e| matches!(e, BuraEvent::TrickTaken { .. })))
             }
-            (Some(Game::Durak(g)), GameMove::Durak { action }) => g.act(seat, action).map(|_| false).map_err(illegal),
+            (Some(Game::Durak(g)), GameMove::Durak { action }) => {
+                // Stol tozalandi («Bito» yoki olindi): tarqatish ko'rinib bo'lguncha bot kutadi.
+                let had = !g.table().is_empty();
+                g.act(seat, action).map(|_| had && g.table().is_empty()).map_err(illegal)
+            }
             _ => Err(ApiError::new(ErrorCode::BadRequest, "yurish bu o'yinga mos emas")),
         }
     }
@@ -696,7 +702,12 @@ impl TableState {
     /// Qo'l yopilgan bo'lsa, ko'rsatish pauzasini boshlaydi.
     fn hold_after(&mut self, closed: bool, now: Instant) {
         if closed {
-            self.hold_until = Some(now + self.timing.trick_pause);
+            // Durakda yig'ish yo'q (kartalar «Bito» ga yoki oluvchiga uchadi): pauza qisqaroq.
+            let pause = match self.game {
+                Some(Game::Durak(_)) => self.timing.trick_pause * 4 / 5,
+                _ => self.timing.trick_pause,
+            };
+            self.hold_until = Some(now + pause);
         }
     }
 

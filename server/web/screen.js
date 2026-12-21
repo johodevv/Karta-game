@@ -20,12 +20,15 @@
 
   const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight };
 
-  // Telegram xavfsiz chegaralari (to'liq ekranda: tizim paneli va Telegram tugmalari).
+  // Telegram xavfsiz chegaralari. sys: tizim paneli va kesiklar (butun chet bo'ylab);
+  // tg: Telegram'ning to'liq ekrandagi tugmalari (faqat tepa burchaklarda turadi).
   function insets() {
     const a = (tg && tg.safeAreaInset) || {};
     const c = (tg && tg.contentSafeAreaInset) || {};
-    const g = (k) => (a[k] || 0) + (c[k] || 0);
-    return { top: g("top"), right: g("right"), bottom: g("bottom"), left: g("left") };
+    const k = ["top", "right", "bottom", "left"];
+    const sys = {}, all = {};
+    for (const n of k) { sys[n] = a[n] || 0; all[n] = (a[n] || 0) + (c[n] || 0); }
+    return { sys, all };
   }
 
   let locked = false;
@@ -48,11 +51,12 @@
     st.setProperty("--vh", h / 100 + "px");
     const p = insets();
     // Burilganda ekranning o'ng cheti ilovaning tepasi, tepa cheti ilovaning chapi bo'ladi.
-    const L = rot ? { t: p.right, r: p.bottom, b: p.left, l: p.top } : { t: p.top, r: p.right, b: p.bottom, l: p.left };
-    st.setProperty("--sx-t", L.t + "px");
-    st.setProperty("--sx-r", L.r + "px");
-    st.setProperty("--sx-b", L.b + "px");
-    st.setProperty("--sx-l", L.l + "px");
+    const map = (q) => rot ? { t: q.right, r: q.bottom, b: q.left, l: q.top } : { t: q.top, r: q.right, b: q.bottom, l: q.left };
+    const A = map(p.all), Y = map(p.sys);
+    for (const e of ["t", "r", "b", "l"]) {
+      st.setProperty("--sx-" + e, A[e] + "px");
+      st.setProperty("--sy-" + e, Y[e] + "px");
+    }
     // Telefon haqiqatan yotiq: qulflaymiz, tasodifan tik bo'lib qolmasin.
     if (v8 && !rot && W > H && !locked && tg.lockOrientation) {
       try { tg.lockOrientation(); locked = true; } catch { /* eski Telegram */ }

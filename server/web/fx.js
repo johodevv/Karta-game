@@ -52,13 +52,16 @@
     const to = rectOf(el);
     if (!visible(from) || !visible(to)) return;
     const key = el.dataset.v || el.dataset.c;
-    if (key) inflight.set(key, performance.now() + (opts.dur || 380) + (opts.delay || 0));
+    const t0 = performance.now() + (opts.delay || 0);
+    if (key) inflight.set(key, { start: t0, end: t0 + (opts.dur || 380), from, opts });
     const a = center(from), b = center(to);
     const s = Math.max(0.35, Math.min(1.6, from.width / to.width));
     const rot = opts.rot ?? 0;
     el.classList.remove("enter");
+    const start = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s}) rotate(${rot}deg)`;
     el.animate([
-      { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s}) rotate(${rot}deg)`, opacity: opts.fade ? 0 : 1 },
+      // pop: navbatini kutayotgan karta dasta ustida ko'rinmaydi, uchish boshida paydo bo'ladi.
+      ...(opts.pop ? [{ transform: start, opacity: 0 }, { offset: 0.06, transform: start, opacity: 1 }] : [{ transform: start, opacity: opts.fade ? 0 : 1 }]),
       { offset: 0.75, transform: `translate(0, 0) scale(1.06) rotate(0deg)`, opacity: 1 },
       { transform: "none", opacity: 1 },
     ], { duration: opts.dur || 380, delay: opts.delay || 0, easing: "cubic-bezier(.2,.8,.25,1)", fill: "backwards" });
@@ -70,6 +73,13 @@
   const thrown = new Map(); // kalit -> { end, box }
   // Sudrab qo'yilgan karta: uchish qo'ldan emas, qo'yilgan joydan boshlanadi.
   const drops = new Map(); // kalit -> { rect, at }
+  // Kesilgan qo'l ko'rsatilayotgan yoki karta tarqatilayotgan payt: o'yinchi kutadi.
+  function busy() {
+    const now = performance.now();
+    if (document.documentElement.dataset.sweep === "show") return true;
+    for (const f of inflight.values()) if (f.start > now) return true;
+    return false;
+  }
   function noteDrop(key, rect) { if (key && rect) drops.set(key, { rect, at: performance.now() }); }
   function throwIn(el, from, opts) {
     const key = el.dataset.c;
@@ -190,6 +200,11 @@
     // Durakda stoldagi kartalarni olgan raqib (kartalari ko'paygan va stol bo'shagan).
     if (ctx.game === "durak" && snap.felt.size && !game.querySelector(".felt [data-c]")) taker = gained.find((g) => g.k !== String(ctx.you) && g.d >= snap.felt.size) || null;
 
+    // Vaqtlar (Burkozeldagidek shoshilmasdan): kesilgan qo'l ko'rinib turadi, g'olibga yig'iladi,
+    // shundan keyin dastadan qo'llar birin-ketin to'ldiriladi. Server ham shuncha kutadi (trick_pause).
+    const sweeping = !!(game.querySelector(".stack.past") && snap.stackLive && ctx.winnerSeat != null);
+    const SHOW = 2500, SWEEP = 520, STEP = 170, HOLD_D = 900; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
+
     // 1. Stolga yangi tushgan kartalar: o'z qo'limdan yoki raqib joyidan uchib keladi.
     // 0. Oldingi renderda uchib turgan kartalar uchishni shu joyidan davom ettiradi.
     const now = performance.now();
@@ -200,12 +215,13 @@
     }
     for (const el of game.querySelectorAll(".hand .card[data-v]")) {
       const key = el.dataset.v;
-      const end = inflight.get(key);
-      if (!end || end <= now) continue;
+      const f = inflight.get(key);
+      if (!f || f.end <= now) continue;
+      if (f.start > now) { flyIn(el, f.from, { ...f.opts, delay: f.start - now }); resumed.add(key); continue; } // hali navbati kelmagan
       const was = snap.hand.get(key) || (snap.felt.get(key) || {}).rect;
-      if (was) { flyIn(el, was, { dur: Math.max(140, end - now) }); resumed.add(key); }
+      if (was) { flyIn(el, was, { dur: Math.max(140, f.end - now) }); resumed.add(key); }
     }
-    for (const [k, end] of inflight) if (end <= now) inflight.delete(k);
+    for (const [k, f] of inflight) if (f.end <= now) inflight.delete(k);
 
     const felt = [...game.querySelectorAll(".felt [data-c]")];
     const newKeys = new Set();
@@ -232,31 +248,34 @@
         let to = null;
         if (ctx.game === "durak" && taker) to = seatRect(taker.k);
         else if (ctx.game === "bura") return; // Bura: oldingi qo'l allaqachon olib ketilgan, shunchaki almashtiriladi
-        flyOut(v.html, v.rect, to, { delay: i * 35, dur: to ? 480 : 560 });
+        flyOut(v.html, v.rect, to, { delay: HOLD_D + i * 35, dur: to ? 480 : 560 }); // avval nima yopilgani ko'rinib tursin
       });
     }
 
     // 3. Qo'limga yangi kelgan kartalar: kolodadan tarqatiladi (olingan kartalar yuqorida uchadi).
     const handEls = [...game.querySelectorAll(".hand .card[data-v]")];
     const fresh = handEls.filter((el) => !snap.hand.has(el.dataset.v) && !snap.felt.has(el.dataset.v) && !resumed.has(el.dataset.v));
+    const showFor = SHOW + (flew ? 460 : 0);
+    // Qachon tarqatiladi: Burada qo'l yig'ilgandan keyin, Durakda stol tozalangandan keyin.
+    const dealAt = sweeping ? showFor + SWEEP + 80 : gone.length ? HOLD_D + 640 : 120;
+    let k = 0;
     if (deck && fresh.length && fresh.length < handEls.length + 1) {
-      fresh.forEach((el, i) => flyIn(el, deck, { rot: -20, delay: 120 + i * 90, dur: 420 }));
+      fresh.forEach((el) => flyIn(el, deck, { rot: -20, delay: dealAt + (k++) * STEP, dur: 440, pop: true }));
     }
     // Raqiblarga ham kolodadan tarqatish (stoldan olmagan bo'lsa).
     if (deck) {
       const any = game.querySelector(".hand .card") || game.querySelector(".tcard");
       const size = any ? { w: any.offsetWidth * 0.8, h: any.offsetHeight * 0.8 } : { w: 50, h: 72 };
-      let k = 0;
       for (const g of gained) {
         if (g.k === String(ctx.you) || g === taker) continue;
         const to = seatRect(g.k);
-        for (let j = 0; j < Math.min(g.d, 6); j++) dealBack(deck, to, 120 + (k++) * 90, size);
+        for (let j = 0; j < Math.min(g.d, 6); j++) dealBack(deck, to, dealAt + (k++) * STEP, size);
       }
     }
 
     // 4. Bura: qo'l tugadi, kartalar g'olib tomonga supuriladi, stolda xira «oxirgi qo'l» qoladi.
     // Holat <html data-sweep> da turadi, shuning uchun keyingi render ham uni buzmaydi.
-    if (game.querySelector(".stack.past") && snap.stackLive && ctx.winnerSeat != null) {
+    if (sweeping) {
       const html = document.documentElement;
       const seat = ctx.winnerSeat;
       clearTimeout(sweepTimer);
@@ -269,7 +288,7 @@
         }
         html.dataset.sweep = "hide";
         sweepTimer = setTimeout(() => { delete html.dataset.sweep; }, 560);
-      }, flew ? 1500 : 1300); // hamma kim nima bilan kesganini ko'rib olsin (server ham shuncha kutadi)
+      }, showFor); // hamma kim nima bilan kesganini ko'rib olsin
     }
   }
 
@@ -356,5 +375,5 @@
     setTimeout(() => w.remove(), 650);
   }, { passive: true });
 
-  window.FX = { capture, empty, play, confetti, coins, countTo, bump, noteDrop };
+  window.FX = { capture, empty, play, confetti, coins, countTo, bump, noteDrop, busy };
 })();
