@@ -14,7 +14,8 @@ index.html faylini brauzerda oching. Server ishlab turgan kompyuterda http://127
 4. O‘tkazish variantida 8♣ ni tanlang va «O‘tkazish»ni bosing. Bu qisqa namunaviy yurish.
 5. «Onlayn» oynasida chapdagi reytingni, o‘ngdagi ochiq/yopiq stol ko‘rinishlarini va yangi stol yaratishni ko‘ring.
 6. 4 o‘rinli xonada namuna do‘stlarini qo‘shing. Tilni o‘zgartirganda xona saqlanadi.
-7. O‘yin stolidagi uy belgisidan menyu va qoidalarni, aloqa belgisidan qayta ulanishni ko‘ring.
+7. Bura sozlamasida jarima chegarasini (6, 8, 12) tanlang. 4 o‘yinchida «Juftlikda · 2×2» hisobini yoqing. Yopiq tashlashda raqib javobi orqasi bilan tushadi.
+8. O‘yin stolidagi uy belgisidan menyu va qoidalarni, aloqa belgisidan qayta ulanishni ko‘ring.
 
 **Kartalar** — 36 ta to‘liq SVG yuz. 6, 7, 8, 9, 10 kartalaridagi belgilar to‘liq chizilgan. J, Q va K an’anaviy ikki tomonlama suratga ega. Koloda alohida koloda.html sahifasida ko‘riladi. Grafikalar mahalliy fayllardan ochiladi.
 
