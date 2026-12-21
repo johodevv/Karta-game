@@ -332,12 +332,20 @@ async fn admin_flow(bank: Bank) {
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id && t.done));
     assert_eq!(bank.channel(ch.id).await.unwrap().unwrap().claimed, 1);
 
-    bank.set_channel(ch.id, false, 500).await.unwrap();
+    // Majburiy: yoqilgan va belgilanganlar ro'yxatda; `None` belgini o'zgartirmaydi.
+    assert!(bank.required_channels().await.unwrap().is_empty());
+    bank.set_channel(ch.id, true, 1_000, Some(true)).await.unwrap();
+    assert_eq!(bank.required_channels().await.unwrap().iter().map(|c| c.id).collect::<Vec<_>>(), vec![ch.id]);
+    bank.set_channel(ch.id, true, 1_000, None).await.unwrap();
+    assert!(bank.channel(ch.id).await.unwrap().unwrap().required);
+
+    bank.set_channel(ch.id, false, 500, None).await.unwrap();
+    assert!(bank.required_channels().await.unwrap().is_empty(), "o'chirilgan kanal majburiy emas");
     let other = ids.player();
     bank.ensure_player(&other, None, NOW).await.unwrap();
     assert!(!bank.tasks(other.id).await.unwrap().iter().any(|t| t.id == ch.id), "o'chirilgani ko'rinmaydi");
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
-    assert_eq!(bank.set_channel(-5, true, 1).await, Err(BankError::NotFound));
+    assert_eq!(bank.set_channel(-5, true, 1, None).await, Err(BankError::NotFound));
 
     let s = bank.stats().await.unwrap();
     assert!(s.tasks_total >= 1 && s.minted_total >= 3 * WELCOME_BONUS + 1_000);

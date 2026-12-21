@@ -515,7 +515,10 @@ svg { display: block; }
 .standings .grow { flex: 1; }
 .result-hero { text-align: center; font-family: var(--serif); font-size: 26px; color: var(--gold); text-shadow: 0 2px 0 #5a3a12, 0 4px 12px #000; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .result-hero.lose { color: #e8b8a8; }
-.result-coins { display: flex; justify-content: center; }
+.result-coins { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.result-coins small { font-size: 12px; opacity: .85; text-align: center; }
+.result-coins.lose .delta { background: #ef444426; border-color: #fda4af88; font-size: 26px; }
+.result-coins.win .delta { background: #22c55e26; border-color: #86efac88; font-size: 26px; }
 .result-coins .delta { padding: 6px 18px; border-radius: 22px; background: #ffffff14; border: 1px solid #ffffff40; }
 .delta { font-family: var(--serif); font-size: 22px; }
 .delta .coins { color: inherit; }
@@ -897,3 +900,14 @@ html.rot #app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-b
 @keyframes minePulseT { 50% { transform: scale(1.04); } }
 .ava.turn { animation: none; box-shadow: 0 0 0 3px #fff, 0 0 22px #ffd36b; }
 .game .card { contain: layout paint; }
+
+/* Onlayn stol to'ldi: o'yin boshlanishigacha 5-4-3-2-1 */
+.startcount { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 4px 0; }
+.startcount small { font-size: 13px; }
+.startcount b { font-family: var(--serif); font-size: 58px; margin: 2px 0 4px; line-height: 1; color: #ffd36b; text-shadow: 0 0 24px #ffb30099, 0 3px 0 #7a4a00; }
+.startcount b.beat { animation: countBeat .9s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes countBeat { 0% { transform: scale(1.8); opacity: 0; } 35% { transform: scale(1); opacity: 1; } 100% { transform: scale(.92); opacity: .9; } }
+
+/* Yozuvlar fon rasmlari (karta yelpig'ichlari) ustida yo'qolib ketmasin */
+.home-top .who { background: #1e1510d9; padding: 4px 12px 4px 4px; border-radius: 22px; border: 1px solid #f1ce7944; }
+.screen h3, .screen .sec-h { text-shadow: 0 1px 3px #000, 0 0 10px #000a; }

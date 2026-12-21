@@ -411,3 +411,32 @@ fn random_series_finish() {
         }
     }
 }
+
+#[test]
+fn combination_cards_lead_together_even_mixed_suits() {
+    // Kozir ♠. 0-o'rinda Moskva (A♠ A♥ A♦ va K♦): uch tuz birga tashlanadi.
+    let deck = deck_with(&[["AS", "AH", "AD", "KD"], ["6C", "7C", "8C", "9C"]], "10S");
+    let mut deal = Deal::new(two(false), deck.clone(), Some(0)).unwrap();
+    assert_eq!(Combination::ThreeAces.cards(&cs(&["AS", "AH", "AD", "KD"])), cs(&["AS", "AH", "AD"]));
+    let events = deal.play(0, &cs(&["AH", "AS", "AD"])).unwrap();
+    assert_eq!(events, vec![Event::Led { seat: 0, count: 3, combination: Some(Combination::ThreeAces) }]);
+    // Kombinatsiyadan tashqari aralash mast bo'lmaydi.
+    let mut deal = Deal::new(two(false), deck, Some(0)).unwrap();
+    assert_eq!(deal.play(0, &cs(&["AH", "KD"])), Err(BuraError::MixedSuits));
+    // To'rt konca: to'rtalasi birga.
+    let deck = deck_with(&[["AC", "10H", "AD", "10S"], ["6C", "7C", "8C", "9C"]], "QS");
+    let mut deal = Deal::new(two(false), deck, Some(0)).unwrap();
+    assert!(deal.play(0, &cs(&["AC", "10H", "AD", "10S"])).is_ok());
+}
+
+#[test]
+fn bot_leads_whole_combination() {
+    use kartaxona_core::bot::bura_move;
+    let deck = deck_with(&[["AS", "AH", "AD", "KD"], ["6C", "7C", "8C", "9C"]], "10S");
+    let deal = Deal::new(two(false), deck, Some(0)).unwrap();
+    let mut mv = bura_move(&deal.view(0)).unwrap();
+    mv.sort_by_key(|c| c.to_string());
+    let mut want = cs(&["AS", "AH", "AD"]);
+    want.sort_by_key(|c| c.to_string());
+    assert_eq!(mv, want, "bot Moskvani uch tuz bilan yuradi, tuz va qirol bilan emas");
+}

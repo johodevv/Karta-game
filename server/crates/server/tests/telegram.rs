@@ -263,6 +263,24 @@ async fn channel_tasks_pay_once_for_members() {
     send(&mut guest, json!({"type": "admin_add_channel", "chat": "@kanal_test", "reward": 5})).await;
     assert_eq!(recv(&mut guest, "admin").await["code"], "forbidden");
 
+    // Majburiy kanal: a'zo bo'lmagan o'yinchi stol ocholmaydi va ro'yxatni ko'radi; ega tekshirilmaydi.
+    let table = json!({"type": "create_table", "game": "bura", "mode": "bot", "players": 2});
+    send(&mut guest, table.clone()).await;
+    assert_eq!(recv(&mut guest, "state").await["type"], "state", "majburiy kanal yo'q: o'ynaydi");
+    send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 1000, "required": true}))
+        .await;
+    assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);
+    send(&mut guest, table.clone()).await;
+    let must = recv(&mut guest, "must_join").await;
+    assert_eq!(must["type"], "must_join");
+    assert_eq!(must["channels"][0]["link"], "https://t.me/kanal_test");
+    assert_eq!(recv(&mut guest, "state").await["code"], "not_member");
+    send(&mut owner, table).await;
+    assert_eq!(recv(&mut owner, "state").await["type"], "state");
+    // `required` berilmasa belgi o'zgarmaydi.
+    send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 900})).await;
+    assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);
+
     // O'chirilgan kanal vazifalarda ko'rinmaydi.
     send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": false, "reward": 1000})).await;
     let panel = recv(&mut owner, "admin").await;

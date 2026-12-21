@@ -107,6 +107,11 @@ impl Registry {
         self.tables.lock().expect("qulf").get(code).map(|e| e.tx.clone())
     }
 
+    /// Stol o'yinchi kutyaptimi (yangi o'rin olinadi) yoki o'yin ketyaptimi.
+    pub fn stage(&self, code: &str) -> Option<Stage> {
+        self.tables.lock().expect("qulf").get(code).map(|e| e.summary.borrow().stage)
+    }
+
     pub fn remove(&self, code: &str) {
         self.tables.lock().expect("qulf").remove(code);
     }

@@ -1,5 +1,6 @@
 //! HTTP marshrutlari.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, State};
@@ -32,6 +33,8 @@ pub struct AppState {
     pub online: std::sync::atomic::AtomicI64,
     pub hub: Arc<Hub>,
     pub tours: Tours,
+    /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (Telegram'ga har safar so'ramaslik uchun).
+    pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -59,6 +62,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         online: Default::default(),
         hub,
         tours,
+        members: Default::default(),
     })
 }
 

@@ -144,6 +144,9 @@ pub enum ClientMsg {
         id: i64,
         active: bool,
         reward: i64,
+        /// Majburiy kanal. Berilmasa o'zgarmaydi.
+        #[serde(default)]
+        required: Option<bool>,
     },
     /// Turnirlar ro'yxati.
     Tours,
@@ -241,6 +244,11 @@ pub enum ServerMsg {
         id: i64,
         reward: i64,
         balance: i64,
+    },
+    /// O'ynash uchun avval shu kanal yoki guruhlarga qo'shilish kerak.
+    /// Keyin `not_member` xatosi keladi.
+    MustJoin {
+        channels: Vec<Task>,
     },
     Admin {
         role: Role,
@@ -417,6 +425,9 @@ pub struct TableView {
     pub combo_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub combo_warn_ms: Option<u64>,
+    /// Onlayn stol to'ldi: o'yin shuncha millisekunddan keyin boshlanadi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_in_ms: Option<u64>,
     /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
     /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
     pub result: Option<Vec<Option<i64>>>,

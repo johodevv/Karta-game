@@ -76,6 +76,63 @@
 
   window.KXV = { V, rect, pt, layout, w: () => V.w, h: () => V.h };
 
+  // Burilgan ilovada brauzer barmoq bilan surishni tanimaydi (sahifa 90° burilgan):
+  // ro'yxatlarni o'zimiz suramiz, qo'yib yuborilganda inersiya bilan sekinlashadi.
+  (function touchScroll() {
+    let el = null, last = null, vx = 0, vy = 0, lt = 0, moved = false, raf = 0;
+    const canScroll = (e, ax) => {
+      const cs = getComputedStyle(e);
+      return ax === "y"
+        ? /(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 1
+        : /(auto|scroll)/.test(cs.overflowX) && e.scrollWidth > e.clientWidth + 1;
+    };
+    const find = (t, ax) => {
+      for (let e = t; e && e !== document.body; e = e.parentElement) {
+        if (e.classList && e.classList.contains("game")) return null;
+        if (canScroll(e, ax)) return e;
+      }
+      return null;
+    };
+    addEventListener("touchstart", (ev) => {
+      cancelAnimationFrame(raf);
+      if (!V.rot || ev.touches.length !== 1) { el = null; return; }
+      const t = ev.touches[0];
+      last = pt(t.clientX, t.clientY); lt = performance.now(); vx = vy = 0; moved = false;
+      el = ev.target;
+    }, { passive: true, capture: true });
+    addEventListener("touchmove", (ev) => {
+      if (!V.rot || !el || ev.touches.length !== 1) return;
+      const t = ev.touches[0];
+      const q = pt(t.clientX, t.clientY);
+      const dx = q.x - last.x, dy = q.y - last.y;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < 6) return;
+        const ax = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
+        const s = find(el, ax);
+        if (!s) { el = null; return; }
+        el = s; el._ax = ax; moved = true;
+      }
+      const now = performance.now(), dt = Math.max(1, now - lt);
+      if (el._ax === "y") { el.scrollTop -= dy; vy = 0.8 * vy + 0.2 * (-dy / dt); }
+      else { el.scrollLeft -= dx; vx = 0.8 * vx + 0.2 * (-dx / dt); }
+      last = q; lt = now;
+      if (ev.cancelable) ev.preventDefault();
+    }, { passive: false, capture: true });
+    addEventListener("touchend", () => {
+      if (!V.rot || !el || !moved) { el = null; return; }
+      const s = el, ax = s._ax;
+      let v = ax === "y" ? vy : vx, prev = performance.now();
+      el = null;
+      const step = (now) => {
+        const dt = now - prev; prev = now;
+        if (ax === "y") s.scrollTop += v * dt; else s.scrollLeft += v * dt;
+        v *= Math.pow(0.995, dt);
+        if (Math.abs(v) > 0.02) raf = requestAnimationFrame(step);
+      };
+      if (Math.abs(v) > 0.05) raf = requestAnimationFrame(step);
+    }, { passive: true, capture: true });
+  })();
+
   // Telegram sarlavhasi (qora qism) o'rniga to'liq ekran. Birinchi urinish
   // o'tmasa, o'yinchi ekranga birinchi tekkanda yana so'raladi.
   function full() {

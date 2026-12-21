@@ -235,6 +235,8 @@
 
   function send(msg) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    // Majburiy kanalga qo'shilgach shu so'rov qayta yuboriladi.
+    if (["create_table", "join_table", "join_tour"].includes(msg.type)) S.lastPlay = msg;
     ws.send(JSON.stringify(msg));
     return true;
   }
@@ -300,6 +302,8 @@
       }
       case "balance":
         if (S.screen === "shop" && S.wallet && m.balance < S.wallet.balance) toast(t("bought"));
+        // Stolga o'tirganda tikish yechiladi: buni aniq aytamiz.
+        else if (S.table && S.table.stake && S.table.stage !== "finished" && S.wallet && m.balance < S.wallet.balance) toast(t("stake_held", { n: fmt(S.wallet.balance - m.balance) }));
         if (S.wallet) S.wallet.balance = m.balance; else setWallet({ balance: m.balance, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
         render();
         break;
@@ -347,6 +351,11 @@
         break;
       }
       case "chat": onChat(m); break;
+      case "must_join":
+        S.modal = { kind: "mustjoin", channels: m.channels || [] };
+        haptic("medium");
+        render();
+        break;
       case "task_done":
         if (S.wallet) S.wallet.balance = m.balance;
         toast(t("task_got", { n: fmt(m.reward) }));
@@ -541,15 +550,17 @@
     }
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
-    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable"].includes(m.code)) {
+    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
       if (S.table && S.table.code === S.pendingJoin.code) clearTable();
       if (silent || S.pendingJoin.code === store.get("table")) store.del("table");
       S.pendingJoin = null;
-      if (!silent) toast(errText(m), true);
+      if (!silent && !(m.code === "not_member" && S.modal && S.modal.kind === "mustjoin")) toast(errText(m), true);
       render();
       return;
     }
+    // Majburiy kanal oynasi o'zi tushuntiradi.
+    if (m.code === "not_member" && S.modal && S.modal.kind === "mustjoin") { render(); return; }
     haptic("error");
     // Admin xatolari server matni bilan (sababi aniq ko'rinsin).
     const raw = ["admin", "tour", "tours"].includes(S.screen) && ["bad_request", "not_found", "forbidden", "unavailable", "limit", "started", "full"].includes(m.code);
@@ -601,6 +612,8 @@
       S.deadlineAt = 0;
     }
     S.deadlineKey = key;
+    // Onlayn stol to'ldi: o'yin boshlanishigacha sanoq.
+    S.startAt = tbl.stage === "waiting" && tbl.start_in_ms != null ? performance.now() + tbl.start_in_ms : 0;
 
     // Tanlangan kartalar hali qo'lda bo'lsa qoladi.
     const hand = myHand(tbl);
@@ -763,6 +776,31 @@
   // keyin kartalarni o'zi yuradi: e'lon shu oraliqda turadi va kartalar yurilganda yo'qoladi.
   // Stol o'rtasida keyin «★ Bura» yozuvi qoladi.
   let comboTimer = 0;
+
+  // Bura kombinatsiyalari (server qoidasi bilan bir xil, core/bura/deal.rs Combination::of):
+  // Bura — to'rtta kozir, Molodka — kozir bo'lmagan bir mastdan to'rt karta,
+  // Moskva — kozir tuzi bor uch tuz, tuz va o'nliklar — to'rttalasi A yoki 10.
+  function comboOf(hand, trumpSuit) {
+    if (!hand || hand.length !== 4) return null;
+    if (hand.every((c) => suit(c) === trumpSuit)) return "four_trumps";
+    if (hand.every((c) => suit(c) === suit(hand[0]))) return "molodka";
+    const aces = hand.filter((c) => rank(c) === "A");
+    if (aces.length >= 3 && aces.some((c) => suit(c) === trumpSuit)) return "three_aces";
+    if (hand.every((c) => rank(c) === "A" || rank(c) === "10")) return "aces_and_tens";
+    return null;
+  }
+
+  // Kombinatsiya bilan birga tashlanadigan kartalar (core Combination::cards bilan bir xil):
+  // Moskvada tuzlar, qolganlarida butun qo'l. Har xil mastda bo'lsa ham bitta yurish.
+  function comboCards(hand, trumpSuit) {
+    const k = comboOf(hand, trumpSuit);
+    if (!k) return null;
+    return k === "three_aces" ? hand.filter((c) => rank(c) === "A") : hand.slice();
+  }
+  const sameSet = (a, b) => !!a && !!b && a.length === b.length && a.every((c) => b.includes(c));
+
+  // Kombinatsiya chiqqanda stol ustida katta e'lon: raqib yurganda ham, o'zimizda bo'lganda ham.
+  // Har bir holat bir marta ko'rsatiladi.
   function comboAnnounce(tbl) {
     const g = buraView(tbl);
     const d = g && tbl.stage === "playing" ? g.deal : null;
@@ -1083,6 +1121,7 @@
         <div class="grow"><b>${esc(c.title)}</b><small>${esc(t(c.kind === "channel" ? "task_channel" : "task_group"))} · ${c.username ? "@" + esc(c.username) : esc(c.link)} · ${esc(t("claimed", { n: c.claimed }))}</small>
         <div class="inline">${coin(c.reward)}
           <button class="btn slim" data-act="ch-reward" data-v="${c.id}">${esc(t("change"))}</button>
+          <button class="btn slim ${c.required ? "gold" : ""}" data-act="ch-required" data-v="${c.id}">${esc(t(c.required ? "required_on" : "required_off"))}</button>
           <button class="btn slim ${c.active ? "red" : "green"}" data-act="ch-toggle" data-v="${c.id}">${esc(t(c.active ? "disable" : "enable"))}</button></div></div>
       </div>`).join("") : `<div class="empty">${esc(t("no_channels"))}</div>`;
     return `<div class="panel"><div class="lbl">${esc(t("add_channel"))}</div>
@@ -1109,15 +1148,16 @@
       : (tbl.passing ? t("passing") : "");
     return `<div class="waitroom">
       <div class="topbar"><button class="rbtn" data-act="leave" aria-label="${esc(t("leave"))}">${ART.icon("back")}</button>
-        <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("waiting_players"))} <span class="suits">♥<span class="k">♠</span></span></h2>
+        <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t(tbl.start_in_ms != null ? "table_full" : "waiting_players"))} <span class="suits">♥<span class="k">♠</span></span></h2>
         <span style="width:44px"></span></div>
       <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
       <div class="seats-row">${seats}</div>
-      <div class="acts">
+      ${tbl.start_in_ms != null ? `<div class="startcount"><small>${esc(t("starts_in"))}</small><b data-start-count class="beat">${Math.max(1, Math.ceil(tbl.start_in_ms / 1000))}</b><small class="muted">${esc(t("starts_in_hint"))}</small></div>` : ""}
+      ${tbl.start_in_ms != null ? "" : `<div class="acts">
         <div class="frame codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div></div>
         ${tbl.tour ? `<div class="frame pad center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
           : `<button class="btn green big" data-act="invite">${I("share")}${esc(t("invite"))}</button>`}
-      </div>
+      </div>`}
       ${tbl.stake ? `<div class="chip">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}
     </div>`;
   }
@@ -1332,7 +1372,7 @@
     const b = buraView(tbl);
     if (!b || !isMyTurn(tbl) || b.deal.finished || !S.sel.length) return false;
     const trick = b.deal.trick;
-    if (!trick) return S.sel.length <= 4 && S.sel.every((c) => suit(c) === suit(S.sel[0]));
+    if (!trick) return (S.sel.length <= 4 && S.sel.every((c) => suit(c) === suit(S.sel[0]))) || sameSet(S.sel, comboCards(b.deal.hand, suit(b.deal.trump_card)));
     return S.sel.length === trick.plays[0].count;
   }
 
@@ -1582,6 +1622,13 @@
       <div class="txt small muted center">${esc(t("leave_confirm"))}</div>
       <button class="btn red" data-act="leave-yes">${I("close")}${esc(t("to_menu"))}</button>`;
     else if (m.kind === "result") body = resultSheet();
+    else if (m.kind === "mustjoin") body = `<div class="result-hero">📣</div><h2 class="center">${esc(t("must_join_title"))}</h2>
+      <div class="txt small center muted">${esc(t("must_join_text"))}</div>
+      <div class="list">${m.channels.map((x) => `<div class="row task"><div class="ava">${ART.icon(x.kind === "channel" ? "share" : "users")}</div>
+        <div class="grow"><b>${esc(x.title)}</b><small>${esc(t(x.kind === "channel" ? "task_channel" : "task_group"))}</small></div>
+        <button class="btn slim green" data-act="task-open" data-v="${esc(x.link)}">${esc(t(x.kind === "channel" ? "subscribe" : "join_group"))}</button></div>`).join("")}</div>
+      <button class="btn gold big" data-act="must-recheck">${esc(t("must_join_check"))}</button>
+      <button class="btn" data-act="close">${esc(t("back"))}</button>`;
     else if (m.kind === "wallet") body = walletSheet();
     else if (m.kind === "calendar") body = calendarSheet();
     else if (m.kind === "tournew") body = tourCreateSheet();
@@ -1663,7 +1710,8 @@
     if (tbl.stake && tbl.you != null) {
       const d = tbl.result ? tbl.result[tbl.you] : undefined;
       coins = d == null ? `<div class="center muted small">${esc(t(tbl.result ? "result_none" : "result_pending"))}</div>`
-        : `<div class="result-coins"><div class="delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div></div>`;
+        : `<div class="result-coins ${d > 0 ? "win" : d < 0 ? "lose" : ""}"><div class="delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div>
+            <small>${esc(t(d > 0 ? "res_won" : d < 0 ? "res_lost" : "res_back", { pot: fmt(tbl.stake * tbl.players) }))}${S.wallet ? " · " + esc(t("res_balance")) + ": " + fmt(S.wallet.balance) : ""}</small></div>`;
     }
     if (tbl.tour) {
       const won = tbl.tour.walkover && tbl.you != null && tbl.seats[tbl.you];
@@ -1790,6 +1838,15 @@
     league() { S.screen = "league"; send({ type: "league", game: S.leagueGame }); render(); },
     "league-game"(v) { S.leagueGame = v; send({ type: "league", game: v }); render(); },
     tasks() { S.screen = "tasks"; S.tasks = null; send({ type: "tasks" }); render(); },
+    "must-recheck"() {
+      S.modal = null;
+      if (S.lastPlay) {
+        if (S.lastPlay.type === "join_table") joinTable(S.lastPlay.code);
+        else send(S.lastPlay);
+      }
+      haptic("light");
+      render();
+    },
     "task-open"(v) {
       if (tg && tg.openTelegramLink && /^https:\/\/t\.me\//.test(v)) tg.openTelegramLink(v);
       else window.open(v, "_blank", "noopener");
@@ -1812,6 +1869,10 @@
       const reward = parseInt(S.form.reward, 10);
       if (!chat || !(reward >= 0)) { toast(t("fill_fields"), true); return; }
       send({ type: "admin_add_channel", chat, reward });
+    },
+    "ch-required"(v) {
+      const c = S.panel && S.panel.channels.find((x) => String(x.id) === String(v));
+      if (c) send({ type: "admin_set_channel", id: c.id, active: c.active, reward: c.reward, required: !c.required });
     },
     "ch-toggle"(v) {
       const c = S.panel.channels.find((x) => String(x.id) === v);
@@ -1917,7 +1978,11 @@
       const tbl = S.table;
       if (!tbl) return;
       const link = inviteLink(tbl.code);
-      const text = t("invite_text", { game: gameName(tbl.game), seated: tbl.seats.filter(Boolean).length, players: tbl.players });
+      const seated = tbl.seats.filter(Boolean).length;
+      const text = t("invite_text", {
+        game: gameName(tbl.game), stake: fmt(tbl.stake || 0), pot: fmt((tbl.stake || 0) * tbl.players),
+        free: Math.max(1, tbl.players - seated), hook: t(tbl.game === "durak" ? "invite_hook_durak" : "invite_hook_bura"),
+      });
       if (tg && tg.openTelegramLink && S.config.bot) {
         tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
       } else if (navigator.share) {
@@ -1972,6 +2037,9 @@
     if (b) {
       const trick = b.deal.trick;
       if (!trick) {
+        // Kombinatsiya (Moskva, to'rt konca, Molodka, Bura): uning kartalari birdan tanlanadi.
+        const combo = isMyTurn(tbl) ? comboCards(b.deal.hand, suit(b.deal.trump_card)) : null;
+        if (combo && combo.includes(c) && !S.sel.length) { S.sel = combo.slice(); render(); return; }
         // Yurish: bosilgan mastdagi hamma kartalar birdan tanlanadi (keyin keraksizini bosib olib tashlaysiz).
         if (S.sel.length && suit(S.sel[0]) === suit(c)) S.sel.push(c);
         else S.sel = b.deal.hand.filter((x) => suit(x) === suit(c)).slice(0, 4);
@@ -2050,8 +2118,9 @@
     const trick = b.deal.trick;
     const k = trick ? trick.plays[0].count : 0;
     // Tanlovdagi karta surilsa butun tanlov yuriladi; boshqa karta surilsa faqat o'zi (javobda yetishmagani qo'shiladi).
-    let cards = S.sel.includes(c) ? S.sel.slice() : !trick ? [c] : S.sel.concat(c).slice(-k);
-    if (!trick && cards.some((x) => suit(x) !== suit(cards[0]))) cards = [c];
+    const combo = !trick && isMyTurn(tbl) ? comboCards(b.deal.hand, suit(b.deal.trump_card)) : null;
+    let cards = S.sel.includes(c) ? S.sel.slice() : !trick ? (combo && combo.includes(c) && !S.sel.length ? combo.slice() : [c]) : S.sel.concat(c).slice(-k);
+    if (!trick && cards.some((x) => suit(x) !== suit(cards[0])) && !sameSet(cards, combo)) cards = [c];
     if (trick && cards.length !== k) { S.sel = cards; render(); toast(t("b_reply_hint", { k })); return; }
     S.sel = cards;
     handlers["bura-play"]();
@@ -2181,6 +2250,15 @@
       const id = el.dataset.tourLeft;
       const tr = (S.tour && S.tour.id === id && S.tour) || (S.tours || []).find((x) => x.id === id);
       if (tr) el.textContent = t("tour_starts", { t: leftText(tourLeft(tr)) });
+    }
+    const sc = $app.querySelector("[data-start-count]");
+    if (sc && S.startAt) {
+      const n = Math.max(1, Math.ceil((S.startAt - performance.now()) / 1000));
+      if (sc.textContent !== String(n)) {
+        sc.textContent = String(n);
+        sc.classList.remove("beat"); void sc.offsetWidth; sc.classList.add("beat");
+        sfx("chat"); haptic("light");
+      }
     }
     const w = $app.querySelector("[data-tour-wait]");
     if (w && S.table && S.table.tour) w.textContent = "🏆 " + t("tour_wait_opp", { s: tourWaitLeft(S.table) });

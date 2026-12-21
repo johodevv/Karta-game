@@ -112,7 +112,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `admin_find` | `query` | O‘yinchi qidirish: ID, `@username` yoki ism |
 | `admin_add`, `admin_remove` | `player` | Admin qo‘shish/olib tashlash (faqat ega) |
 | `admin_add_channel` | `chat`, `reward` | Kanal yoki guruh qo‘shish (`@nom`, `t.me/nom`, `-100…`). Bot kanalda admin, guruhda a’zo bo‘lishi kerak |
-| `admin_set_channel` | `id`, `active`, `reward` | Kanalni yoqish/o‘chirish, mukofotni o‘zgartirish |
+| `admin_set_channel` | `id`, `active`, `reward`, `required`? | Kanalni yoqish/o‘chirish, mukofotni o‘zgartirish, majburiy qilish (`required` berilmasa o‘zgarmaydi) |
 | `league` | `game` | Mavsum reytingi: o‘z o‘rni va eng yaxshi 50 |
 | `tours` | — | Turnirlar: rasmiylar va o‘zingiz qatnashgan yoki ochganlar |
 | `tour` | `id` | Bitta turnir (taklif havolasidagi ID bilan ham) |
@@ -150,6 +150,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `quest_done` | `id`, `reward`, `balance` |
 | `quest_ready` | `ready` (olinmagan mukofotlar soni), `new` (shu o‘yin bilan bajarilganlar). Kirishda (agar bor bo‘lsa) va o‘yin tugaganda |
 | `task_done` | `id`, `reward`, `balance` |
+| `must_join` | `channels` (vazifa ko‘rinishida) | O‘ynash uchun avval shu majburiy kanal/guruhlarga qo‘shilish kerak; ketidan `not_member` xatosi |
 | `admin` | `role` (`owner`/`admin`), `stats`, `admins`, `channels` |
 | `players` | Qidiruv natijasi |
 | `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
@@ -186,6 +187,7 @@ Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘z
 
 - `stage`: `waiting`, `playing`, `finished`.
 - `pending` — kimning yurishi kutilmoqda, `deadline_ms` — unga qolgan vaqt.
+- `start_in_ms` — onlayn stol to‘ldi, o‘yin shuncha millisekunddan keyin boshlanadi (5 s sanoq). Shu orada kimdir chiqsa maydon yo‘qoladi va stol yana o‘yinchi kutadi.
 - `game` — o‘yin turi (sozlama), `play` — o‘yin holati. Ular alohida kalitlar: avval ikkalasi `game` deb chiqib, JSON’da bitta kalit ikki marta takrorlanardi.
 - `play` Bura uchun: `deal_no`, `penalties`, `draw_debt`, `out` (seriyadan chiqqanlar), `deal` (o‘z qo‘li, boshqalarning karta soni, kozir, dasta, joriy yurish `trick`, oxirgi olingan yurish `last_trick`), `last_deal` (oxirgi tarqatish ochkolari va jarimalari), `standings` (tugaganda). Barcha o‘rin raqamlari stol o‘rinlari.
 - `play` Durak uchun: `view` (o‘z qo‘li, stol juftliklari, hujumchi, himoyachi, chegara, `taking`, `done`, `out`, `loser`).
@@ -226,7 +228,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 - Egalar `ADMIN_IDS` dan; ular adminlarni qo‘shadi va olib tashlaydi (`admins` jadvali). Egani panel orqali o‘chirib bo‘lmaydi.
 - Statistika: o‘yinchilar (jami, yangi, faol), o‘yinlar (`games` jadvali, har tugagan o‘yin), tangalar (hamyonlarda, muzlatilgan, komissiya, berilgan bonuslar), obunalar, hozir onlayn va ochiq stollar.
-- Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi.
+- Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi. Admin kanalni «Majburiy» qilsa (`channels.required`), o‘yinchi stol ochish, bo‘sh stolga o‘tirish va turnirga yozilishdan oldin unga a’zo bo‘lishi kerak (`must_join`). Tasdiqlangan a’zolik 15 daqiqa eslab qolinadi; Telegram xato bersa o‘yinchi to‘xtatilmaydi; egalar (`ADMIN_IDS`) va boshlangan o‘yinga qaytish tekshirilmaydi.
 
 ## Liga (`src/league.rs`)
 

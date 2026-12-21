@@ -43,6 +43,15 @@ impl Combination {
         }
         None
     }
+
+    /// Kombinatsiya bilan birga tashlanadigan kartalar: Moskvada tuzlar, qolganlarida butun qo'l.
+    /// Bu kartalar har xil mastda bo'lsa ham bitta yurish bo'ladi.
+    pub fn cards(self, hand: &[Card]) -> Vec<Card> {
+        match self {
+            Combination::ThreeAces => hand.iter().copied().filter(|c| c.rank == Rank::Ace).collect(),
+            _ => hand.to_vec(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,15 +262,20 @@ impl Deal {
     }
 
     fn lead(&mut self, seat: usize, cards: &[Card]) -> Result<Vec<Event>, BuraError> {
-        let suit = cards[0].suit;
-        if cards.iter().any(|c| c.suit != suit) {
-            return Err(BuraError::MixedSuits);
-        }
         let combination = if seat == self.turn {
             Combination::of(&self.hands[seat], self.trump())
         } else {
             self.combination_claimant().map(|(_, c)| c)
         };
+        let suit = cards[0].suit;
+        if cards.iter().any(|c| c.suit != suit) {
+            // Har xil mast faqat kombinatsiyaning o'zi bilan (Moskva: uch tuz, to'rt konca va h.k.).
+            let combo = combination.map(|c| c.cards(&self.hands[seat])).unwrap_or_default();
+            let same = combo.len() == cards.len() && cards.iter().all(|c| combo.contains(c));
+            if !same {
+                return Err(BuraError::MixedSuits);
+            }
+        }
         self.remove_from_hand(seat, cards);
         self.trick = Some(Trick {
             leader: seat,

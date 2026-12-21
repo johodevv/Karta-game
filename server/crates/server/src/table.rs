@@ -44,6 +44,9 @@ pub struct Timing {
     pub afk_takeover: u32,
     /// Turnir o'yiniga kelish uchun vaqt; kelmagan texnik mag'lub bo'ladi.
     pub tour_join: Duration,
+    /// Onlayn stol to'lgach o'yin boshlanishidan oldingi sanoq (5-4-3-2-1).
+    /// Shu orada kimdir chiqib ketsa sanoq to'xtaydi va yana o'yinchi kutiladi.
+    pub start_countdown: Duration,
 }
 
 impl Default for Timing {
@@ -58,6 +61,7 @@ impl Default for Timing {
             claim_window: Duration::from_millis(2200),
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
+            start_countdown: Duration::from_secs(5),
         }
     }
 }
@@ -186,6 +190,8 @@ pub struct TableState {
     /// Qo'l yopilgandan keyingi ko'rsatish pauzasi tugaydigan vaqt.
     hold_until: Option<Instant>,
     deadline: Option<Instant>,
+    /// Onlayn stol to'ldi: o'yin shu paytda boshlanadi (sanoq).
+    start_at: Option<Instant>,
     /// `deadline` qaysi kutish uchun qo'yilgan.
     deadline_for: Vec<usize>,
 }
@@ -266,6 +272,7 @@ impl TableState {
             combo_at: None,
             hold_until: None,
             deadline: None,
+            start_at: None,
             deadline_for: Vec::new(),
         })
     }
@@ -405,7 +412,13 @@ impl TableState {
         let free = self.seats.iter().position(Option::is_none).expect("can_join tekshirdi");
         self.seats[free] = Some(Seat::human(player.clone()));
         if self.seats.iter().all(Option::is_some) {
-            self.start(now);
+            let wait = self.timing.start_countdown;
+            if wait.is_zero() || self.settings.mode == TableMode::Bot {
+                self.start(now);
+            } else {
+                self.start_at = Some(now + wait);
+                self.touch(now);
+            }
         } else {
             self.touch(now);
         }
@@ -427,7 +440,11 @@ impl TableState {
     pub fn leave(&mut self, player_id: i64, now: Instant) -> Result<(), ApiError> {
         let i = self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
         match self.stage {
-            Stage::Waiting => self.seats[i] = None,
+            Stage::Waiting => {
+                self.seats[i] = None;
+                // Sanoq paytida chiqib ketdi: o'yin boshlanmaydi, yangi o'yinchi kutiladi.
+                self.start_at = None;
+            }
             Stage::Playing | Stage::Finished => {
                 let seat = self.seats[i].as_mut().expect("o'rin bor");
                 seat.left = true;
@@ -503,6 +520,7 @@ impl TableState {
             s.timeouts = 0;
         }
         self.stage = Stage::Playing;
+        self.start_at = None;
         self.result = None;
         self.settlement = None;
         let deck = self.shuffled_deck();
@@ -792,14 +810,14 @@ impl TableState {
             _ => None,
         };
         let join_by = self.tour.as_ref().filter(|_| self.stage == Stage::Waiting).map(|t| t.join_by);
-        [self.bot_at, self.combo_at, self.deadline, deal, join_by].into_iter().flatten().min()
+        [self.bot_at, self.combo_at, self.deadline, deal, join_by, self.start_at].into_iter().flatten().min()
     }
 
     /// Turnir o'yiniga vaqtida kelmaganlar: kelgani yutadi, hech kim
     /// kelmagan bo'lsa birinchi o'yinchi o'tadi (turnir to'xtab qolmasin).
     fn no_show(&mut self, now: Instant) -> bool {
         let Some(t) = &self.tour else { return false };
-        if self.stage != Stage::Waiting || now < t.join_by {
+        if self.stage != Stage::Waiting || now < t.join_by || self.start_at.is_some() {
             return false;
         }
         let seated: Vec<i64> = self.seats.iter().flatten().filter_map(Seat::player_id).collect();
@@ -814,6 +832,15 @@ impl TableState {
     /// Vaqti kelgan bitta ishni bajarish. Biror narsa o'zgargan bo'lsa `true`.
     pub fn tick(&mut self, now: Instant) -> bool {
         if self.no_show(now) {
+            return true;
+        }
+        if self.stage == Stage::Waiting && self.start_at.is_some_and(|t| t <= now) {
+            self.start_at = None;
+            if self.seats.iter().all(Option::is_some) {
+                self.start(now);
+            } else {
+                self.touch(now);
+            }
             return true;
         }
         if self.stage != Stage::Playing {
@@ -944,6 +971,7 @@ impl TableState {
             deadline_ms: self.deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64),
             combo_ms: self.combo_at.map(|d| d.saturating_duration_since(now).as_millis() as u64),
             combo_warn_ms: self.combo_at.map(|_| self.timing.claim_window.as_millis() as u64),
+            start_in_ms: self.start_at.map(|d| d.saturating_duration_since(now).as_millis() as u64),
             result: self.result.clone(),
             tour: self.tour.as_ref().map(|t| crate::protocol::TourRef {
                 id: t.tour.clone(),
@@ -1020,6 +1048,7 @@ mod tests {
             claim_window: Duration::from_millis(15),
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
+            start_countdown: Duration::ZERO,
         }
     }
 
@@ -1511,6 +1540,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn online_table_counts_down_and_stops_if_someone_leaves() {
+        let mut now = Instant::now();
+        let (ali, vali, gani) = (p(1, "Ali"), p(2, "Vali"), p(3, "Gani"));
+        let timing = Timing { start_countdown: Duration::from_secs(5), ..fast() };
+        let mut t = TableState::new("S".into(), settings(GameKind::Bura, 2, TableMode::Friends), &ali, timing, Some(1))
+            .unwrap();
+        t.join(&ali, now).unwrap();
+        t.join(&vali, now).unwrap();
+        assert_eq!(t.stage(), Stage::Waiting, "stol to'ldi, lekin avval sanoq");
+        assert_eq!(t.view(Some(1), now).start_in_ms, Some(5000));
+        assert_eq!(t.next_wake(), Some(now + Duration::from_secs(5)));
+        // Sanoq paytida Vali chiqib ketdi: o'yin boshlanmaydi.
+        now += Duration::from_secs(2);
+        t.leave(2, now).unwrap();
+        assert_eq!(t.view(Some(1), now).start_in_ms, None);
+        assert_eq!(t.next_wake(), None);
+        now += Duration::from_secs(4);
+        assert!(!t.tick(now));
+        assert_eq!(t.stage(), Stage::Waiting);
+        // Gani keldi: sanoq yangidan, 5 soniyadan keyin o'yin.
+        t.join(&gani, now).unwrap();
+        now += Duration::from_millis(4900);
+        t.tick(now);
+        assert_eq!(t.stage(), Stage::Waiting);
+        assert_eq!(t.view(Some(3), now).start_in_ms, Some(100));
+        now += Duration::from_millis(100);
+        assert!(t.tick(now));
+        assert_eq!(t.stage(), Stage::Playing);
+        assert_eq!(t.view(Some(3), now).start_in_ms, None);
     }
 
     #[test]

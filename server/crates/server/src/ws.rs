@@ -214,6 +214,48 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
     })
 }
 
+/// A'zolik tasdig'i shuncha vaqt eslab qolinadi.
+const MEMBER_TTL: Duration = Duration::from_secs(15 * 60);
+
+/// Majburiy kanal va guruhlar: o'yinchi hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
+/// Telegram javob bermasa (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi.
+async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
+    let Some(tg) = app.telegram.as_ref() else { return Ok(()) };
+    if app.owners.contains(&pid) {
+        return Ok(());
+    }
+    if app.members.lock().expect("qulf").get(&pid).is_some_and(|t| t.elapsed() < MEMBER_TTL) {
+        return Ok(());
+    }
+    let list = app.bank.required_channels().await?;
+    if list.is_empty() {
+        return Ok(());
+    }
+    let mut missing = Vec::new();
+    for ch in list {
+        match tg.is_member(ch.chat_id, pid).await {
+            Ok(true) => {}
+            Ok(false) => missing.push(crate::admin::Task {
+                id: ch.id,
+                kind: ch.kind,
+                title: ch.title,
+                link: ch.link,
+                reward: ch.reward,
+                done: false,
+            }),
+            Err(e) => tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi"),
+        }
+    }
+    if missing.is_empty() {
+        let mut m = app.members.lock().expect("qulf");
+        m.retain(|_, t| t.elapsed() < MEMBER_TTL);
+        m.insert(pid, std::time::Instant::now());
+        return Ok(());
+    }
+    conn.send(&ServerMsg::MustJoin { channels: missing });
+    Err(ApiError::new(ErrorCode::NotMember, "o'ynash uchun avval kanalga qo'shiling"))
+}
+
 fn telegram_down() -> ApiError {
     ApiError::new(ErrorCode::Unavailable, "Telegram bot ulanmagan")
 }
@@ -292,6 +334,7 @@ async fn handle(
             Ok(())
         }
         ClientMsg::JoinTour { id } => {
+            must_join(app, pid, conn).await?;
             app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
             let tour = app.tours.join(session.player.clone(), session.lang.clone(), tour_id(&id)?).await?;
             conn.send(&ServerMsg::Tour { tour });
@@ -414,9 +457,13 @@ async fn handle(
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }
-        ClientMsg::AdminSetChannel { id, active, reward } => {
+        ClientMsg::AdminSetChannel { id, active, reward, required } => {
             let r = need_role(app, pid, false).await?;
-            app.bank.set_channel(id, active, reward).await?;
+            app.bank.set_channel(id, active, reward, required).await?;
+            if required == Some(true) {
+                // Yangi majburiy kanal: hamma qaytadan tekshiriladi.
+                app.members.lock().expect("qulf").clear();
+            }
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }
@@ -438,6 +485,7 @@ async fn handle(
             if joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
+            must_join(app, pid, conn).await?;
             let (code, tx) = app.registry.create(settings, &session.player)?;
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);
@@ -449,6 +497,10 @@ async fn handle(
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
             let tx = app.registry.get(&code).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "stol topilmadi"))?;
+            // Yangi o'rin olishda tekshiriladi; boshlangan o'yinga qaytish to'xtatilmaydi.
+            if !joined.contains_key(&code) && app.registry.stage(&code) == Some(crate::protocol::Stage::Waiting) {
+                must_join(app, pid, conn).await?;
+            }
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);
             Ok(())

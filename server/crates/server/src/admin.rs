@@ -39,6 +39,8 @@ pub struct Channel {
     pub link: String,
     pub reward: i64,
     pub active: bool,
+    /// Majburiy: a'zo bo'lmagan o'yinchi stolga o'tira olmaydi.
+    pub required: bool,
     /// Mukofot olgan o'yinchilar soni.
     pub claimed: i64,
 }
@@ -125,7 +127,7 @@ fn query_parts(q: &str) -> (Option<i64>, String) {
 /// Statistika so'rovining 14 ta ustuni, `Stats` tartibida.
 type StatsRow = (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64);
 
-type ChannelRow = (i64, i64, String, String, Option<String>, String, i64, bool, i64);
+type ChannelRow = (i64, i64, String, String, Option<String>, String, i64, bool, i64, bool);
 
 fn channel_from(r: ChannelRow) -> Channel {
     Channel {
@@ -138,11 +140,12 @@ fn channel_from(r: ChannelRow) -> Channel {
         reward: r.6,
         active: r.7,
         claimed: r.8,
+        required: r.9,
     }
 }
 
 const CHANNELS_SQL: &str = "select c.id, c.chat_id, c.kind, c.title, c.username, c.link, c.reward, c.active,
-       (select count(*) from ledger l where l.key like 'task:' || c.id || ':%')::bigint
+       (select count(*) from ledger l where l.key like 'task:' || c.id || ':%')::bigint, c.required
      from channels c order by c.id";
 
 impl Bank {
@@ -331,6 +334,7 @@ impl Bank {
                             link: String::new(),
                             reward: 0,
                             active: true,
+                            required: false,
                             claimed: 0,
                         });
                         list.last_mut().expect("qo'shildi")
@@ -366,8 +370,15 @@ impl Bank {
         self.channel(id).await?.ok_or(BankError::NotFound)
     }
 
-    /// Kanalni yoqish/o'chirish va mukofotini o'zgartirish.
-    pub async fn set_channel(&self, id: i64, active: bool, reward: i64) -> Result<(), BankError> {
+    /// Kanalni yoqish/o'chirish, mukofotini o'zgartirish va majburiy qilish.
+    /// `required` berilmasa (eski mijoz) o'zgarmaydi.
+    pub async fn set_channel(
+        &self,
+        id: i64,
+        active: bool,
+        reward: i64,
+        required: Option<bool>,
+    ) -> Result<(), BankError> {
         let reward = reward.clamp(0, MAX_REWARD);
         match &self.store {
             Store::Memory(m) => {
@@ -375,21 +386,32 @@ impl Bank {
                 let c = m.admin.channels.iter_mut().find(|c| c.id == id).ok_or(BankError::NotFound)?;
                 c.active = active;
                 c.reward = reward;
+                if let Some(r) = required {
+                    c.required = r;
+                }
                 Ok(())
             }
             Store::Pg(pool) => {
-                let done = sqlx::query("update channels set active = $2, reward = $3 where id = $1")
-                    .bind(id)
-                    .bind(active)
-                    .bind(reward)
-                    .execute(pool)
-                    .await?;
+                let done = sqlx::query(
+                    "update channels set active = $2, reward = $3, required = coalesce($4, required) where id = $1",
+                )
+                .bind(id)
+                .bind(active)
+                .bind(reward)
+                .bind(required)
+                .execute(pool)
+                .await?;
                 if done.rows_affected() == 0 {
                     return Err(BankError::NotFound);
                 }
                 Ok(())
             }
         }
+    }
+
+    /// Majburiy (va yoqilgan) kanallar.
+    pub async fn required_channels(&self) -> Result<Vec<Channel>, BankError> {
+        Ok(self.channels().await?.into_iter().filter(|c| c.active && c.required).collect())
     }
 
     /// O'yinchi uchun faol vazifalar.

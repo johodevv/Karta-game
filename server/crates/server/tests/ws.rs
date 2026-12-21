@@ -34,6 +34,7 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             claim_window: Duration::from_millis(5),
             afk_takeover: 2,
             tour_join: Duration::from_millis(1500),
+            start_countdown: Duration::ZERO,
         },
         max_tables: 10,
         admin_ids: vec![-1],

@@ -37,15 +37,9 @@ pub fn bura_move(view: &DealView) -> Option<Vec<Card>> {
             if view.turn != me && !claim {
                 return None;
             }
-            if claim || bura_combo(&view.hand, trump) {
-                // Kombinatsiya bilan eng ko'p kartali mastdan yuradi.
-                let suit = view
-                    .hand
-                    .iter()
-                    .map(|c| c.suit)
-                    .max_by_key(|s| view.hand.iter().filter(|c| c.suit == *s).count())
-                    .expect("qo'l bo'sh emas");
-                return Some(view.hand.iter().copied().filter(|c| c.suit == suit).collect());
+            if let Some(combo) = bura::Combination::of(&view.hand, trump) {
+                // Kombinatsiya bilan uning kartalari birga tashlanadi (Moskva: uch tuz, to'rt konca: hammasi).
+                return Some(combo.cards(&view.hand));
             }
             let card = *view.hand.iter().min_by_key(|c| cheapness(**c, trump)).expect("qo'l bo'sh emas");
             Some(vec![card])
@@ -81,10 +75,6 @@ pub fn bura_move(view: &DealView) -> Option<Vec<Card>> {
             Some(hand[..k].to_vec())
         }
     }
-}
-
-fn bura_combo(hand: &[Card], trump: Suit) -> bool {
-    bura::Combination::of(hand, trump).is_some()
 }
 
 fn durak_value(card: Card, trump: Suit) -> (bool, crate::card::Rank) {
