@@ -1,0 +1,107 @@
+//! HTTP marshrutlari.
+
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::json;
+use tower_http::services::ServeDir;
+use tower_http::trace::TraceLayer;
+
+use crate::auth::AuthConfig;
+use crate::bank::Bank;
+use crate::config::Config;
+use crate::hub::Hub;
+use crate::registry::Registry;
+use crate::telegram::{same_secret, Telegram, Update};
+use crate::tour::{Deps, Tours};
+use crate::ws;
+
+pub struct AppState {
+    pub auth: AuthConfig,
+    pub registry: Arc<Registry>,
+    pub telegram: Option<Arc<Telegram>>,
+    pub bank: Bank,
+    /// `ADMIN_IDS`: egalar.
+    pub owners: Vec<i64>,
+    /// Hozir ulangan WebSocket'lar.
+    pub online: std::sync::atomic::AtomicI64,
+    pub hub: Arc<Hub>,
+    pub tours: Tours,
+}
+
+/// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
+pub fn state(config: &Config) -> Arc<AppState> {
+    state_with_bank(config, Bank::memory())
+}
+
+pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
+    let registry = Registry::new(config.timing, config.max_tables, bank.clone());
+    let telegram = config.telegram.clone().map(Telegram::new);
+    let hub = Arc::new(Hub::default());
+    let tours = Tours::start(Deps {
+        bank: bank.clone(),
+        registry: Arc::clone(&registry),
+        hub: Arc::clone(&hub),
+        telegram: telegram.clone(),
+        join_window: config.timing.tour_join,
+    });
+    Arc::new(AppState {
+        auth: config.auth.clone(),
+        registry,
+        telegram,
+        bank,
+        owners: config.admin_ids.clone(),
+        online: Default::default(),
+        hub,
+        tours,
+    })
+}
+
+/// UptimeRobot va Render tekshiruvi uchun. Maxfiy narsa qaytarmaydi.
+async fn health(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "tables": app.registry.len(),
+        "ledger": if app.bank.is_persistent() { "postgres" } else { "memory" },
+    }))
+}
+
+/// Mini App uchun ochiq sozlama: taklif havolasini yasashga bot nomi kerak.
+async fn client_config(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let tg = app.telegram.as_ref();
+    Json(json!({
+        "bot": tg.and_then(|t| t.username()),
+        "app": tg.and_then(|t| t.mini_app()),
+    }))
+}
+
+/// Telegram xabarlari. Maxfiy sarlavha mos kelmasa 401. Javob darhol
+/// qaytadi, botning javobi alohida vazifada yuboriladi.
+async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axum::body::Bytes) -> StatusCode {
+    let Some(tg) = app.telegram.clone() else { return StatusCode::NOT_FOUND };
+    let given = headers.get("x-telegram-bot-api-secret-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !same_secret(given, tg.secret()) {
+        return StatusCode::UNAUTHORIZED;
+    }
+    if let Ok(update) = serde_json::from_slice::<Update>(&body) {
+        tokio::spawn(async move { tg.handle(update).await });
+    }
+    StatusCode::OK
+}
+
+pub fn router(app: Arc<AppState>, config: &Config) -> Router {
+    let mut router = Router::new()
+        .route("/health", get(health))
+        .route("/ws", get(ws::handler))
+        .route("/api/config", get(client_config))
+        .route("/telegram/webhook", post(webhook).layer(DefaultBodyLimit::max(256 * 1024)));
+    match &config.static_dir {
+        Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
+        None => router = router.route("/", get(|| async { "KartaXona server ishlayapti. Holat: /health" })),
+    }
+    router.with_state(app).layer(TraceLayer::new_for_http())
+}

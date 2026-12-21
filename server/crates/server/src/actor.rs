@@ -1,0 +1,425 @@
+//! Har bir stol alohida tokio vazifasida yashaydi va buyruqlarni navbat
+//! bilan bajaradi. Shu sababli bitta stolda poyga holati bo'lmaydi.
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::time::{sleep, sleep_until, Instant};
+
+use crate::admin::GameRecord;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+use crate::auth::PlayerInfo;
+use crate::bank::{Bank, BankError, Pot};
+use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableSummary};
+use crate::registry::Registry;
+use crate::table::{Settlement, TableState};
+
+/// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
+pub const IDLE_CLOSE: Duration = Duration::from_secs(600);
+
+/// Bitta WebSocket ulanishi.
+#[derive(Clone, Debug)]
+pub struct Conn {
+    pub id: u64,
+    pub player_id: i64,
+    pub tx: mpsc::Sender<String>,
+    /// Ulanish xabarlarni o'qimay qolsa uni yopish uchun.
+    pub kill: Arc<Notify>,
+}
+
+impl Conn {
+    /// Xabar yuborish. Navbat to'lib qolsa ulanish yopiladi: mijoz qayta
+    /// ulanib, to'liq holatni oladi.
+    pub fn send(&self, msg: &ServerMsg) -> bool {
+        let text = serde_json::to_string(msg).expect("JSON");
+        if self.tx.try_send(text).is_err() {
+            self.kill.notify_one();
+            return false;
+        }
+        true
+    }
+}
+
+pub enum TableCmd {
+    Join { player: PlayerInfo, conn: Conn, reply: oneshot::Sender<Result<usize, ApiError>> },
+    Action { conn_id: u64, player_id: i64, rev: u64, req: u64, mv: GameMove },
+    Ready { conn_id: u64, player_id: i64 },
+    Leave { conn_id: u64, player_id: i64 },
+    Disconnect { conn_id: u64 },
+}
+
+/// Turnir o'yini natijasi turnir xizmatiga yuboriladi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchReport {
+    pub tour: String,
+    pub round: usize,
+    pub idx: usize,
+    /// `None`: durang, o'yin qaytadan o'ynaladi.
+    pub winner: Option<i64>,
+    pub code: String,
+    /// Raqib kelmadi.
+    pub walkover: bool,
+}
+
+struct Actor {
+    state: TableState,
+    conns: Vec<Conn>,
+    summary: watch::Sender<TableSummary>,
+    bank: Bank,
+    reports: Option<mpsc::Sender<MatchReport>>,
+    /// Turnir o'yini natijasi yuborildimi.
+    reported: bool,
+}
+
+/// Bank so'rovini bir necha marta urinish (baza bir zum uzilib qolsa).
+async fn retry<T, F, Fut>(what: &str, mut op: F) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, BankError>>,
+{
+    for attempt in 1..=3u64 {
+        match op().await {
+            Ok(v) => return Some(v),
+            Err(e) => {
+                tracing::warn!(what, attempt, error = ?e, "tanga daftari so'rovi bajarilmadi");
+                if attempt < 3 {
+                    sleep(Duration::from_millis(400 * attempt)).await;
+                }
+            }
+        }
+    }
+    None
+}
+
+impl Actor {
+    fn stake(&self) -> i64 {
+        i64::from(self.state.settings().stake)
+    }
+
+    fn pot(&self, round: u32) -> Pot {
+        Pot { table_uid: self.state.uid().to_string(), round, code: self.state.code().to_string() }
+    }
+
+    fn send_balance(&self, player_id: i64, balance: i64) {
+        for c in self.conns.iter().filter(|c| c.player_id == player_id) {
+            c.send(&ServerMsg::Balance { balance });
+        }
+    }
+
+    /// Tugagan o'yinni statistikaga yozish.
+    async fn record(&self, commission: i64) {
+        let s = self.state.settings();
+        let name = |v: serde_json::Value| v.as_str().unwrap_or("?").to_string();
+        let g = GameRecord {
+            code: self.state.code().to_string(),
+            game: name(serde_json::to_value(s.game).unwrap_or_default()),
+            mode: name(serde_json::to_value(s.mode).unwrap_or_default()),
+            stake: i64::from(s.stake),
+            players: s.players as i32,
+            humans: self.state.humans() as i32,
+            commission,
+        };
+        if let Err(e) = self.bank.record_game(&g).await {
+            tracing::warn!(error = ?e, "o'yin statistikasi yozilmadi");
+        }
+    }
+
+    /// Turnir o'yini tugadi: natija turnir xizmatiga.
+    async fn report(&mut self, s: &Settlement) {
+        let Some(t) = self.state.tour().cloned() else { return };
+        self.reported = true;
+        let winner = (s.winners.len() == 1).then(|| s.winners[0]);
+        let r = MatchReport {
+            tour: t.tour,
+            round: t.round,
+            idx: t.idx,
+            winner,
+            code: self.state.code().to_string(),
+            walkover: self.state.walkover(),
+        };
+        tracing::info!(table = %r.code, tour = %r.tour, round = r.round, idx = r.idx, winner = ?r.winner, "turnir o'yini tugadi");
+        if let Some(tx) = &self.reports {
+            if tx.send(r).await.is_err() {
+                tracing::error!("turnir xizmati yopilgan");
+            }
+        }
+    }
+
+    /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish. Qaytadi: komissiya.
+    async fn settle(&mut self, s: Settlement) -> i64 {
+        if self.state.tour().is_some() {
+            self.report(&s).await;
+            return 0;
+        }
+        if self.stake() == 0 {
+            return 0;
+        }
+        let pot = self.pot(s.round);
+        let bank = self.bank.clone();
+        let Some(payout) = retry("settle", || bank.settle(&pot, &s.winners)).await else {
+            // Tikishlar muzlagancha qoladi va stol yopilganda qaytariladi.
+            tracing::error!(table = %pot.code, round = pot.round, "bankni taqsimlab bo'lmadi");
+            return 0;
+        };
+        tracing::info!(
+            table = %pot.code,
+            round = pot.round,
+            winners = ?s.winners,
+            commission = payout.commission,
+            "bank taqsimlandi"
+        );
+        self.state.set_result(s.round, &payout.deltas, std::time::Instant::now());
+        for &(pid, balance) in &payout.balances {
+            self.send_balance(pid, balance);
+        }
+        // Liga reytingi: g'oliblar tikkan boshqa o'yinchilarga qarshi.
+        let winners: Vec<i64> = payout.deltas.iter().filter(|d| s.winners.contains(&d.0)).map(|d| d.0).collect();
+        let losers: Vec<i64> = payout.deltas.iter().filter(|d| !s.winners.contains(&d.0)).map(|d| d.0).collect();
+        if payout.commission > 0 || payout.deltas.iter().any(|d| d.1 < 0) {
+            let game = serde_json::to_value(self.state.settings().game).ok();
+            let game = game.as_ref().and_then(|v| v.as_str()).unwrap_or("?");
+            match self.bank.rate_game(game, &winners, &losers, unix_now()).await {
+                Ok(changes) => {
+                    for c in changes {
+                        for conn in self.conns.iter().filter(|x| x.player_id == c.player) {
+                            conn.send(&ServerMsg::Rating { change: c.clone() });
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!(error = ?e, "reyting yozilmadi"),
+            }
+        }
+        payout.commission
+    }
+
+    /// Stol yopildi: muzlatilgan tikishlar egalariga qaytadi.
+    async fn refund_all(&self) {
+        if self.stake() == 0 {
+            return;
+        }
+        let bank = self.bank.clone();
+        let uid = self.state.uid().to_string();
+        match retry("refund_table", || bank.refund_table(&uid)).await {
+            Some(list) => {
+                for (pid, balance) in list {
+                    self.send_balance(pid, balance);
+                }
+            }
+            // Server keyingi ishga tushganda qaytaradi.
+            None => tracing::error!(table = %self.state.code(), "tikishlarni qaytarib bo'lmadi"),
+        }
+    }
+
+    /// Turnir o'yini natijasi chiqmaguncha stol yopilmaydi.
+    fn waits_nothing(&self) -> bool {
+        self.state.tour().is_none() || self.reported
+    }
+
+    fn conn(&self, id: u64) -> Option<&Conn> {
+        self.conns.iter().find(|c| c.id == id)
+    }
+
+    fn send_state(&self, conn: &Conn) -> bool {
+        let table = self.state.view(Some(conn.player_id), std::time::Instant::now());
+        conn.send(&ServerMsg::State { table })
+    }
+
+    fn broadcast(&mut self) {
+        let dead: Vec<u64> = self.conns.iter().filter(|c| !self.send_state(c)).map(|c| c.id).collect();
+        for id in dead {
+            self.drop_conn(id);
+        }
+        let summary = self.state.summary();
+        self.summary.send_if_modified(|s| {
+            let changed = *s != summary;
+            *s = summary;
+            changed
+        });
+    }
+
+    fn drop_conn(&mut self, id: u64) {
+        let Some(pos) = self.conns.iter().position(|c| c.id == id) else { return };
+        let conn = self.conns.remove(pos);
+        if !self.conns.iter().any(|c| c.player_id == conn.player_id) {
+            self.state.set_connected(conn.player_id, false, std::time::Instant::now());
+        }
+    }
+
+    fn reply_error(&self, conn_id: u64, req: Option<u64>, e: &ApiError) {
+        if let Some(conn) = self.conn(conn_id) {
+            conn.send(&e.to_msg(req));
+            if matches!(e.code, ErrorCode::Stale | ErrorCode::Duplicate) {
+                self.send_state(conn);
+            }
+        }
+    }
+
+    /// Yangi o'yinchi o'tirishidan oldin tikishini muzlatish.
+    async fn hold_for_join(&self, player: &PlayerInfo) -> Result<Option<(Pot, i64)>, ApiError> {
+        if self.stake() == 0 || self.state.seat_of(player.id).is_some() {
+            return Ok(None);
+        }
+        self.state.can_join(player)?;
+        let pot = self.pot(self.state.hold_round());
+        let balance = self.bank.hold(&pot, player.id, self.stake()).await?;
+        Ok(Some((pot, balance)))
+    }
+
+    async fn handle(&mut self, cmd: TableCmd) {
+        let now = std::time::Instant::now;
+        match cmd {
+            TableCmd::Join { player, conn, reply } => {
+                let held = match self.hold_for_join(&player).await {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                        return;
+                    }
+                };
+                match self.state.join(&player, now()) {
+                    Ok(seat) => {
+                        self.state.set_connected(player.id, true, now());
+                        if self.conn(conn.id).is_none() {
+                            self.conns.push(conn.clone());
+                        }
+                        if let Some((_, balance)) = held {
+                            conn.send(&ServerMsg::Balance { balance });
+                        }
+                        let _ = reply.send(Ok(seat));
+                        // Yangi ulanish holatni darhol olishi kerak, rev o'zgarmagan bo'lsa ham.
+                        self.send_state(&conn);
+                    }
+                    Err(e) => {
+                        if let Some((pot, _)) = held {
+                            if let Ok(Some(balance)) = self.bank.release(&pot, player.id).await {
+                                conn.send(&ServerMsg::Balance { balance });
+                            }
+                        }
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            TableCmd::Action { conn_id, player_id, rev, req, mv } => {
+                if let Err(e) = self.state.apply(player_id, rev, req, mv, now()) {
+                    self.reply_error(conn_id, Some(req), &e);
+                }
+            }
+            TableCmd::Ready { conn_id, player_id } => {
+                // «Yana o'ynaymiz»: keyingi o'yinning tikishi shu yerda muzlatiladi.
+                let mut held = None;
+                if self.stake() > 0
+                    && self.state.stage() == Stage::Finished
+                    && self.state.seat_of(player_id).is_some()
+                    && !self.state.is_ready(player_id)
+                {
+                    let pot = self.pot(self.state.hold_round());
+                    match self.bank.hold(&pot, player_id, self.stake()).await {
+                        Ok(balance) => {
+                            self.send_balance(player_id, balance);
+                            held = Some(pot);
+                        }
+                        Err(e) => return self.reply_error(conn_id, None, &e.into()),
+                    }
+                }
+                if let Err(e) = self.state.ready(player_id, now()) {
+                    if let Some(pot) = held {
+                        if let Ok(Some(balance)) = self.bank.release(&pot, player_id).await {
+                            self.send_balance(player_id, balance);
+                        }
+                    }
+                    self.reply_error(conn_id, None, &e);
+                }
+            }
+            TableCmd::Leave { conn_id, player_id } => {
+                let stage = self.state.stage();
+                let round = self.state.hold_round();
+                if let Err(e) = self.state.leave(player_id, now()) {
+                    return self.reply_error(conn_id, None, &e);
+                }
+                // O'yin paytida chiqqan yutqazadi; boshlanmasdan yoki o'yindan
+                // keyin chiqqanning muzlatilgan tikishi qaytadi.
+                if self.stake() > 0 && stage != Stage::Playing {
+                    let bank = self.bank.clone();
+                    let pot = self.pot(round);
+                    if let Some(Some(balance)) = retry("release", || bank.release(&pot, player_id)).await {
+                        self.send_balance(player_id, balance);
+                    }
+                }
+                let code = self.state.code().to_string();
+                let ids: Vec<u64> = self.conns.iter().filter(|c| c.player_id == player_id).map(|c| c.id).collect();
+                for id in ids {
+                    if let Some(c) = self.conn(id) {
+                        c.send(&ServerMsg::Left { code: code.clone() });
+                    }
+                    self.conns.retain(|c| c.id != id);
+                }
+            }
+            TableCmd::Disconnect { conn_id } => self.drop_conn(conn_id),
+        }
+    }
+}
+
+pub async fn run(
+    state: TableState,
+    mut rx: mpsc::Receiver<TableCmd>,
+    summary: watch::Sender<TableSummary>,
+    registry: Arc<Registry>,
+    bank: Bank,
+    reports: Option<mpsc::Sender<MatchReport>>,
+) {
+    let code = state.code().to_string();
+    let mut actor = Actor { state, conns: Vec::new(), summary, bank, reports, reported: false };
+    let mut idle_since = Instant::now();
+    tracing::info!(table = %code, "stol ochildi");
+    loop {
+        let before = actor.state.rev();
+        let was_finished = actor.state.stage() == Stage::Finished;
+        let wake = actor.state.next_wake().map(Instant::from_std);
+        tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(cmd) => actor.handle(cmd).await,
+                None => break,
+            },
+            _ = async { sleep_until(wake.expect("bor")).await }, if wake.is_some() => {
+                let now = std::time::Instant::now();
+                // Vaqti kelgan hamma ishni bajaramiz, lekin cheksiz aylanmaymiz.
+                for _ in 0..64 {
+                    if !actor.state.next_wake().is_some_and(|w| w <= now) || !actor.state.tick(now) {
+                        break;
+                    }
+                }
+            }
+            _ = sleep_until(idle_since + IDLE_CLOSE), if actor.conns.is_empty() && actor.waits_nothing() => {
+                tracing::info!(table = %code, "stol bo'sh qoldi, yopilmoqda");
+                break;
+            }
+        }
+        let commission = match actor.state.take_settlement() {
+            Some(settlement) => actor.settle(settlement).await,
+            None => 0,
+        };
+        if !was_finished && actor.state.stage() == Stage::Finished {
+            actor.record(commission).await;
+        }
+        if actor.state.rev() != before {
+            actor.broadcast();
+        }
+        if !actor.conns.is_empty() {
+            idle_since = Instant::now();
+        }
+        if actor.state.humans_present() == 0 && actor.waits_nothing() {
+            tracing::info!(table = %code, "stolda odam qolmadi, yopilmoqda");
+            break;
+        }
+    }
+    registry.remove(&code);
+    actor.refund_all().await;
+    for c in &actor.conns {
+        c.send(&ServerMsg::Left { code: code.clone() });
+    }
+}

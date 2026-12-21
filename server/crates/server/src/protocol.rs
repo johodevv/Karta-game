@@ -1,0 +1,450 @@
+//! WebSocket xabarlari. Har bir xabar — bitta JSON obyekt, `type` maydoni
+//! bilan. To'liq tavsif: `crates/server/README.md`.
+
+use kartaxona_core::bura::{DealView, Standing};
+use kartaxona_core::durak::{DurakAction, DurakView};
+use kartaxona_core::Card;
+use serde::{Deserialize, Serialize};
+
+use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
+use crate::auth::PlayerInfo;
+use crate::bank::{LedgerEntry, Wallet};
+use crate::league::{BoardRow, LeagueInfo, RatingChange};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Owner,
+    Admin,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameKind {
+    Bura,
+    Durak,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableMode {
+    /// Bot bilan mashq: qolgan o'rinlar darhol botlar bilan to'ladi.
+    Bot,
+    /// Faqat kod yoki havola orqali kiriladi.
+    Friends,
+    /// Ochiq stollar ro'yxatida ko'rinadi.
+    Public,
+}
+
+/// Stol yaratishdagi sozlamalar. Maydonlar ixtiyoriy: berilmasa standart qiymat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableSettings {
+    pub game: GameKind,
+    #[serde(default = "two")]
+    pub players: usize,
+    pub mode: TableMode,
+    /// Bura: 6, 8 yoki 12.
+    #[serde(default = "twelve")]
+    pub penalty_limit: u32,
+    /// Bura: yutqazgan kartalar yopiq tashlanadi.
+    #[serde(default)]
+    pub closed_discards: bool,
+    /// Durak: o'tkazish varianti.
+    #[serde(default)]
+    pub passing: bool,
+    /// Har bir o'yinchining tikishi, tangada. 0 — tikishsiz. Bot stolida faqat 0.
+    #[serde(default)]
+    pub stake: u32,
+}
+
+fn two() -> usize {
+    2
+}
+fn twelve() -> u32 {
+    12
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "game", rename_all = "snake_case")]
+pub enum GameMove {
+    Bura { cards: Vec<Card> },
+    Durak { action: DurakAction },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMsg {
+    /// Birinchi xabar: Telegram `initData` yoki ishlab chiqishda `dev:7:Ism`.
+    Hello {
+        init_data: String,
+    },
+    CreateTable {
+        #[serde(flatten)]
+        settings: TableSettings,
+    },
+    JoinTable {
+        code: String,
+    },
+    OpenTables,
+    /// O'yindagi yurish. `rev` — mijoz ko'rgan holat raqami, `req` — mijoz
+    /// har yurishda oshiradigan raqam (takroriy yuborishdan himoya).
+    Action {
+        code: String,
+        rev: u64,
+        req: u64,
+        #[serde(rename = "move")]
+        mv: GameMove,
+    },
+    /// O'yin tugagach "yana o'ynaymiz".
+    Ready {
+        code: String,
+    },
+    Leave {
+        code: String,
+    },
+    /// Kunlik sovg'ani olish.
+    ClaimDaily,
+    /// Tanga tarixi (oxirgi yozuvlar).
+    History,
+    /// Hamyon holatini qayta so'rash (masalan, stoldan qaytganda).
+    Wallet,
+    /// Liga jadvali va o'z o'rnim (`bura` yoki `durak`).
+    League {
+        game: GameKind,
+    },
+    /// Obuna vazifalari.
+    Tasks,
+    /// Obunani tekshirish va mukofot olish.
+    CheckTask {
+        id: i64,
+    },
+    /// Admin panel: statistika, adminlar, kanallar.
+    Admin,
+    AdminFind {
+        query: String,
+    },
+    /// Faqat ega.
+    AdminAdd {
+        player: i64,
+    },
+    /// Faqat ega.
+    AdminRemove {
+        player: i64,
+    },
+    AdminAddChannel {
+        chat: String,
+        reward: i64,
+    },
+    AdminSetChannel {
+        id: i64,
+        active: bool,
+        reward: i64,
+    },
+    /// Turnirlar ro'yxati.
+    Tours,
+    Tour {
+        id: String,
+    },
+    CreateTour {
+        #[serde(flatten)]
+        req: crate::tour::NewTour,
+    },
+    JoinTour {
+        id: String,
+    },
+    LeaveTour {
+        id: String,
+    },
+    /// Ochgan o'yinchi yoki admin: kutmasdan boshlash.
+    StartTour {
+        id: String,
+    },
+    CancelTour {
+        id: String,
+    },
+    Ping,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMsg {
+    Welcome {
+        player: PlayerInfo,
+        /// Havoladan kelgan taklif kodi (`startapp=join_KOD`).
+        invite: Option<String>,
+        /// Turnir taklifi (`startapp=tour_ID`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tour: Option<String>,
+        /// Hamyon. Tanga hisobi vaqtincha ishlamasa `null`.
+        wallet: Option<Wallet>,
+        /// `owner` yoki `admin`; oddiy o'yinchida yo'q.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        admin: Option<Role>,
+    },
+    Tasks {
+        tasks: Vec<Task>,
+    },
+    League {
+        game: GameKind,
+        season: i32,
+        ends_in_s: u64,
+        leagues: Vec<LeagueInfo>,
+        me: BoardRow,
+        top: Vec<BoardRow>,
+    },
+    /// Tikishli o'yindan keyin reyting o'zgardi.
+    Rating {
+        change: RatingChange,
+    },
+    TaskDone {
+        id: i64,
+        reward: i64,
+        balance: i64,
+    },
+    Admin {
+        role: Role,
+        stats: Stats,
+        admins: Vec<AdminRow>,
+        channels: Vec<Channel>,
+    },
+    Players {
+        players: Vec<PlayerRow>,
+    },
+    Tours {
+        tours: Vec<crate::tour::TourView>,
+    },
+    /// Turnir holati o'zgardi (qatnashchilarga o'zi keladi).
+    Tour {
+        tour: crate::tour::TourView,
+    },
+    /// Turnirdagi navbatdagi o'yiningiz tayyor.
+    TourMatch {
+        tour: String,
+        name: String,
+        round: usize,
+        rounds: usize,
+        code: String,
+        opponent: String,
+        join_in_s: u64,
+    },
+    /// Hamyon holati. `gift` — shu so'rovda berilgan kunlik sovg'a.
+    Wallet {
+        wallet: Wallet,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gift: Option<i64>,
+    },
+    /// Stolda balans o'zgardi (tikish muzlatildi, qaytdi yoki yutuq tushdi).
+    Balance {
+        balance: i64,
+    },
+    History {
+        entries: Vec<LedgerEntry>,
+    },
+    State {
+        table: TableView,
+    },
+    Tables {
+        tables: Vec<TableSummary>,
+    },
+    Error {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        req: Option<u64>,
+        code: ErrorCode,
+        message: String,
+    },
+    Left {
+        code: String,
+    },
+    Pong,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    Auth,
+    NotFound,
+    Full,
+    Started,
+    NotSeated,
+    Stale,
+    Duplicate,
+    Illegal,
+    BadRequest,
+    Limit,
+    BotTable,
+    NotFinished,
+    Unavailable,
+    /// Tanga yetmaydi.
+    Funds,
+    /// Faqat adminlar uchun.
+    Forbidden,
+    /// Kanal yoki guruhga obuna topilmadi.
+    NotMember,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl ApiError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        ApiError { code, message: message.into() }
+    }
+    pub fn to_msg(&self, req: Option<u64>) -> ServerMsg {
+        ServerMsg::Error { req, code: self.code, message: self.message.clone() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Waiting,
+    Playing,
+    Finished,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TourRef {
+    pub id: String,
+    pub round: usize,
+    /// Raqib kelmasa texnik g'alabagacha qolgan vaqt.
+    pub join_in_s: u64,
+    pub walkover: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TableSummary {
+    pub code: String,
+    #[serde(flatten)]
+    pub settings: TableSettings,
+    pub stage: Stage,
+    pub seated: usize,
+    pub host: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SeatView {
+    pub name: String,
+    pub bot: bool,
+    /// O'yinchi chiqib ketgan yoki uzoq javob bermagan: o'rnida bot yuryapti.
+    pub autopilot: bool,
+    pub connected: bool,
+    pub ready: bool,
+}
+
+/// O'yinchiga yuboriladigan stol holati. Faqat shu o'yinchi ko'rishi
+/// mumkin bo'lgan ma'lumot bor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TableView {
+    pub code: String,
+    #[serde(flatten)]
+    pub settings: TableSettings,
+    pub stage: Stage,
+    pub rev: u64,
+    pub seats: Vec<Option<SeatView>>,
+    /// Ko'ruvchining o'rni.
+    pub you: Option<usize>,
+    /// Ko'ruvchining oxirgi qabul qilingan `req` raqami.
+    pub your_req: u64,
+    /// Kimning yurishi kutilmoqda (stol o'rinlari).
+    pub pending: Vec<usize>,
+    /// Navbatdagi yurish uchun qolgan vaqt, millisekund.
+    pub deadline_ms: Option<u64>,
+    /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
+    /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
+    pub result: Option<Vec<Option<i64>>>,
+    /// Turnir o'yini: turnir raqami, bosqich va kelish muddati (soniya).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tour: Option<TourRef>,
+    /// O'yin holati. Sozlamadagi `game` (o'yin turi) bilan to'qnashmasligi
+    /// uchun alohida nom: JSON'da bitta kalit ikki marta chiqmasin.
+    pub play: Option<GameView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "game", rename_all = "snake_case")]
+pub enum GameView {
+    Bura(Box<BuraView>),
+    Durak(Box<DurakTableView>),
+}
+
+/// Bura seriyasi. `deal` ichidagi barcha o'rin raqamlari stol o'rinlariga
+/// aylantirilgan; seriyadan chiqqanlarning `hand_counts` qiymati 0.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BuraView {
+    pub deal_no: u32,
+    pub penalties: Vec<u32>,
+    pub draw_debt: u32,
+    /// Seriyadan chiqib ketgan o'rinlar.
+    pub out: Vec<bool>,
+    pub deal: DealView,
+    /// Oxirgi tugagan tarqatish natijasi (keyingisi boshlanguncha ko'rsatiladi).
+    pub last_deal: Option<DealResult>,
+    /// Seriya tugagach yakuniy o'rinlar (stol o'rinlari bilan).
+    pub standings: Option<Vec<Standing>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DealResult {
+    /// Stol o'rni bo'yicha olingan ochkolar; qatnashmaganlar `None`.
+    pub points: Vec<Option<u32>>,
+    pub penalties_added: Vec<u32>,
+    pub last_trick_winner: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DurakTableView {
+    pub view: DurakView,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_messages_parse() {
+        let m: ClientMsg = serde_json::from_str(r#"{"type":"create_table","game":"bura","mode":"bot"}"#).unwrap();
+        assert_eq!(
+            m,
+            ClientMsg::CreateTable {
+                settings: TableSettings {
+                    game: GameKind::Bura,
+                    players: 2,
+                    mode: TableMode::Bot,
+                    penalty_limit: 12,
+                    closed_discards: false,
+                    passing: false,
+                    stake: 0
+                }
+            }
+        );
+        let m: ClientMsg = serde_json::from_str(
+            r#"{"type":"action","code":"AB12CD","rev":4,"req":9,"move":{"game":"durak","action":{"beat":{"attack":"8H","with":"10H"}}}}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, ClientMsg::Action { rev: 4, req: 9, mv: GameMove::Durak { .. }, .. }));
+        let m: ClientMsg = serde_json::from_str(
+            r#"{"type":"action","code":"X","rev":1,"req":1,"move":{"game":"durak","action":"take"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, ClientMsg::Action { mv: GameMove::Durak { action: DurakAction::Take }, .. }));
+        let m: ClientMsg = serde_json::from_str(
+            r#"{"type":"action","code":"X","rev":1,"req":1,"move":{"game":"bura","cards":["AS","10S"]}}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, ClientMsg::Action { mv: GameMove::Bura { .. }, .. }));
+        assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"nuke"}"#).is_err());
+    }
+
+    #[test]
+    fn server_messages_serialize() {
+        let e = ApiError::new(ErrorCode::NotFound, "yo'q").to_msg(Some(3));
+        assert_eq!(
+            serde_json::to_string(&e).unwrap(),
+            r#"{"type":"error","req":3,"code":"not_found","message":"yo'q"}"#
+        );
+        assert_eq!(serde_json::to_string(&ServerMsg::Pong).unwrap(), r#"{"type":"pong"}"#);
+    }
+}

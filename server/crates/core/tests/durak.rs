@@ -57,6 +57,7 @@ fn deal_and_first_attacker() {
 fn beat_and_discard() {
     let mut g = Durak::new(cfg(2, false), deck_with(&[A, B], "AS"), Some(1)).unwrap();
     // 1-o'rin hujum qiladi, 0-o'rin himoyada. Kozir ♠.
+    assert_eq!(g.awaiting(), vec![1]);
     assert_eq!(g.act(0, DurakAction::Attack(vec![c("8H")])), Err(DurakError::NotYourRole));
     g.act(1, DurakAction::Attack(vec![c("JH")])).unwrap();
     assert_eq!(
@@ -64,7 +65,9 @@ fn beat_and_discard() {
         Err(DurakError::CannotBeat { attack: c("JH"), with: c("8H") })
     );
     assert_eq!(g.act(1, DurakAction::Done), Err(DurakError::NotAllBeaten));
+    assert_eq!(g.awaiting(), vec![0], "himoyachini kutadi");
     g.act(0, DurakAction::Beat { attack: c("JH"), with: c("7S") }).unwrap();
+    assert_eq!(g.awaiting(), vec![1], "hujumchidan qo'shish yoki tamom kutiladi");
     let events = g.act(1, DurakAction::Done).unwrap();
     assert!(events.contains(&DurakEvent::RoundEnded { outcome: RoundOutcome::Discarded, drawn: vec![1, 1] }));
     assert_eq!(g.attacker(), 0, "muvaffaqiyatli himoyachi keyingi hujumchi");
@@ -96,10 +99,8 @@ fn first_attack_limit_is_five_and_defender_hand() {
     // «Olaman»dan keyin ham chegaragacha qo'shish mumkin, lekin 9 stolda yo'q.
     assert_eq!(g.act(0, DurakAction::Attack(vec![c("9H")])), Err(DurakError::RankNotOnTable(c("9H"))));
     let events = g.act(0, DurakAction::Done).unwrap();
-    assert!(events.contains(&DurakEvent::RoundEnded {
-        outcome: RoundOutcome::Taken { seat: 1, count: 4 },
-        drawn: vec![4, 0]
-    }));
+    assert!(events
+        .contains(&DurakEvent::RoundEnded { outcome: RoundOutcome::Taken { seat: 1, count: 4 }, drawn: vec![4, 0] }));
     assert_eq!(g.hand(1).len(), 10);
     assert_eq!(g.attacker(), 0, "olgan himoyachi navbatni o'tkazib yuboradi");
 }
@@ -172,7 +173,9 @@ fn three_players_others_throw_in() {
     g.act(1, DurakAction::Take).unwrap();
     g.act(0, DurakAction::Done).unwrap();
     let events = g.act(2, DurakAction::Done).unwrap();
-    assert!(events.iter().any(|e| matches!(e, DurakEvent::RoundEnded { outcome: RoundOutcome::Taken { seat: 1, count: 5 }, .. })));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, DurakEvent::RoundEnded { outcome: RoundOutcome::Taken { seat: 1, count: 5 }, .. })));
     assert_eq!(g.attacker(), 2, "olgan himoyachidan keyingi o'yinchi hujum qiladi");
 }
 
@@ -214,12 +217,18 @@ fn play_bots(players: usize, passing: bool, seed: u64) -> Durak {
         let mut acted = false;
         for seat in 0..players {
             if let Some(action) = bot::durak_move(&g.view(seat)) {
+                assert!(
+                    g.awaiting().contains(&seat),
+                    "bot faqat kutilganda yuradi: {seat} {:?} {action:?}",
+                    g.awaiting()
+                );
                 g.act(seat, action.clone())
                     .unwrap_or_else(|e| panic!("{players} kishi, seed {seed}, {seat}-o'rin {action:?}: {e}"));
                 acted = true;
                 break;
             }
         }
+        assert!(g.is_finished() || !g.awaiting().is_empty());
         assert!(acted, "{players} kishi, seed {seed}: hech kim harakat qilmadi, o'yin qotib qoldi");
         steps += 1;
         assert!(steps < 2000, "o'yin tugashi kerak");

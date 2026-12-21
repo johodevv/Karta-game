@@ -130,11 +130,8 @@ pub fn durak_move(view: &DurakView) -> Option<DurakAction> {
         let mut hand = view.hand.clone();
         let mut plan = Vec::new();
         for attack in open {
-            let choice = hand
-                .iter()
-                .copied()
-                .filter(|w| beats(*w, attack, trump))
-                .min_by_key(|w| durak_value(*w, trump));
+            let choice =
+                hand.iter().copied().filter(|w| beats(*w, attack, trump)).min_by_key(|w| durak_value(*w, trump));
             match choice {
                 Some(with) => {
                     hand.retain(|c| *c != with);
@@ -154,25 +151,20 @@ pub fn durak_move(view: &DurakView) -> Option<DurakAction> {
         let card = *view.hand.iter().min_by_key(|c| durak_value(**c, trump)).expect("qo'l bo'sh emas");
         return Some(DurakAction::Attack(vec![card]));
     }
-    if !(view.taking || all_beaten) || view.done[me] {
+    // Qo'li bo'sh yoki chegara to'lgan hujumchidan javob kutilmaydi.
+    if !(view.taking || all_beaten) || view.done[me] || view.hand.is_empty() || view.table.len() >= view.limit {
         return None;
     }
-    if view.table.len() < view.limit {
-        let ranks: Vec<_> = view
-            .table
-            .iter()
-            .flat_map(|p| std::iter::once(p.attack).chain(p.defense))
-            .map(|c| c.rank)
-            .collect();
-        let cheap = view
-            .hand
-            .iter()
-            .copied()
-            .filter(|c| c.suit != trump && ranks.contains(&c.rank) && c.rank < crate::card::Rank::Queen)
-            .min_by_key(|c| c.rank);
-        if let Some(card) = cheap {
-            return Some(DurakAction::Attack(vec![card]));
-        }
+    let ranks: Vec<_> =
+        view.table.iter().flat_map(|p| std::iter::once(p.attack).chain(p.defense)).map(|c| c.rank).collect();
+    let cheap = view
+        .hand
+        .iter()
+        .copied()
+        .filter(|c| c.suit != trump && ranks.contains(&c.rank) && c.rank < crate::card::Rank::Queen)
+        .min_by_key(|c| c.rank);
+    if let Some(card) = cheap {
+        return Some(DurakAction::Attack(vec![card]));
     }
     Some(DurakAction::Done)
 }

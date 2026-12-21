@@ -1,0 +1,469 @@
+//! Tanga daftari: bonuslar, tikishni muzlatish, bank taqsimoti va
+//! qaytarish. Bir xil ssenariylar xotira daftarida va (agar
+//! `TEST_DATABASE_URL` berilgan bo'lsa) haqiqiy PostgreSQL'da tekshiriladi.
+
+use kartaxona_server::auth::PlayerInfo;
+use kartaxona_server::bank::{Bank, BankError, Pot, DAILY_BONUS, WELCOME_BONUS};
+
+const DAY: u64 = 86_400;
+const NOW: u64 = 20_000 * DAY + 3_600;
+
+/// Har bir ishga tushirishda yangi o'yinchi raqamlari: PostgreSQL'dagi
+/// eski yozuvlar bilan to'qnashmaydi.
+struct Ids(i64);
+
+impl Ids {
+    fn new() -> Ids {
+        Ids(i64::from(rand::random::<u32>()) * 1_000 + 1_000_000_000_000)
+    }
+    fn player(&mut self) -> PlayerInfo {
+        self.0 += 1;
+        PlayerInfo { id: self.0, name: format!("p{}", self.0) }
+    }
+}
+
+fn pot(tag: &str, round: u32) -> Pot {
+    Pot { table_uid: format!("{tag}-{:016x}", rand::random::<u64>()), round, code: "TEST22".into() }
+}
+
+async fn fresh(bank: &Bank, ids: &mut Ids) -> i64 {
+    let p = ids.player();
+    let w = bank.ensure_player(&p, Some("uz"), NOW).await.unwrap();
+    assert_eq!(w.balance, WELCOME_BONUS);
+    p.id
+}
+
+async fn balance(bank: &Bank, id: i64) -> i64 {
+    bank.wallet(id, NOW).await.unwrap().balance
+}
+
+async fn scenarios(bank: Bank) {
+    let mut ids = Ids::new();
+
+    // Kirish bonusi faqat bir marta.
+    let p = ids.player();
+    assert_eq!(bank.ensure_player(&p, None, NOW).await.unwrap().balance, WELCOME_BONUS);
+    assert_eq!(bank.ensure_player(&p, Some("ru"), NOW + 5).await.unwrap().balance, WELCOME_BONUS);
+    let h = bank.history(p.id, 10).await.unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!((h[0].kind.as_str(), h[0].amount, h[0].balance), ("welcome", WELCOME_BONUS, Some(WELCOME_BONUS)));
+
+    // Kunlik sovg'a: kuniga bir marta, UTC bo'yicha.
+    let (w, gift) = bank.claim_daily(p.id, NOW).await.unwrap();
+    assert_eq!((gift, w.balance, w.daily_ready), (Some(DAILY_BONUS), WELCOME_BONUS + DAILY_BONUS, false));
+    let (w, gift) = bank.claim_daily(p.id, NOW + 600).await.unwrap();
+    assert_eq!((gift, w.balance), (None, WELCOME_BONUS + DAILY_BONUS));
+    assert!(w.daily_in_s > 0 && w.daily_in_s <= DAY);
+    let (w, gift) = bank.claim_daily(p.id, NOW + DAY).await.unwrap();
+    assert_eq!((gift, w.balance), (Some(DAILY_BONUS), WELCOME_BONUS + 2 * DAILY_BONUS));
+
+    // Muzlatish takrorlansa ikki marta yechilmaydi; qaytarish ham bir marta.
+    let a = fresh(&bank, &mut ids).await;
+    let p1 = pot("hold", 1);
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.release(&p1, a).await.unwrap(), Some(5_000));
+    assert_eq!(bank.release(&p1, a).await.unwrap(), None);
+    assert_eq!(balance(&bank, a).await, 5_000);
+    // Qaytarilgandan keyin shu o'yinga yana o'tirsa yana yechiladi.
+    assert_eq!(bank.hold(&p1, a, 1_000).await.unwrap(), 4_000);
+    assert_eq!(bank.release(&p1, a).await.unwrap(), Some(5_000));
+
+    // Tanga yetmasa hech narsa o'zgarmaydi.
+    let p2 = pot("funds", 1);
+    assert_eq!(bank.hold(&p2, a, 10_000).await, Err(BankError::Funds));
+    assert_eq!(balance(&bank, a).await, 5_000);
+    assert_eq!(bank.release(&p2, a).await.unwrap(), None);
+    // Hamyoni ochilmagan o'yinchi tikish qila olmaydi.
+    let ghost = ids.player();
+    assert!(bank.hold(&p2, ghost.id, 100).await.is_err());
+
+    // Bitta g'olib: 2000 dan 5% komissiya.
+    let b = fresh(&bank, &mut ids).await;
+    let p3 = pot("win", 1);
+    bank.hold(&p3, a, 1_000).await.unwrap();
+    bank.hold(&p3, b, 1_000).await.unwrap();
+    let pay = bank.settle(&p3, &[a]).await.unwrap();
+    assert_eq!(pay.commission, 100);
+    let mut deltas = pay.deltas.clone();
+    deltas.sort();
+    let mut want = vec![(a, 900), (b, -1_000)];
+    want.sort();
+    assert_eq!(deltas, want);
+    assert_eq!(pay.balances, vec![(a, 5_900)]);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+    // Ikkinchi taqsimot hech narsa qilmaydi.
+    let again = bank.settle(&p3, &[a]).await.unwrap();
+    assert!(again.balances.is_empty() && again.commission == 0);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+    // O'yindan keyin chiqib ketsa ham taqsimlangan tikish qaytmaydi.
+    assert_eq!(bank.release(&p3, b).await.unwrap(), None);
+    assert_eq!(bank.refund_table(&p3.table_uid).await.unwrap(), vec![]);
+
+    // Durang (g'olib yo'q): hamma tikishi qaytadi, komissiya yo'q.
+    let p4 = pot("draw", 1);
+    bank.hold(&p4, a, 500).await.unwrap();
+    bank.hold(&p4, b, 500).await.unwrap();
+    let pay = bank.settle(&p4, &[]).await.unwrap();
+    assert_eq!(pay.commission, 0);
+    assert!(pay.deltas.iter().all(|d| d.1 == 0));
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (5_900, 4_000));
+
+    // G'olib tikmagan bo'lsa ham durang kabi.
+    let c = fresh(&bank, &mut ids).await;
+    let p5 = pot("outsider", 1);
+    bank.hold(&p5, a, 100).await.unwrap();
+    let pay = bank.settle(&p5, &[c]).await.unwrap();
+    assert_eq!(pay.commission, 0);
+    assert_eq!(balance(&bank, a).await, 5_900);
+
+    // Uch kishi, ikki g'olib: 300 → 142 + 142, qoldiq 16 komissiyaga.
+    let p6 = pot("split", 1);
+    for id in [a, b, c] {
+        bank.hold(&p6, id, 100).await.unwrap();
+    }
+    let pay = bank.settle(&p6, &[a, c]).await.unwrap();
+    assert_eq!(pay.commission, 16);
+    assert_eq!(balance(&bank, a).await, 5_900 + 42);
+    assert_eq!(balance(&bank, b).await, 4_000 - 100);
+    assert_eq!(balance(&bank, c).await, 5_000 + 42);
+
+    // Har o'yin alohida: keyingi o'yinning tikishi oldingisiga aralashmaydi.
+    let uid = format!("rounds-{:016x}", rand::random::<u64>());
+    let r1 = Pot { table_uid: uid.clone(), round: 1, code: "TEST22".into() };
+    let r2 = Pot { round: 2, ..r1.clone() };
+    bank.hold(&r1, a, 100).await.unwrap();
+    bank.hold(&r1, b, 100).await.unwrap();
+    bank.hold(&r2, a, 100).await.unwrap();
+    bank.settle(&r1, &[b]).await.unwrap();
+    assert_eq!(balance(&bank, b).await, 3_900 - 100 + 190);
+    // Stol yopildi: faqat ikkinchi o'yinning tikishi qaytadi.
+    let back = bank.refund_table(&uid).await.unwrap();
+    assert_eq!(back, vec![(a, 5_942 - 100)]);
+
+    // Server o'chmoqda: o'z tikishlarini qaytaradi va yangisini qabul qilmaydi.
+    let p7 = pot("own", 1);
+    bank.hold(&p7, c, 1_000).await.unwrap();
+    let own = bank.refund_own().await.unwrap();
+    assert!(own.contains(&(c, 5_042)));
+    bank.close();
+    assert!(matches!(bank.hold(&p7, c, 100).await, Err(BankError::Unavailable(_))));
+    // Taqsimot va qaytarish yopilgandan keyin ham ishlaydi (hech narsa qolmagan).
+    assert_eq!(bank.settle(&p7, &[c]).await.unwrap().commission, 0);
+    assert_eq!(balance(&bank, c).await, 5_042);
+
+    // Tarix: yangisi birinchi.
+    let h = bank.history(a, 50).await.unwrap();
+    assert_eq!(h[0].kind, "refund");
+    assert!(h.iter().any(|e| e.kind == "win" && e.amount == 1_900));
+    assert!(h.iter().any(|e| e.kind == "stake" && e.amount == -1_000));
+
+    // O'yin statistikasi.
+    let before = bank.stats().await.unwrap();
+    let g = kartaxona_server::admin::GameRecord {
+        code: "TEST22".into(),
+        game: "bura".into(),
+        mode: "friends".into(),
+        stake: 100,
+        players: 2,
+        humans: 2,
+        commission: 10,
+    };
+    bank.record_game(&g).await.unwrap();
+    let after = bank.stats().await.unwrap();
+    assert_eq!(after.games_total, before.games_total + 1);
+    assert_eq!(after.stake_games_24h, before.stake_games_24h + 1);
+    assert!(after.players >= 4 && after.active_24h >= 1);
+
+    // Hech bir tanga yo'qolmaydi va o'z-o'zidan paydo bo'lmaydi.
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Bir vaqtdagi so'rovlar: bitta bank faqat bir marta taqsimlanadi,
+/// bitta tikish faqat bir marta yechiladi.
+async fn races(bank: Bank) {
+    let mut ids = Ids::new();
+    let a = fresh(&bank, &mut ids).await;
+    let b = fresh(&bank, &mut ids).await;
+    let p = pot("race", 1);
+    let holds: Vec<_> = (0..8)
+        .map(|_| {
+            let (bank, p) = (bank.clone(), p.clone());
+            tokio::spawn(async move { bank.hold(&p, a, 1_000).await })
+        })
+        .collect();
+    for h in holds {
+        assert_eq!(h.await.unwrap().unwrap(), 4_000);
+    }
+    bank.hold(&p, b, 1_000).await.unwrap();
+    let settles: Vec<_> = (0..8)
+        .map(|_| {
+            let (bank, p) = (bank.clone(), p.clone());
+            tokio::spawn(async move { bank.settle(&p, &[b]).await })
+        })
+        .collect();
+    let mut paid = 0;
+    for s in settles {
+        paid += s.await.unwrap().unwrap().balances.len();
+    }
+    assert_eq!(paid, 1);
+    assert_eq!((balance(&bank, a).await, balance(&bank, b).await), (4_000, 5_900));
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_ledger() {
+    scenarios(Bank::memory()).await;
+    races(Bank::memory()).await;
+}
+
+fn pg_url() -> Option<String> {
+    let url = std::env::var("TEST_DATABASE_URL").ok().filter(|u| !u.is_empty());
+    if url.is_none() {
+        eprintln!("TEST_DATABASE_URL yo'q: PostgreSQL sinovi o'tkazib yuborildi");
+    }
+    url
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_ledger() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    // Migratsiya qayta ishga tushsa ham xato bermaydi.
+    Bank::migrate(&url).await.unwrap();
+    scenarios(Bank::postgres(&url).unwrap()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_races() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    races(Bank::postgres(&url).unwrap()).await;
+}
+
+/// Adminlar, qidiruv va obuna vazifalari.
+async fn admin_flow(bank: Bank) {
+    use kartaxona_server::admin::NewChannel;
+    let mut ids = Ids::new();
+    let owner = ids.player();
+    let p = ids.player();
+    let uname = format!("tester_{}", p.id);
+    bank.ensure_profile(&owner, None, None, NOW).await.unwrap();
+    bank.ensure_profile(&p, Some("uz"), Some(&uname), NOW).await.unwrap();
+
+    let found = bank.find_players(&format!("@{uname}")).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].id, found[0].username.as_deref()), (p.id, Some(uname.as_str())));
+    assert_eq!(bank.find_players(&p.id.to_string()).await.unwrap()[0].id, p.id);
+    assert!(bank.find_players("x").await.unwrap().is_empty(), "juda qisqa so'rov");
+
+    assert!(!bank.is_admin(p.id).await.unwrap());
+    assert_eq!(bank.add_admin(ids.player().id, owner.id).await, Err(BankError::NotFound));
+    bank.add_admin(p.id, owner.id).await.unwrap();
+    bank.add_admin(p.id, owner.id).await.unwrap();
+    assert!(bank.is_admin(p.id).await.unwrap());
+    let admins = bank.admins(&[owner.id]).await.unwrap();
+    let mine: Vec<_> = admins.iter().filter(|a| a.id == owner.id || a.id == p.id).collect();
+    assert_eq!(mine.len(), 2);
+    assert!(mine.iter().any(|a| a.id == owner.id && a.owner && a.name == owner.name));
+    bank.remove_admin(p.id).await.unwrap();
+    assert!(!bank.is_admin(p.id).await.unwrap());
+
+    let chat_id = -1_000_000_000_000 - i64::from(rand::random::<u32>());
+    let new = NewChannel {
+        chat_id,
+        kind: "channel".into(),
+        title: "Kanal".into(),
+        username: Some("kanal".into()),
+        link: "https://t.me/kanal".into(),
+        reward: 1_000,
+    };
+    let ch = bank.add_channel(&new, owner.id).await.unwrap();
+    assert_eq!((ch.reward, ch.active, ch.claimed), (1_000, true, 0));
+    // Qayta qo'shish yangilaydi, yangi qator ochmaydi.
+    let again = bank.add_channel(&NewChannel { title: "Kanal 2".into(), ..new.clone() }, owner.id).await.unwrap();
+    assert_eq!((again.id, again.title.as_str()), (ch.id, "Kanal 2"));
+
+    let tasks = bank.tasks(p.id).await.unwrap();
+    assert!(tasks.iter().any(|t| t.id == ch.id && !t.done));
+    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), Some(6_000));
+    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), None);
+    assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id && t.done));
+    assert_eq!(bank.channel(ch.id).await.unwrap().unwrap().claimed, 1);
+
+    bank.set_channel(ch.id, false, 500).await.unwrap();
+    let other = ids.player();
+    bank.ensure_player(&other, None, NOW).await.unwrap();
+    assert!(!bank.tasks(other.id).await.unwrap().iter().any(|t| t.id == ch.id), "o'chirilgani ko'rinmaydi");
+    assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
+    assert_eq!(bank.set_channel(-5, true, 1).await, Err(BankError::NotFound));
+
+    let s = bank.stats().await.unwrap();
+    assert!(s.tasks_total >= 1 && s.minted_total >= 3 * WELCOME_BONUS + 1_000);
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_admin() {
+    admin_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_admin() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    admin_flow(Bank::postgres(&url).unwrap()).await;
+}
+
+/// Liga: reyting, juftlik chegarasi, jadval, mavsum mukofoti.
+async fn league_flow(bank: Bank) {
+    use kartaxona_server::league::{League, SEASON_EPOCH, SEASON_SECS};
+    let mut ids = Ids::new();
+    // Har ishga tushishda boshqa mavsum: PostgreSQL'dagi eski ma'lumotga tegmaydi.
+    let k = 1_000 + u64::from(rand::random::<u32>() % 1_000_000);
+    let now = SEASON_EPOCH + k * SEASON_SECS + 3_600;
+    let season = k as i32 + 1;
+    let mut p = Vec::new();
+    for _ in 0..4 {
+        p.push(fresh(&bank, &mut ids).await);
+    }
+    let (a, b, c, d) = (p[0], p[1], p[2], p[3]);
+
+    let ch = bank.rate_game("bura", &[a], &[b], now).await.unwrap();
+    let by = |id: i64| ch.iter().find(|c| c.player == id).map(|c| (c.old, c.new));
+    assert_eq!((by(a), by(b)), (Some((1000, 1016)), Some((1000, 984))));
+    // Bir juftlik kuniga 5 tadan ortiq hisoblanmaydi.
+    for _ in 0..6 {
+        bank.rate_game("bura", &[a], &[b], now).await.unwrap();
+    }
+    let ra = bank.my_rating(a, "bura", season).await.unwrap();
+    assert_eq!((ra.games, ra.wins, ra.rank), (5, 5, 1), "faqat 5 tasi hisoblandi");
+    let frozen = ra.rating;
+    assert_eq!(
+        bank.rate_game("bura", &[a], &[b], now).await.unwrap().len(),
+        0,
+        "6-o'yindan keyin juftlik hisoblanmaydi"
+    );
+    assert_eq!(bank.my_rating(a, "bura", season).await.unwrap().rating, frozen);
+    // Ertasiga yana hisoblanadi.
+    assert_eq!(bank.rate_game("bura", &[a], &[b], now + 86_400).await.unwrap().len(), 2);
+
+    // Ko'p kishilik o'yin: bir yutqazgan, uch g'olib.
+    bank.rate_game("durak", &[a, b, c], &[d], now).await.unwrap();
+    let rd = bank.my_rating(d, "durak", season).await.unwrap();
+    assert_eq!((rd.rating, rd.games, rd.rank), (984, 1, 4));
+    // Tikmagan yoki durang: hech narsa.
+    assert!(bank.rate_game("durak", &[], &[a, b], now).await.unwrap().is_empty());
+    assert!(bank.rate_game("chess", &[a], &[b], now).await.unwrap().is_empty());
+
+    let top = bank.leaderboard("bura", season, 10).await.unwrap();
+    assert_eq!(top.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, b]);
+    assert!(top[0].rating > 1050);
+    assert!(matches!(top[0].league, League::Bronze | League::Silver));
+    // O'ynamagan: o'rin yo'q, boshlang'ich reyting.
+    let rc = bank.my_rating(c, "bura", season).await.unwrap();
+    assert_eq!((rc.rank, rc.rating, rc.games), (0, 1000, 0));
+
+    // Mavsum tugadi: kamida 5 o'yinli birinchi o'rin mukofot oladi.
+    let before = balance(&bank, a).await;
+    let rewards = bank.close_seasons(now + SEASON_SECS).await.unwrap();
+    let mine: Vec<_> = rewards.iter().filter(|r| r.0 == a || r.0 == b).cloned().collect();
+    assert_eq!(mine.len(), 2, "{mine:?}");
+    let got_a = mine.iter().find(|r| r.0 == a).unwrap().2;
+    assert!(got_a >= 10_000, "1-o'rin bonusi");
+    assert_eq!(balance(&bank, a).await, before + got_a);
+    assert!(bank.close_seasons(now + SEASON_SECS).await.unwrap().iter().all(|r| r.0 != a), "ikkinchi marta yo'q");
+    // Yangi mavsum: reyting yarim yo'l 1000 ga qaytadi.
+    let last = bank.my_rating(a, "bura", season).await.unwrap().rating;
+    let next = bank.my_rating(a, "bura", season + 1).await.unwrap();
+    assert_eq!((next.rating, next.rank), (1000 + (last - 1000) / 2, 0));
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn memory_league() {
+    league_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_league() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    league_flow(Bank::postgres(&url).unwrap()).await;
+}
+
+async fn tour_flow(bank: Bank) {
+    use kartaxona_server::protocol::GameKind;
+    use kartaxona_server::tour::{Entrant, Tour, TourStatus};
+    let mut ids = Ids::new();
+    let a = fresh(&bank, &mut ids).await;
+    let b = fresh(&bank, &mut ids).await;
+    let uid = format!("tour:T{:015x}", rand::random::<u64>() >> 4);
+    let tp = Pot { table_uid: uid.clone(), round: 0, code: "TOURTEST".into() };
+    let table = pot("t", 1);
+    bank.hold(&tp, a, 1_000).await.unwrap();
+    bank.hold(&tp, b, 1_000).await.unwrap();
+    bank.hold(&table, a, 100).await.unwrap();
+
+    // Server o'chganda oddiy tikish qaytadi, turnir badali esa turnir bilan qoladi.
+    bank.refund_own().await.unwrap();
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS - 1_000);
+    assert_eq!(balance(&bank, b).await, WELCOME_BONUS - 1_000);
+
+    // Taqsimot bankdan oshmaydi; qolgani komissiya. Takror chaqiruv hech narsa qilmaydi.
+    assert!(bank.settle_split(&tp, &[(a, 2_500)]).await.is_err());
+    let out = bank.settle_split(&tp, &[(a, 1_330), (b, 570)]).await.unwrap();
+    assert_eq!(out, vec![(a, WELCOME_BONUS + 330), (b, WELCOME_BONUS - 430)]);
+    assert!(bank.settle_split(&tp, &[(a, 1_330), (b, 570)]).await.unwrap().is_empty());
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS + 330);
+
+    // Sovrin bir marta.
+    let key = format!("prize:{uid}");
+    assert_eq!(bank.grant(&key, "prize", a, 700, Some("TOURTEST")).await.unwrap(), Some(WELCOME_BONUS + 1_030));
+    assert_eq!(bank.grant(&key, "prize", a, 700, Some("TOURTEST")).await.unwrap(), None);
+
+    // Turnir holati saqlanadi va o'qiladi.
+    let t = Tour {
+        id: uid[5..].to_string(),
+        name: "Sinov".into(),
+        game: GameKind::Durak,
+        size: 4,
+        fee: 1_000,
+        bonus: 0,
+        official: true,
+        creator: a,
+        creator_name: "p".into(),
+        created_at: 1,
+        starts_at: 2,
+        status: TourStatus::Running,
+        players: vec![Entrant { id: a, name: "A".into(), lang: Some("uz".into()) }],
+        rounds: Vec::new(),
+        champion: None,
+        payouts: Vec::new(),
+        finished_at: None,
+    };
+    bank.save_tour(&t).await.unwrap();
+    let mut t2 = t.clone();
+    t2.status = TourStatus::Registering;
+    bank.save_tour(&t2).await.unwrap();
+    let loaded = bank.load_tours().await.unwrap();
+    let got = loaded.iter().find(|x| x.id == t.id).expect("saqlangan turnir");
+    assert_eq!(got.status, TourStatus::Registering);
+    assert_eq!(got.players[0].lang.as_deref(), Some("uz"), "til saqlanadi");
+}
+
+#[tokio::test]
+async fn memory_tour() {
+    tour_flow(Bank::memory()).await;
+}
+
+#[tokio::test]
+async fn postgres_tour() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    tour_flow(Bank::postgres(&url).unwrap()).await;
+}

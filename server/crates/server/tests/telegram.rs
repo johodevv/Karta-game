@@ -1,0 +1,274 @@
+//! Telegram bot: soxta Bot API serveri bilan to'liq tekshiruv.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::{Path, State};
+use axum::routing::post;
+use axum::{Json, Router};
+use kartaxona_server::app;
+use kartaxona_server::auth::AuthConfig;
+use kartaxona_server::config::Config;
+use kartaxona_server::table::Timing;
+use kartaxona_server::telegram::{webhook_secret, TelegramConfig};
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+/// Bot API o'rnida ishlaydigan server: har chaqiruvni yozib oladi.
+async fn fake_telegram(calls: Calls) -> String {
+    async fn handle(
+        State(calls): State<Calls>,
+        Path((bot, method)): Path<(String, String)>,
+        Json(body): Json<Value>,
+    ) -> Json<Value> {
+        assert_eq!(bot, "bot123:TEST", "token yo'lda bo'lishi kerak");
+        calls.lock().unwrap().push((method.clone(), body.clone()));
+        let result = match method.as_str() {
+            "getMe" => json!({"id": 123, "username": "KartaXonaTestBot"}),
+            // Soxta kanallar: @kanal_test (bot admin), @begona (bot oddiy a'zo).
+            "getChat" => match body["chat_id"].as_str() {
+                Some("@kanal_test") => {
+                    json!({"id": -100777, "type": "channel", "title": "Test kanal", "username": "kanal_test"})
+                }
+                Some("@begona") => json!({"id": -100888, "type": "channel", "title": "Begona", "username": "begona"}),
+                _ => return Json(json!({"ok": false, "description": "Bad Request: chat not found"})),
+            },
+            "getChatMember" => {
+                let user = body["user_id"].as_i64().unwrap();
+                let chat = body["chat_id"].as_i64().unwrap();
+                let status = match (chat, user) {
+                    (-100777, 123) => "administrator",
+                    (-100888, 123) => "member",
+                    (_, -1) => "member",
+                    _ => "left",
+                };
+                json!({"status": status, "user": {"id": user}})
+            }
+            _ => json!(true),
+        };
+        Json(json!({"ok": true, "result": result}))
+    }
+    let router = Router::new().route("/{bot}/{method}", post(handle)).with_state(calls);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{addr}")
+}
+
+async fn http(addr: std::net::SocketAddr, method: &str, path: &str, headers: &str, body: &str) -> String {
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).await.unwrap();
+    out
+}
+
+#[tokio::test]
+async fn setup_webhook_and_start_reply() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: Some("123:TEST".into()), dev_login: false, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    let tg = state.telegram.clone().unwrap();
+    tg.setup().await.unwrap();
+
+    {
+        let calls = calls.lock().unwrap();
+        let methods: Vec<&str> = calls.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(
+            methods,
+            ["getMe", "setWebhook", "setMyCommands", "setMyCommands", "setMyCommands", "setChatMenuButton"]
+        );
+        let hook = &calls[1].1;
+        assert_eq!(hook["url"], "https://kartaxona.example/telegram/webhook");
+        assert_eq!(hook["secret_token"], webhook_secret("123:TEST"));
+        assert_eq!(hook["allowed_updates"], json!(["message"]));
+        assert_eq!(calls[3].1["language_code"], "ru");
+        assert_eq!(calls[5].1["menu_button"]["web_app"]["url"], "https://kartaxona.example/");
+    }
+
+    let router = app::router(state, &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let cfg = http(addr, "GET", "/api/config", "", "").await;
+    assert!(cfg.contains(r#""bot":"KartaXonaTestBot""#), "{cfg}");
+    assert!(cfg.contains(r#""app":"play""#));
+
+    let update = json!({
+        "update_id": 7,
+        "message": {"message_id": 1, "chat": {"id": 99, "type": "private"},
+                    "from": {"id": 99, "first_name": "Ali", "language_code": "uz"}, "text": "/start join_AB23CD"}
+    })
+    .to_string();
+    let denied = http(addr, "POST", "/telegram/webhook", "", &update).await;
+    assert!(denied.starts_with("HTTP/1.1 401"), "{denied}");
+    let wrong = http(addr, "POST", "/telegram/webhook", "X-Telegram-Bot-Api-Secret-Token: nope\r\n", &update).await;
+    assert!(wrong.starts_with("HTTP/1.1 401"));
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    let ok = http(addr, "POST", "/telegram/webhook", &header, &update).await;
+    assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+
+    // Javob alohida vazifada yuboriladi.
+    for _ in 0..50 {
+        if calls.lock().unwrap().iter().any(|(m, _)| m == "sendMessage") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let msg = calls.lock().unwrap().iter().find(|(m, _)| m == "sendMessage").map(|(_, b)| b.clone());
+    let msg = msg.expect("javob yuborildi");
+    assert_eq!(msg["chat_id"], 99);
+    assert!(msg["text"].as_str().unwrap().contains("AB23CD"));
+    let button = &msg["reply_markup"]["inline_keyboard"][0][0];
+    assert_eq!(button["web_app"]["url"], "https://kartaxona.example/?join=AB23CD");
+
+    // Buzilgan JSON ham 200: Telegram qayta-qayta yubormasin.
+    let junk = http(addr, "POST", "/telegram/webhook", &header, "{oops").await;
+    assert!(junk.starts_with("HTTP/1.1 200"));
+}
+
+#[tokio::test]
+async fn webhook_is_off_without_token() {
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig::default(),
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: None,
+    };
+    let router = app::router(app::state(&config), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let r = http(addr, "POST", "/telegram/webhook", "", "{}").await;
+    assert!(r.starts_with("HTTP/1.1 404"), "{r}");
+    let cfg = http(addr, "GET", "/api/config", "", "").await;
+    assert!(cfg.contains(r#""bot":null"#));
+}
+
+mod ws_helpers {
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::Value;
+    use tokio_tungstenite::tungstenite::Message;
+    pub type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+    pub async fn login(addr: std::net::SocketAddr, id: u32) -> (Ws, Value) {
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+        send(&mut ws, serde_json::json!({"type": "hello", "init_data": format!("dev:{id}:P{id}")})).await;
+        let w = recv(&mut ws, "welcome").await;
+        (ws, w)
+    }
+    pub async fn send(ws: &mut Ws, v: Value) {
+        ws.send(Message::Text(v.to_string().into())).await.unwrap();
+    }
+    /// Shu turdagi yoki xato xabarini kutadi.
+    pub async fn recv(ws: &mut Ws, kind: &str) -> Value {
+        loop {
+            let m = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+                .await
+                .unwrap_or_else(|_| panic!("{kind} kelmadi"))
+                .unwrap()
+                .unwrap();
+            if let Message::Text(t) = m {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                if v["type"] == kind || v["type"] == "error" {
+                    return v;
+                }
+            }
+        }
+    }
+}
+
+/// Admin kanal qo'shadi, o'yinchi obuna bo'lib bir marta mukofot oladi.
+#[tokio::test]
+async fn channel_tasks_pay_once_for_members() {
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![-1],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: None,
+        }),
+    };
+    let router = app::router(app::state(&config), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let (mut owner, w) = login(addr, 1).await;
+    assert_eq!(w["admin"], "owner");
+    // Bot oddiy a'zo bo'lgan kanal qabul qilinmaydi, topilmagani ham.
+    send(&mut owner, json!({"type": "admin_add_channel", "chat": "https://t.me/begona", "reward": 1000})).await;
+    let e = recv(&mut owner, "admin").await;
+    assert_eq!(e["code"], "bad_request");
+    assert!(e["message"].as_str().unwrap().contains("admin"));
+    send(&mut owner, json!({"type": "admin_add_channel", "chat": "@yoq_kanal", "reward": 1000})).await;
+    assert_eq!(recv(&mut owner, "admin").await["code"], "bad_request");
+    send(&mut owner, json!({"type": "admin_add_channel", "chat": "@kanal_test", "reward": 1000})).await;
+    let panel = recv(&mut owner, "admin").await;
+    assert_eq!(panel["channels"][0]["title"], "Test kanal");
+    assert_eq!(panel["channels"][0]["link"], "https://t.me/kanal_test");
+    let id = panel["channels"][0]["id"].as_i64().unwrap();
+
+    // Ega a'zo: mukofot bir marta.
+    send(&mut owner, json!({"type": "tasks"})).await;
+    let t = recv(&mut owner, "tasks").await;
+    assert_eq!(t["tasks"][0]["done"], false);
+    send(&mut owner, json!({"type": "check_task", "id": id})).await;
+    let done = recv(&mut owner, "task_done").await;
+    assert_eq!((done["reward"].as_i64(), done["balance"].as_i64()), (Some(1000), Some(6000)));
+    assert_eq!(recv(&mut owner, "tasks").await["tasks"][0]["done"], true);
+    send(&mut owner, json!({"type": "check_task", "id": id})).await;
+    let again = recv(&mut owner, "tasks").await;
+    assert_eq!(again["type"], "tasks", "ikkinchi marta mukofot yo'q");
+
+    // Obuna bo'lmagan o'yinchi.
+    let (mut guest, w) = login(addr, 2).await;
+    assert!(w.get("admin").is_none());
+    send(&mut guest, json!({"type": "check_task", "id": id})).await;
+    assert_eq!(recv(&mut guest, "task_done").await["code"], "not_member");
+    send(&mut guest, json!({"type": "admin_add_channel", "chat": "@kanal_test", "reward": 5})).await;
+    assert_eq!(recv(&mut guest, "admin").await["code"], "forbidden");
+
+    // O'chirilgan kanal vazifalarda ko'rinmaydi.
+    send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": false, "reward": 1000})).await;
+    let panel = recv(&mut owner, "admin").await;
+    assert_eq!(panel["channels"][0]["active"], false);
+    assert_eq!(panel["channels"][0]["claimed"], 1);
+    assert_eq!(panel["stats"]["tasks_total"], 1);
+    send(&mut guest, json!({"type": "tasks"})).await;
+    assert_eq!(recv(&mut guest, "tasks").await["tasks"], json!([]));
+}
