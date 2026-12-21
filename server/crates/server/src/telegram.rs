@@ -65,6 +65,8 @@ pub struct Update {
 
 #[derive(Debug, Deserialize)]
 pub struct Message {
+    #[serde(default)]
+    pub message_id: i64,
     pub chat: Chat,
     pub from: Option<User>,
     pub text: Option<String>,
@@ -94,6 +96,9 @@ pub struct Reply {
     pub join: Option<String>,
     /// Mini App ochilganda ko'rsatiladigan turnir.
     pub tour: Option<String>,
+    /// Guruhdan kelgan xabar: javob o'sha xabarga bog'lanadi, tugma esa havola
+    /// (guruhda `web_app` tugmasi ishlamaydi).
+    pub reply_to: Option<i64>,
 }
 
 fn first_word(text: &str) -> (&str, &str) {
@@ -104,16 +109,44 @@ fn first_word(text: &str) -> (&str, &str) {
     }
 }
 
-/// Kelgan xabarga javob. Faqat shaxsiy chat: guruhlarda Mini App tugmasi ishlamaydi.
-pub fn reply_for(update: &Update) -> Option<Reply> {
+/// Guruhdagi xabar botga qaratilganmi: `/start`, `/play`, `/help` buyrug'i
+/// (boshqa botga atalmagan), `@bot` deb chaqirish yoki matnda «kartaxona» so'zi.
+/// Boshqa gaplarga bot aralashmaydi.
+fn addressed_in_group(text: &str, bot: Option<&str>) -> bool {
+    let lower = text.to_lowercase();
+    let (cmd, _) = first_word(&lower);
+    if let Some(cmd) = cmd.strip_prefix('/') {
+        let (name, target) = cmd.split_once('@').unwrap_or((cmd, ""));
+        let ours = target.is_empty() || bot.is_some_and(|b| b.eq_ignore_ascii_case(target));
+        if ours && matches!(name, "start" | "play" | "help" | "game") {
+            return true;
+        }
+    }
+    let mention = bot.is_some_and(|b| lower.contains(&format!("@{}", b.to_lowercase())));
+    let squeezed: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    mention || squeezed.contains("kartaxona") || squeezed.contains("картахона")
+}
+
+/// Kelgan xabarga javob. Shaxsiy chatda har xabarga, guruhda faqat botga
+/// qaratilgan xabarga ([`addressed_in_group`]). `bot` — botning `@` siz nomi.
+pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
     let msg = update.message.as_ref()?;
-    if msg.chat.kind != "private" {
+    let text = msg.text.as_deref().unwrap_or("");
+    let group = match msg.chat.kind.as_str() {
+        "private" => false,
+        "group" | "supergroup" => true,
+        _ => return None,
+    };
+    if group && !addressed_in_group(text, bot) {
         return None;
     }
     let lang = Lang::from_code(msg.from.as_ref().and_then(|u| u.language_code.as_deref()));
     let name: String = msg.from.as_ref().map(|u| u.first_name.trim()).unwrap_or("").chars().take(32).collect();
-    let (cmd, arg) = first_word(msg.text.as_deref().unwrap_or(""));
-    let cmd = cmd.split('@').next().unwrap_or("");
+    let (cmd, arg) = first_word(text);
+    let cmd = cmd.split('@').next().unwrap_or("").to_lowercase();
+    // Guruhda «/help» dan boshqa har qanday chaqiruvga salom va «O'ynash» tugmasi.
+    let cmd = if group && cmd != "/help" { "/start" } else { cmd.as_str() };
+    let arg = if group && !text.trim_start().starts_with('/') { "" } else { arg };
     let play = match lang {
         Lang::Uz => "🃏 O‘ynash",
         Lang::Ru => "🃏 Играть",
@@ -191,7 +224,8 @@ pub fn reply_for(update: &Update) -> Option<Reply> {
         }
         (None, _) => (text, button),
     };
-    Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join, tour })
+    let reply_to = group.then_some(msg.message_id).filter(|&id| id > 0);
+    Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join, tour, reply_to })
 }
 
 fn comma(name: &str) -> String {
@@ -437,22 +471,101 @@ impl Telegram {
     }
 
     pub async fn handle(&self, update: Update) {
-        let Some(reply) = reply_for(&update) else { return };
-        let body = json!({
-            "chat_id": reply.chat_id,
-            "text": reply.text,
-            "reply_markup": {"inline_keyboard": [[{
+        let bot = self.username();
+        let Some(reply) = reply_for(&update, bot.as_deref()) else { return };
+        let button = match reply.reply_to {
+            // Guruhda Mini App faqat havola orqali ochiladi: t.me/<bot>/<app>.
+            Some(_) => {
+                let Some(url) = self.group_link(bot.as_deref(), &reply) else { return };
+                json!({"text": reply.button, "url": url})
+            }
+            None => json!({
                 "text": reply.button,
                 "web_app": {"url": match &reply.tour {
                     Some(id) => self.tour_url(id),
                     None => self.app_url(reply.join.as_deref()),
                 }},
-            }]]},
+            }),
+        };
+        let mut body = json!({
+            "chat_id": reply.chat_id,
+            "text": reply.text,
+            "reply_markup": {"inline_keyboard": [[button]]},
         });
+        if let Some(id) = reply.reply_to {
+            body["reply_parameters"] = json!({"message_id": id, "allow_sending_without_reply": true});
+        }
         if let Err(e) = self.call("sendMessage", body).await {
             tracing::warn!(error = %e, "javob yuborilmadi");
         }
     }
+
+    /// Taklif xabarini tayyorlash (`savePreparedInlineMessage`): o'yinchi uni
+    /// Mini App'dan istalgan chatga yuboradi, ostida stolni ochadigan tugma.
+    /// Birinchi qator (sarlavha) qalin.
+    pub async fn prepare_invite(
+        &self,
+        user_id: i64,
+        title: &str,
+        text: &str,
+        button: &str,
+        payload: &str,
+    ) -> Result<String, String> {
+        let bot = self.username().ok_or("bot nomi hali olinmagan")?;
+        let url = match self.config.mini_app.as_deref() {
+            Some(app) => format!("https://t.me/{bot}/{app}?startapp={payload}"),
+            None => format!("https://t.me/{bot}?start={payload}"),
+        };
+        let stamp =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let result = self
+            .call(
+                "savePreparedInlineMessage",
+                invite_body(user_id, &format!("{payload}_{stamp}"), title, text, button, &url),
+            )
+            .await?;
+        result.get("id").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "javobda id yo'q".to_string())
+    }
+
+    /// Guruh uchun tugma havolasi: Mini App qisqa nomi bo'lsa ilovaning o'zi
+    /// ochiladi, bo'lmasa bot bilan shaxsiy chat.
+    fn group_link(&self, bot: Option<&str>, reply: &Reply) -> Option<String> {
+        let bot = bot?;
+        let payload = match (&reply.join, &reply.tour) {
+            (Some(code), _) => Some(format!("join_{code}")),
+            (None, Some(id)) => Some(format!("tour_{id}")),
+            (None, None) => None,
+        };
+        Some(match (self.config.mini_app.as_deref(), payload) {
+            (Some(app), Some(p)) => format!("https://t.me/{bot}/{app}?startapp={p}"),
+            (Some(app), None) => format!("https://t.me/{bot}/{app}"),
+            (None, Some(p)) => format!("https://t.me/{bot}?start={p}"),
+            (None, None) => format!("https://t.me/{bot}"),
+        })
+    }
+}
+
+fn invite_body(user_id: i64, id: &str, title: &str, text: &str, button: &str, url: &str) -> Value {
+    let message = format!("{title}\n\n{text}");
+    json!({
+        "user_id": user_id,
+        "result": {
+            "type": "article",
+            "id": id,
+            "title": title,
+            "description": text.lines().next().unwrap_or(""),
+            "input_message_content": {
+                "message_text": message,
+                "entities": [{"type": "bold", "offset": 0, "length": title.encode_utf16().count()}],
+                "link_preview_options": {"is_disabled": true},
+            },
+            "reply_markup": {"inline_keyboard": [[{"text": button, "url": url}]]},
+        },
+        "allow_user_chats": true,
+        "allow_group_chats": true,
+        "allow_channel_chats": true,
+        "allow_bot_chats": false,
+    })
 }
 
 /// Har deploy uchun yangi Mini App manzili (`?v=<commit>`): Telegram eski sahifani
@@ -480,41 +593,108 @@ mod tests {
 
     #[test]
     fn start_replies_in_user_language() {
-        let r = reply_for(&update("private", Some("uz"), "/start")).unwrap();
+        let r = reply_for(&update("private", Some("uz"), "/start"), Some("Kartaxona_bot")).unwrap();
         assert!(r.text.starts_with("Salom, Ali!"));
         assert_eq!(r.button, "🃏 O‘ynash");
         assert_eq!(r.join, None);
-        let r = reply_for(&update("private", Some("ru-RU"), "/start")).unwrap();
+        let r = reply_for(&update("private", Some("ru-RU"), "/start"), Some("Kartaxona_bot")).unwrap();
         assert!(r.text.starts_with("Привет, Ali!"));
-        let r = reply_for(&update("private", Some("de"), "/start")).unwrap();
+        let r = reply_for(&update("private", Some("de"), "/start"), Some("Kartaxona_bot")).unwrap();
         assert!(r.text.starts_with("Hi, Ali!"), "tarjima yo'q tilda inglizcha");
-        let r = reply_for(&update("private", None, "/start")).unwrap();
+        let r = reply_for(&update("private", None, "/start"), Some("Kartaxona_bot")).unwrap();
         assert!(r.text.starts_with("Salom"), "til yo'q bo'lsa o'zbekcha");
     }
 
     #[test]
     fn invite_payload_opens_table() {
-        let r = reply_for(&update("private", Some("en"), "/start join_ab23cd")).unwrap();
+        let r = reply_for(&update("private", Some("en"), "/start join_ab23cd"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.join.as_deref(), Some("AB23CD"));
         assert!(r.text.contains("AB23CD"));
-        let r = reply_for(&update("private", Some("en"), "/start join_xx")).unwrap();
+        let r = reply_for(&update("private", Some("en"), "/start join_xx"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.join, None, "noto'g'ri kod oddiy salomga aylanadi");
-        let r = reply_for(&update("private", Some("uz"), "/start@KartaXonaBot join_AB23CD")).unwrap();
+        let r = reply_for(&update("private", Some("uz"), "/start@KartaXonaBot join_AB23CD"), Some("Kartaxona_bot"))
+            .unwrap();
         assert_eq!(r.join.as_deref(), Some("AB23CD"));
-        let r = reply_for(&update("private", Some("ru"), "/start tour_abcd2345")).unwrap();
+        let r = reply_for(&update("private", Some("ru"), "/start tour_abcd2345"), Some("Kartaxona_bot")).unwrap();
         assert_eq!((r.join, r.tour.as_deref()), (None, Some("ABCD2345")));
         assert!(r.text.contains("турнир"));
-        let r = reply_for(&update("private", Some("uz"), "/start tour_x")).unwrap();
+        let r = reply_for(&update("private", Some("uz"), "/start tour_x"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.tour, None);
     }
 
     #[test]
-    fn groups_and_empty_updates_are_ignored() {
-        assert_eq!(reply_for(&update("group", Some("uz"), "/start")), None);
-        assert_eq!(reply_for(&Update { message: None }), None);
-        let r = reply_for(&update("private", Some("uz"), "salom")).unwrap();
+    fn groups_answer_only_when_called() {
+        let bot = Some("Kartaxona_bot");
+        for text in [
+            "/start",
+            "/start@Kartaxona_bot",
+            "/play",
+            "start kartaxona bot",
+            "Start KartaXona",
+            "startkartaxona",
+            "@kartaxona_bot salom",
+            "karta xona qani",
+        ] {
+            let r = reply_for(&update("supergroup", Some("uz"), text), bot).unwrap_or_else(|| panic!("{text}"));
+            assert!(r.text.starts_with("Salom, Ali!"), "{text}");
+            assert_eq!(r.reply_to, Some(5));
+        }
+        for text in ["salom", "bugun kim o'ynaydi", "/start@boshqa_bot", "/ban"] {
+            assert_eq!(reply_for(&update("group", Some("uz"), text), bot), None, "{text}");
+        }
+        let r = reply_for(&update("group", Some("ru"), "/help@Kartaxona_bot"), bot).unwrap();
+        assert!(r.text.starts_with("Как играть"));
+        let r = reply_for(&update("group", Some("uz"), "/start join_ab23cd"), bot).unwrap();
+        assert_eq!(r.join.as_deref(), Some("AB23CD"));
+        assert_eq!(reply_for(&update("channel", Some("uz"), "/start"), bot), None);
+        assert_eq!(reply_for(&update("private", Some("uz"), "/start"), bot).unwrap().reply_to, None);
+    }
+
+    #[test]
+    fn group_button_is_a_link() {
+        let tg = Telegram::new(TelegramConfig {
+            token: "1:x".into(),
+            public_url: "https://x".into(),
+            api_base: "https://api.telegram.org".into(),
+            mini_app: Some("play".into()),
+        });
+        let bot = Some("Kartaxona_bot");
+        let r = reply_for(&update("group", Some("uz"), "/start"), bot).unwrap();
+        assert_eq!(tg.group_link(bot, &r).as_deref(), Some("https://t.me/Kartaxona_bot/play"));
+        let r = reply_for(&update("group", Some("uz"), "/start join_ab23cd"), bot).unwrap();
+        assert_eq!(tg.group_link(bot, &r).as_deref(), Some("https://t.me/Kartaxona_bot/play?startapp=join_AB23CD"));
+        assert_eq!(tg.group_link(None, &r), None);
+    }
+
+    #[test]
+    fn invite_message_has_bold_title_and_link_button() {
+        let b = invite_body(
+            7,
+            "join_AB23CD_1",
+            "🃏 Bura · taklif",
+            "Kel!",
+            "🃏 Qo‘shilish",
+            "https://t.me/b/play?startapp=join_AB23CD",
+        );
+        assert_eq!(b["user_id"], 7);
+        let m = &b["result"]["input_message_content"];
+        assert_eq!(m["message_text"], "🃏 Bura · taklif\n\nKel!");
+        assert_eq!(m["entities"][0]["length"], 16, "emoji UTF-16 da ikki birlik");
+        assert_eq!(
+            b["result"]["reply_markup"]["inline_keyboard"][0][0]["url"],
+            "https://t.me/b/play?startapp=join_AB23CD"
+        );
+    }
+
+    #[test]
+    fn empty_updates_are_ignored() {
+        assert_eq!(reply_for(&Update { message: None }, None), None);
+        let r = reply_for(&update("private", Some("uz"), "salom"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.text, "O‘yinni ochish uchun tugmani bosing.");
-        assert!(reply_for(&update("private", Some("ru"), "/help")).unwrap().text.starts_with("Как играть"));
+        assert!(reply_for(&update("private", Some("ru"), "/help"), Some("Kartaxona_bot"))
+            .unwrap()
+            .text
+            .starts_with("Как играть"));
     }
 
     #[test]

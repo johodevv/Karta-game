@@ -87,6 +87,17 @@ pub enum ClientMsg {
         code: String,
     },
     OpenTables,
+    /// Taklifni tugmali xabar qilib ulashish (Telegram `shareMessage`). Matnni
+    /// mijoz o'z tilida tuzadi; tugma stolni yoki turnirni ochadi.
+    ShareInvite {
+        title: String,
+        text: String,
+        button: String,
+        #[serde(default)]
+        code: Option<String>,
+        #[serde(default)]
+        tour: Option<String>,
+    },
     /// O'yindagi yurish. `rev` — mijoz ko'rgan holat raqami, `req` — mijoz
     /// har yurishda oshiradigan raqam (takroriy yuborishdan himoya).
     Action {
@@ -323,6 +334,11 @@ pub enum ServerMsg {
         code: String,
     },
     Pong,
+    /// `ShareInvite` javobi: tayyorlangan xabar raqami. `None` bo'lsa mijoz
+    /// oddiy ulashish havolasiga qaytadi.
+    ShareReady {
+        id: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

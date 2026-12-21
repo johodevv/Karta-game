@@ -472,6 +472,31 @@ async fn handle(
             conn.send(&ServerMsg::History { entries });
             Ok(())
         }
+        ClientMsg::ShareInvite { title, text, button, code, tour } => {
+            let code = code.as_deref().and_then(normalize_code).filter(|c| app.registry.stage(c).is_some());
+            let payload = match (code, tour.as_deref().and_then(crate::tour::normalize_id)) {
+                (Some(c), _) => format!("join_{c}"),
+                (None, Some(t)) => format!("tour_{t}"),
+                (None, None) => return Err(ApiError::new(ErrorCode::NotFound, "stol yoki turnir topilmadi")),
+            };
+            let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+            let (title, text, button) = (clip(&title, 64), clip(&text, 900), clip(&button, 40));
+            if title.is_empty() || text.is_empty() || button.is_empty() {
+                return Err(ApiError::new(ErrorCode::BadRequest, "taklif matni bo'sh"));
+            }
+            let id = match app.telegram.as_ref() {
+                Some(tg) => match tg.prepare_invite(pid, &title, &text, &button, &payload).await {
+                    Ok(id) => Some(id),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "taklif xabari tayyorlanmadi");
+                        None
+                    }
+                },
+                None => None,
+            };
+            conn.send(&ServerMsg::ShareReady { id });
+            Ok(())
+        }
         ClientMsg::OpenTables => {
             conn.send(&ServerMsg::Tables { tables: app.registry.open_tables(50) });
             Ok(())

@@ -47,6 +47,7 @@ async fn fake_telegram(calls: Calls) -> String {
                 };
                 json!({"status": status, "user": {"id": user}})
             }
+            "savePreparedInlineMessage" => json!({"id": "prep1", "expiration_date": 1}),
             _ => json!(true),
         };
         Json(json!({"ok": true, "result": result}))
@@ -144,6 +145,37 @@ async fn setup_webhook_and_start_reply() {
     let button = &msg["reply_markup"]["inline_keyboard"][0][0];
     assert_eq!(button["web_app"]["url"], "https://kartaxona.example/?join=AB23CD");
 
+    // Guruh: «start kartaxona bot» ga javob, tugma havola (guruhda web_app ishlamaydi).
+    let group = json!({
+        "update_id": 8,
+        "message": {"message_id": 41, "chat": {"id": -100555, "type": "supergroup"},
+                    "from": {"id": 98, "first_name": "Vali", "language_code": "uz"}, "text": "start kartaxona bot"}
+    })
+    .to_string();
+    let chatter = json!({
+        "update_id": 9,
+        "message": {"message_id": 42, "chat": {"id": -100555, "type": "supergroup"},
+                    "from": {"id": 98, "first_name": "Vali"}, "text": "bugun kim o'ynaydi?"}
+    })
+    .to_string();
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &chatter).await.starts_with("HTTP/1.1 200"));
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &group).await.starts_with("HTTP/1.1 200"));
+    let in_group =
+        || calls.lock().unwrap().iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == -100555).count();
+    for _ in 0..50 {
+        if in_group() > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(in_group(), 1, "oddiy gapga javob yo'q, chaqiruvga bitta javob");
+    let msg =
+        calls.lock().unwrap().iter().find(|(m, b)| m == "sendMessage" && b["chat_id"] == -100555).unwrap().1.clone();
+    assert_eq!(msg["reply_parameters"]["message_id"], 41);
+    assert!(msg["text"].as_str().unwrap().starts_with("Salom, Vali!"));
+    assert_eq!(msg["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+
     // Buzilgan JSON ham 200: Telegram qayta-qayta yubormasin.
     let junk = http(addr, "POST", "/telegram/webhook", &header, "{oops").await;
     assert!(junk.starts_with("HTTP/1.1 200"));
@@ -223,7 +255,9 @@ async fn channel_tasks_pay_once_for_members() {
             mini_app: None,
         }),
     };
-    let router = app::router(app::state(&config), &config);
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -276,7 +310,23 @@ async fn channel_tasks_pay_once_for_members() {
     assert_eq!(must["channels"][0]["link"], "https://t.me/kanal_test");
     assert_eq!(recv(&mut guest, "state").await["code"], "not_member");
     send(&mut owner, table).await;
-    assert_eq!(recv(&mut owner, "state").await["type"], "state");
+    let st = recv(&mut owner, "state").await;
+    assert_eq!(st["type"], "state");
+
+    // Taklif: bot tayyorlagan tugmali xabar, tugma stolni ochadi (Mini App nomi yo'q: bot chati).
+    let code = st["table"]["code"].as_str().unwrap().to_string();
+    let share = json!({"type": "share_invite", "code": code, "title": "🃏 Bura", "text": "Kel!", "button": "O‘tirish"});
+    send(&mut owner, share).await;
+    assert_eq!(recv(&mut owner, "share_ready").await["id"], "prep1");
+    let prep =
+        calls.lock().unwrap().iter().rev().find(|(m, _)| m == "savePreparedInlineMessage").map(|(_, b)| b.clone());
+    let prep = prep.expect("xabar tayyorlandi");
+    assert_eq!(prep["user_id"], -1, "ishlab chiqish o'yinchisi manfiy raqamli");
+    assert_eq!(prep["result"]["input_message_content"]["message_text"], "🃏 Bura\n\nKel!");
+    let url = format!("https://t.me/KartaXonaTestBot?start=join_{code}");
+    assert_eq!(prep["result"]["reply_markup"]["inline_keyboard"][0][0]["url"], url.as_str());
+    send(&mut owner, json!({"type": "share_invite", "code": "ZZZZZZ", "title": "a", "text": "b", "button": "c"})).await;
+    assert_eq!(recv(&mut owner, "share_ready").await["code"], "not_found");
     // `required` berilmasa belgi o'zgarmaydi.
     send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 900})).await;
     assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);

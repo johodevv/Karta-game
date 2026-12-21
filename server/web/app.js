@@ -250,6 +250,11 @@
     send({ type: "ping" });
   }, 30000);
 
+  // «Onlayn» ro'yxati ochiq turganda yangi ochilgan stollar o'zi chiqib turadi.
+  setInterval(() => {
+    if (S.screen === "open" && (S.lobbyTab || "tables") === "tables" && !S.table && document.visibilityState === "visible") send({ type: "open_tables" });
+  }, 4000);
+
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && !S.authError && (!ws || ws.readyState === WebSocket.CLOSED)) {
       retry = 0;
@@ -288,7 +293,13 @@
       case "tour": onTour(m.tour); break;
       case "tour_match": onTourMatch(m); break;
       case "state": onState(m.table); break;
-      case "tables": S.openList = m.tables || []; render(); break;
+      case "tables": {
+        const list = m.tables || [];
+        // Ro'yxat o'zgarmagan bo'lsa qayta chizmaymiz: surilgan joy va bosish buzilmasin.
+        if (JSON.stringify(list) !== JSON.stringify(S.openList)) { S.openList = list; render(); }
+        break;
+      }
+      case "share_ready": onShareReady(m.id); break;
       case "left":
         if (S.table && S.table.code === m.code) clearTable();
         send({ type: "wallet" });
@@ -686,6 +697,26 @@
     if (bot) return `https://t.me/${bot}?start=join_${code}`;
     return `${location.origin}${location.pathname}?join=${code}`;
   }
+  // Taklif: Telegram 8.0+ da bot tayyorlagan tugmali xabar (`shareMessage`) — tugma
+  // stolni darhol ochadi. Eski Telegram yoki xato bo'lsa oddiy ulashish havolasi.
+  let shareWait = null;
+  function shareInvite(req, fallback) {
+    const can = tg && typeof tg.shareMessage === "function" && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && S.config.bot;
+    if (!can || !send({ type: "share_invite", ...req })) { fallback(); return; }
+    clearTimeout(shareWait && shareWait.timer);
+    shareWait = { fallback, timer: setTimeout(() => { const w = shareWait; shareWait = null; if (w) w.fallback(); }, 5000) };
+  }
+  function onShareReady(id) {
+    const w = shareWait;
+    shareWait = null;
+    if (!w) return;
+    clearTimeout(w.timer);
+    if (!id) { w.fallback(); return; }
+    S.shareFallback = w.fallback;
+    try { tg.shareMessage(id); } catch { w.fallback(); }
+  }
+  if (tg && tg.onEvent) tg.onEvent("shareMessageFailed", () => { const f = S.shareFallback; S.shareFallback = null; if (f) f(); });
+
   function cleanCode(s) {
     const m = String(s).toUpperCase().match(/(?:JOIN_|JOIN=)?([A-Z0-9]{6})\s*$/);
     return m ? m[1] : "";
@@ -1929,9 +1960,11 @@
       if (!tr) return;
       const link = tourLink(tr.id);
       const text = t("tour_invite_text", { name: tr.name, game: gameName(tr.game), n: tr.players.length, m: tr.size });
-      if (tg && tg.openTelegramLink && S.config.bot) tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
-      else if (navigator.share) navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
-      else copy(link);
+      shareInvite({ tour: tr.id, title: t("tour_invite_title"), text, button: t("tour_invite_btn") }, () => {
+        if (tg && tg.openTelegramLink && S.config.bot) tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
+        else if (navigator.share) navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
+        else copy(link);
+      });
     },
     "tour-go"(v) {
       const tbl = S.table;
@@ -1992,13 +2025,19 @@
         game: gameName(tbl.game), stake: fmt(tbl.stake || 0), pot: fmt((tbl.stake || 0) * tbl.players),
         free: Math.max(1, tbl.players - seated), hook: t(tbl.game === "durak" ? "invite_hook_durak" : "invite_hook_bura"),
       });
-      if (tg && tg.openTelegramLink && S.config.bot) {
-        tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
-      } else if (navigator.share) {
-        navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
-      } else {
-        copy(link);
-      }
+      const title = t("invite_title", { game: gameName(tbl.game) });
+      // Kod «👇 bosing» qatoridan oldin: oxirgi qator tugmaga ishora qiladi.
+      const lines = text.split("\n"), last = lines.pop();
+      const full = `${lines.join("\n")}\n${t("invite_code", { code: tbl.code })}\n\n${last}`;
+      shareInvite({ code: tbl.code, title, text: full, button: t("invite_btn") }, () => {
+        if (tg && tg.openTelegramLink && S.config.bot) {
+          tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
+        } else if (navigator.share) {
+          navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
+        } else {
+          copy(link);
+        }
+      });
     },
     "close-app"() { try { tg.close(); } catch { /* */ } },
     card(v) { onCard(v); },
@@ -2207,7 +2246,51 @@
   });
 
   // ---------- chizilgandan keyin: qo'l kartalari ustma-ust joylashuvi ----------
+  // Stol o'rtasi: kartalar ko'paysa (4 kishi, Burada 16 tagacha, Durakda 6 juft) ular raqiblar
+  // yozuvi, o'z ma'lumotim, tugmalar yoki qo'l ustiga chiqmasin. Markazdagi kartalar o'lchami
+  // (--tw/--th) bo'sh joyga sig'guncha kichraytiriladi. FX shundan keyin o'lchaydi, uchgan karta
+  // to'g'ri o'lchamga tushadi.
+  // 4 kishilik o'yinda o'rtada kartalar ko'payganda ular raqiblarning ism yozuvlari, o'z yozuvim
+  // va qo'l tagiga kirmasin: kerak bo'lsa markaz kartalari (--tw/--th) kichrayadi. Durak juftlari
+  // qatorga o'raladi, o'lcham bilan joylashuv to'g'ri chiziqli o'zgarmaydi: shuning uchun avval
+  // taxminiy ko'lam, keyin haqiqiy o'lchab, kerak bo'lsa yana ozgina kichraytiramiz.
+  function fitFelt() {
+    const felt = $app.querySelector(".game .felt");
+    if (!felt) return;
+    felt.style.removeProperty("--th");
+    felt.style.removeProperty("--tw");
+    const cards = felt.querySelector(".tcard");
+    if (!cards) return;
+    const g = KXV.rect(felt);
+    const cx = g.left + g.width / 2, cy = g.top + g.height / 2;
+    const obst = [...felt.parentElement.querySelectorAll(".opp .info, .opp .ava, .me, .side, .g-corner > *, .hand .card")].map(KXV.rect).filter((r) => r.width > 0);
+    const PAD = 6;
+    const union = () => [...felt.querySelectorAll(":scope > :not(.status), .card, .tcard")].map(KXV.rect).filter((r) => r.width > 0)
+      .reduce((u, r) => ({ l: Math.min(u.l, r.left), t: Math.min(u.t, r.top), r: Math.max(u.r, r.left + r.width), b: Math.max(u.b, r.top + r.height) }),
+        { l: 1e9, t: 1e9, r: -1e9, b: -1e9 });
+    const hits = (U, k) => {
+      const l = cx + (U.l - cx) * k, r = cx + (U.r - cx) * k, t = cy + (U.t - cy) * k, b = cy + (U.b - cy) * k;
+      return obst.some((o) => l < o.left + o.width + PAD && r > o.left - PAD && t < o.top + o.height + PAD && b > o.top - PAD);
+    };
+    let U = union();
+    if (U.l > U.r || !hits(U, 1)) return;
+    const th = cards.offsetHeight, tw = cards.offsetWidth;
+    const apply = (k) => { felt.style.setProperty("--th", (th * k).toFixed(1) + "px"); felt.style.setProperty("--tw", (tw * k).toFixed(1) + "px"); };
+    const MIN = 0.55;
+    let lo = MIN, hi = 1;
+    for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; if (hits(U, m)) hi = m; else lo = m; }
+    let k = lo;
+    apply(k);
+    for (let i = 0; i < 6 && k > MIN; i++) {
+      U = union();
+      if (!hits(U, 1)) return;
+      k = Math.max(MIN, k - 0.06);
+      apply(k);
+    }
+  }
+
   function afterRender() {
+    fitFelt();
     const hand = $app.querySelector("[data-hand]");
     if (!hand) return;
     const cards = hand.querySelectorAll(".card");

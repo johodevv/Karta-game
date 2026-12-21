@@ -63,7 +63,9 @@ Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozl
 3. `setMyCommands`: `/start`, `/help`, o‘zbek (standart), rus va ingliz tillarida.
 4. `setChatMenuButton`: chat pastidagi «KartaXona» tugmasi Mini App’ni ochadi.
 
-Bot faqat shaxsiy chatda javob beradi:
+Shaxsiy chatda bot har xabarga javob beradi. Guruhda (bot qo‘shilgan bo‘lsa) faqat unga qaratilgan xabarga: `/start`, `/play`, `/help` (boshqa botga atalmagan), `@bot` deb chaqirish yoki matnda «kartaxona» so‘zi («start kartaxona bot»). Guruhdagi javob o‘sha xabarga bog‘lanadi, tugma esa havola: `t.me/<bot>/<MINI_APP>` (guruhda `web_app` tugmasi ishlamaydi). Botga guruhdagi oddiy xabarlar kelishi uchun u guruhda admin bo‘lishi yoki BotFather’da Privacy o‘chiq bo‘lishi kerak; buyruq va `@bot` chaqiruvi har holda keladi.
+
+Shaxsiy chatdagi javoblar:
 
 | Xabar | Javob |
 |---|---|
@@ -123,6 +125,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `start_tour`, `cancel_tour` | `id` | Ochgan yoki admin: kutmasdan boshlash (kamida 2 kishi) yoki bekor qilish (badallar qaytadi) |
 | `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
 | `open_tables` | — | `public` stollar ro‘yxati |
+| `share_invite` | `title`, `text`, `button`, `code` yoki `tour` | Tugmali taklif xabarini tayyorlash (`savePreparedInlineMessage`). Javob `share_ready` |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
 | `ready` | `code` | O‘yin tugagach «yana o‘ynaymiz» |
 | `leave` | `code` | Stoldan chiqish |
@@ -164,6 +167,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `tour_match` | Navbatdagi turnir o‘yiningiz tayyor: `tour`, `name`, `round`, `rounds`, `code` (stol), `opponent`, `join_in_s` |
 | `state` | Stol holati (`table`), har o‘zgarishda |
 | `tables` | Ochiq stollar |
+| `share_ready` | `id` | Tayyor taklif xabari, Mini App uni `Telegram.WebApp.shareMessage(id)` bilan yuboradi. `null` bo‘lsa oddiy ulashish havolasi ishlatiladi |
 | `error` | `code`, `message`, ba’zan `req` |
 | `left` | Stoldan chiqdingiz yoki stol yopildi |
 | `pong` | `ping` javobi |
