@@ -1,19 +1,28 @@
-/* KartaXona Mini App: yangi dizayn (2026-12). Yotiq ekran asosiy, tik holatda ham ishlaydi.
-   Stol va karta orqasi: assets/tables, assets/backs (tools/textiles.mjs muzey matolaridan yasagan), art.js ularni --table-bg, --back-bg ga yozadi. */
+/* KartaXona Mini App. Dizayn: egasining Google Stitch loyihasi (2026-12): iliq yog'och fon, to'q jigarrang shisha
+   panellar, oltin va yashil tugmalar, Playfair Display / Poppins / Spline Sans Mono. Yotiq ekran asosiy, tik ham ishlaydi.
+   Stol, karta orqasi va yuzlari: assets/ (tools/stitch.py), art.js ularni --table-bg, --back-bg ga yozadi. */
+@font-face { font-family: 'Playfair Display'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/playfair-display-700-cyrillic.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Playfair Display'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/playfair-display-700-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Poppins'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/poppins-500-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Poppins'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/poppins-600-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Poppins'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/poppins-700-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Spline Sans Mono'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/spline-sans-mono-700-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 :root {
-  --bg: #1a1446; --wood1: #2b1b6b; --wood2: #0f0b2e; --text: #ffffff; --muted: #d9dcf5;
-  --gold: #ffd36b; --gold2: #f5a623; --brass: #8a5c16; --green: #22c55e; --red: #f43f5e; --teal: #2dd4bf;
+  --bg: #1e1510; --wood1: #3b2e1f; --wood2: #1e1510; --text: #fffbff; --muted: #d8c3a8;
+  --gold: #ffc93c; --gold2: #f59e0b; --brass: #8a5c16; --green: #22c55e; --red: #f43f5e; --teal: #2dd4bf;
   /* shisha (glassmorfizm): tutunli shisha, ingichka yorug' hoshiya, orqasi xiralashadi */
   /* shisha: oq tusli, aniq xiralashtirish, yorug' hoshiya va yuqori chetda nur */
-  --glass: linear-gradient(135deg, #ffffff2b, #ffffff0d);
-  --glass-hi: linear-gradient(135deg, #ffffff38, #ffffff14);
-  --glass-line: #ffffff4d;
-  --glass-blur: blur(22px) saturate(180%);
-  --glass-shadow: 0 12px 36px #0a061f59, inset 0 1px #ffffff66, inset 0 -1px #ffffff14;
+  --glass: linear-gradient(160deg, #3b2e1fd1, #1e1510c7);
+  --glass-hi: linear-gradient(160deg, #4a3a28e0, #2c2018e0);
+  --glass-line: #f5dfc838;
+  --glass-blur: blur(22px) saturate(140%);
+  --glass-shadow: 0 12px 32px #0009, inset 0 1px #ffffff1f, inset 0 -1px #00000033;
   --pattern: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22120%22%20height%3D%22120%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-opacity%3D%22.07%22%20stroke-width%3D%221.2%22%3E%3Cpolygon%20points%3D%2260.0%2C34.0%2066.2%2C45.1%2078.4%2C41.6%2074.9%2C53.8%2086.0%2C60.0%2074.9%2C66.2%2078.4%2C78.4%2066.2%2C74.9%2060.0%2C86.0%2053.8%2C74.9%2041.6%2C78.4%2045.1%2C66.2%2034.0%2C60.0%2045.1%2C53.8%2041.6%2C41.6%2053.8%2C45.1%22/%3E%3Cpolygon%20points%3D%220.0%2C-14.0%203.2%2C-7.8%209.9%2C-9.9%207.8%2C-3.2%2014.0%2C0.0%207.8%2C3.2%209.9%2C9.9%203.2%2C7.8%200.0%2C14.0%20-3.2%2C7.8%20-9.9%2C9.9%20-7.8%2C3.2%20-14.0%2C0.0%20-7.8%2C-3.2%20-9.9%2C-9.9%20-3.2%2C-7.8%22/%3E%3Cpolygon%20points%3D%22120.0%2C-14.0%20123.2%2C-7.8%20129.9%2C-9.9%20127.8%2C-3.2%20134.0%2C0.0%20127.8%2C3.2%20129.9%2C9.9%20123.2%2C7.8%20120.0%2C14.0%20116.8%2C7.8%20110.1%2C9.9%20112.2%2C3.2%20106.0%2C0.0%20112.2%2C-3.2%20110.1%2C-9.9%20116.8%2C-7.8%22/%3E%3Cpolygon%20points%3D%220.0%2C106.0%203.2%2C112.2%209.9%2C110.1%207.8%2C116.8%2014.0%2C120.0%207.8%2C123.2%209.9%2C129.9%203.2%2C127.8%200.0%2C134.0%20-3.2%2C127.8%20-9.9%2C129.9%20-7.8%2C123.2%20-14.0%2C120.0%20-7.8%2C116.8%20-9.9%2C110.1%20-3.2%2C112.2%22/%3E%3Cpolygon%20points%3D%22120.0%2C106.0%20123.2%2C112.2%20129.9%2C110.1%20127.8%2C116.8%20134.0%2C120.0%20127.8%2C123.2%20129.9%2C129.9%20123.2%2C127.8%20120.0%2C134.0%20116.8%2C127.8%20110.1%2C129.9%20112.2%2C123.2%20106.0%2C120.0%20112.2%2C116.8%20110.1%2C110.1%20116.8%2C112.2%22/%3E%3C/g%3E%3C/svg%3E");
   --radius: 18px;
-  --serif: Georgia, "Times New Roman", "Noto Serif", serif;
-  --sans: -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  --serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --sans: Poppins, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  --mono: "Spline Sans Mono", ui-monospace, Menlo, monospace;
   --safe-t: max(env(safe-area-inset-top, 0px), var(--tg-safe-t, 0px));
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
@@ -25,18 +34,14 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
 body {
-  /* yorqin zamonaviy fon: rangli nurlar (tilla, pushti, firuza, binafsha) va nozik girih naqshi */
-  background:
-    var(--pattern),
-    radial-gradient(55% 75% at 12% 18%, #ffb34799, #0000 62%),
-    radial-gradient(45% 65% at 88% 22%, #f0479a8c, #0000 62%),
-    radial-gradient(60% 70% at 50% 112%, #14d3bfa6, #0000 62%),
-    radial-gradient(50% 60% at 92% 92%, #7c5cff99, #0000 60%),
-    linear-gradient(160deg, #2b1b6b, #1a1446 45%, #0b3b4a);
-  background-attachment: fixed;
+  background: #1e1510;
   color: var(--text); font: 15px/1.4 var(--sans); overscroll-behavior: none;
   -webkit-user-select: none; user-select: none; overflow-x: hidden;
 }
+/* Fon: kartalar yoyilgan yog'och stol (Stitch). Qatlam alohida: iOS'da background-attachment: fixed ishlamaydi. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 45%, #0000 35%, #0d0805b3), url(assets/bg.webp) center / cover no-repeat, #1e1510; }
+@media (orientation: portrait) { body::before { background: radial-gradient(120% 90% at 50% 45%, #0000 35%, #0d0805b3), url(assets/bg-v.webp) center / cover no-repeat, #1e1510; } }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
 input { font: inherit; }
@@ -780,7 +785,7 @@ html:not([data-sweep="show"]) .stack.past .lay.win .tcard { animation: none; box
 @media (max-width: 520px) { .lobby .foot .btn.lbl span { display: none; } }
 /* Bura kombinatsiyasi e'loni: stol ustida katta oltin yozuv */
 .combo-banner { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: radial-gradient(closest-side, #0009, #0000 80%); animation: cbFade 2.6s ease both; }
-.combo-banner .cb-in { text-align: center; padding: 14px 30px 16px; border-radius: 22px; background: linear-gradient(160deg, #2a1660ee, #120a33ee); border: 2px solid #ffd36b; box-shadow: 0 0 0 4px #ffd36b33, 0 12px 40px #000a, 0 0 60px #ffd36b66; animation: cbPop .55s cubic-bezier(.2,1.6,.4,1) both; max-width: 86vw; }
+.combo-banner .cb-in { text-align: center; padding: 14px 30px 16px; border-radius: 22px; background: linear-gradient(160deg, #4a3826f2, #1e1510f2); border: 2px solid #ffc93c; box-shadow: 0 0 0 4px #ffd36b33, 0 12px 40px #000a, 0 0 60px #ffd36b66; animation: cbPop .55s cubic-bezier(.2,1.6,.4,1) both; max-width: 86vw; }
 .combo-banner.mine .cb-in { border-color: #7be05a; box-shadow: 0 0 0 4px #7be05a33, 0 12px 40px #000a, 0 0 60px #7be05a66; }
 .combo-banner .cb-star { color: #ffd36b; font-size: 22px; line-height: 1; animation: cbSpin 1.2s ease-in-out infinite; }
 .combo-banner .cb-name { font-family: var(--serif); font-weight: 800; font-size: clamp(34px, 9vw, 60px); line-height: 1.05; letter-spacing: .02em; text-transform: uppercase;
@@ -791,3 +796,65 @@ html:not([data-sweep="show"]) .stack.past .lay.win .tcard { animation: none; box
 @keyframes cbFade { 0% { opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes cbSpin { 50% { transform: scale(1.3) rotate(20deg); } }
 @media (prefers-reduced-motion: reduce) { .combo-banner, .combo-banner .cb-in, .combo-banner .cb-star { animation-duration: .01s; } .combo-banner { animation: none; } }
+
+/* ---------- Stitch mavzusi: iliq to'q shisha, oltin belgilar, raqamlar mono shriftda ---------- */
+.home .scatter { display: none; }
+.rbtn, .iconbtn, .sqbtn { color: var(--gold); border-color: #f5dfc840; }
+.pill { border-color: #f5dfc840; text-transform: uppercase; }
+.pill .ico { color: var(--teal); }
+.btn { border-color: #f5dfc833; color: #fff7ea; }
+.btn.gold, .pill.gold, .pchip.gold, .tabs2 button.on, .seg button.on, .roundsel button.on, .pcard.on, .home .gamesw button.on {
+  background: linear-gradient(#ffd96a, #ffc93c 50%, #f59e0b); color: #2a1700; }
+.btn.green, .pchip.green { background: linear-gradient(#4ade80, #22c55e 55%, #16a34a); }
+.tabs2, .seg { background: #00000040; border-color: #f5dfc826; }
+.tabs2 button, .seg button { color: #f5dfc8; }
+.home .gamesw button { color: #f5dfc8; }
+.home .icons .it { color: #fff4e2; font-family: var(--sans); font-size: 11px; }
+.trow { background: #ffffff0d; border-color: #f5dfc82e; }
+.trow:nth-child(even) { background: #ffffff08; }
+.trow:focus-visible, .trow.on { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal), 0 0 16px #2dd4bf55; }
+.trow b, .row b, .opp .name { font-family: var(--sans); font-weight: 600; }
+.trow small { color: #e6d3ba; }
+.row { color: #fff4e2; border-color: #f5dfc82e; }
+.row:nth-child(even) { background: linear-gradient(160deg, #3b2e1fc7, #2c2018c2); }
+.row small { color: #e6d3ba; }
+.sheet { background: linear-gradient(160deg, #3b2e1ff0, #1e1510eb); border-color: #f5dfc84d; box-shadow: 0 20px 60px #000c, inset 0 1px #ffffff1f; }
+.sheet .txt { color: #fbefdc; }
+.backdrop { background: #0d0805b3; }
+.lrow:nth-child(odd) { background: #ffffff0a; }
+.lrow .nm { color: #fff4e2; }
+.status { background: #1e1510b3; border-color: #f5dfc840; }
+.g-info, .opp .info, .hint, .pchip.dark, .rotate-tip { background: #1e1510a6; border-color: #f5dfc838; }
+.play .who { background: #1e1510d9; }
+.combo { background: #1e1510d9; border-color: #ffc93c66; }
+.bracket .match { background: #1e1510cc; }
+.bracket .pl.out { color: #a08f7a; }
+.slider .ticks { color: #f5dfc8; }
+.slider .ticks span.off { color: #8a7660; }
+.slider .track button:disabled::after { background: #6c5c4a; }
+.check { color: #fff4e2; }
+.ava { font-family: var(--serif); }
+.trump-suit { background: #fffdf8; }
+.sqbtn .dot { border-color: #1e1510; }
+.xpbar .bar i { background: linear-gradient(90deg, #a78bfa, #2dd4bf); box-shadow: 0 0 12px #a78bfa88; }
+.qbar i { background: linear-gradient(90deg, #22c55e, #2dd4bf); }
+/* raqamlar: tanga, tikish, hisob, reyting */
+.coins, .chip, .trow .stake, .row .cnt, .lrow .pt, .lrow .rk, .rk, .delta, .cday b, .tile-stat .v, .big-r, .lg-mini .r,
+.deckbox .num, .me .grow b.v, .xpbar .bar em, .qbar span, .codebox .big, .code-input, .slider .sl-h b {
+  font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.codebox .big, .code-input { letter-spacing: 6px; }
+.home-top .who b, .wseat .nm, .me .grow b, .prof b { font-family: var(--sans); font-weight: 700; }
+#toast { background: #fff8ecf5; color: #2a1700; }
+/* Yog'och fon ustidagi yozuvlar o'qilsin: to'q yarim shaffof yorliq. */
+.tip, .screen > .muted, .screen > .small, .screen .empty, .home .tip {
+  align-self: center; width: fit-content; max-width: 100%; margin-inline: auto; padding: 5px 12px; border-radius: 12px;
+  background: #1e1510b8; border: 1px solid #f5dfc826; color: #f5e6cf; text-shadow: none;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.panel .empty, .frame .empty, .sheet .empty, .col .empty { background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.screen .muted.small.center { align-self: center; width: fit-content; max-width: 100%; margin-inline: auto; padding: 4px 12px; border-radius: 12px; background: #1e1510b8; color: #f5e6cf; }
+.ladder .step, .tile-stat { background: var(--glass); border-color: #f5dfc82e; -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.ladder .step.on { background: linear-gradient(160deg, #5a4520e6, #2c2018e0); border-color: var(--gold); }
+@media (orientation: portrait) {
+  .home .icons .it { width: 54px; font-size: 9.5px; line-height: 1.1; text-align: center; }
+  .home .icons .grp { gap: 4px; justify-content: center; }
+}

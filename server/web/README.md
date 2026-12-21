@@ -7,17 +7,17 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | Fayl | Vazifa |
 |---|---|
 | `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
-| `app.css` | Uslub: yorqin rangli fon (tilla, pushti, firuza, binafsha nurlar va girih naqshi), oq shisha panellar (glassmorfizm), oltin tugmalar, tik va yotiq ekran |
+| `app.css` | Uslub (egasining Google Stitch dizayni): kartalar yoyilgan yog‘och stol foni, to‘q jigarrang shisha panellar, oltin va yashil tugmalar, Playfair Display (sarlavha), Poppins (matn), Spline Sans Mono (raqamlar); tik va yotiq ekran |
+| `fonts/*.woff2` | Shriftlar ilova ichida (Google Fonts, SIL OFL): Playfair Display 700 (lotin va kirill), Poppins 500/600/700 va Spline Sans Mono 700 (lotin). Poppins’da kirill yo‘q, ruscha matn tizim shriftida |
 | `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) |
-| `tools/textiles.mjs` | Stol fonlari va karta orqalarini muzey matolaridan yasaydi: matoning ichini kesadi, stolni to‘qlashtirib chetini xiralashtiradi (kartalar ko‘rinsin), orqaga oq hoshiya va oltin chiziq qo‘yadi. `node tools/textiles.mjs <kesh-papka>`; rasmlar bo‘lmasa AIC’dan yuklab oladi. Keyin `art.js` dagi `ART_V` oshiriladi |
-| `tools/cards.mjs` | Karta yuzlarini Atlas kolodasidan yig‘adi: Atlasning kirillcha mayda burchak belgilari olib tashlanadi, o‘rniga katta lotin belgisi (6–10, J, Q, K, A) va mast qo‘yiladi, qizil rang to‘qlashtiriladi. `node tools/cards.mjs <atlas-svg-papka>`; keyin `app.js` dagi `CARD_V` oshiriladi |
-| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v`) va 8 karta orqasi (tik va yotiq `-h`): muzey matolari, manbasi pastda |
+| `tools/stitch.py` | Stitch eksportidagi stol, karta orqasi, karta yuzi va fon rasmlarini WebP ga o‘tkazadi: `python3 -I tools/stitch.py <stitch-papka> .`. Keyin `art.js` dagi `ART_V` va `app.js` dagi `CARD_V` oshiriladi |
+| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 8 karta orqasi (tik va yotiq `-h`) |
+| `assets/bg.webp`, `assets/bg-v.webp` | Menyu foni: kartalar yoyilgan yog‘och stol (yotiq va tik) |
 | `fx.js` | Effektlar: kartalar kolodadan tarqatiladi, stolga o‘yinchi tomonidan uchib tushadi, Burada qo‘l g‘olib tomonga supuriladi, Durakda «Bito» chiqindiga, olingan kartalar oluvchiga uchadi; g‘alabada konfetti, tangalar sochiladi, tanga hisobi sanab ko‘rsatiladi, tugmalarda yorug‘ to‘lqin |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 480×698. Rus «Atlas» kolodasi (1862, A. Sharleman uslubi) asosida, manbasi pastda |
-| `assets/wood.webp` | Prototipdagi fon rasmi, endi faqat `design.html` da. Ilova foni va stol `app.css` va `art.js` da chiziladi |
+| `assets/cards/*.webp` | 36 karta, 480×698 |
 
 ## Ekranlar
 
@@ -62,39 +62,24 @@ Fayl o‘zgarganda `index.html` dagi `?v=` raqamini oshiring: Telegram sahifani 
 
 ## Hozircha yo‘q
 
-- Yangi dizayn qisman: qolgani `docs/PROGRESS.md` da.
-- Do‘kon, daraja, chat, 30 kunlik kalendar (server ishi kerak).
-- Ovoz va animatsiyalar.
+- Kolodalar (bir nechta karta yuzi to‘plami): hozir bitta koloda.
+- Stitch dizaynidagi «Olmos» valyutasi va Premium bo‘limi: bizda tanga bitta, pulga sotilmaydi (TZ K16, K19).
 
-## Rasm manbalari va litsenziyalar
+## Rasm manbalari
 
-Hamma rasmlar bepul va erkin foydalaniladi. Boshqa o‘yinlarning (masalan, Burkozel) rasmlari ishlatilmagan.
+Stollar, karta orqalari, karta yuzlari va menyu foni: egasi Google Stitch’da yaratgan (loyiha «KartaXona», 2026-12). Eksportdagi boshqa o‘yinlarning skrinshotlari (namuna sifatida berilgan) ilovaga olinmagan.
 
-**Karta yuzlari.** «Atlasnye playing cards» SVG kolodasi, muallif Dmitry Fomin, 2014. Litsenziya: CC0 1.0 (public domain). Manba: Wikimedia Commons, `Category:SVG_Atlasnye_playing_cards` (fayllar `Atlas deck <rank> of <suit>.svg`). Burchak belgilari biz tomondan qayta chizilgan (Liberation Serif shrifti, SIL OFL).
+Fayl id lari eski (do‘kon katalogi va o‘yinchilarda saqlangan bezaklar buzilmasin), nomlari yangi:
 
-**Stol fonlari va karta orqalari.** Art Institute of Chicago ochiq kolleksiyasi (https://www.artic.edu/open-access), hammasi CC0 (public domain). Raqam: AIC asar raqami (`https://www.artic.edu/artworks/<raqam>`).
+| id | Stol | id | Karta orqasi |
+|---|---|---|---|
+| `firuza` (tekin) | Dengiz | `girih` (tekin) | Gilam |
+| `zumrad` | Bog‘ | `kok-girih` | Toshkent |
+| `anor` | Anor oltin | `ikat` | Muz |
+| `tun` | Qish | `atlas` | Bahor |
+| `yongoq` | Soat | `suzani` | Qasr |
+| `qum` | Tog‘ | `olmos` | Samuray |
+| `binafsha` | Samarqand | `yol` | Ajdar |
+| `kumush` (mukofot) | Choyxona | `tun` (30-kun) | Qirol |
 
-| Rasm | Asar | Raqam |
-|---|---|---|
-| Stol `firuza` | William Morris, «Tulip», 1875 | 39149 |
-| Stol `zumrad` | William Morris, «Oak», 1881 | 105102 |
-| Stol `anor` | Suzani, O‘zbekiston (ehtimol Toshkent), 1840/1890 | 248380 |
-| Stol `tun`, orqa `tun` | William Morris, «Strawberry Thief», 1883 | 149052 |
-| Stol `yongoq` | William Morris, «Acanthus», 1876 | 52412 |
-| Stol `qum` | William Morris, «Tulip and Rose», 1876 | 102142 |
-| Stol `binafsha` | Ikat devoriy parda, Buxoro, 1801/50 | 185614 |
-| Stol `kumush`, orqa `yol` | William Morris, «Peacock and Dragon», 1878 | 103918 |
-| Orqa `girih` | Koshin panjara, Temuriylar davri, Eron, XV asr | 8864 |
-| Orqa `kok-girih` | Iznik koshinlari, Turkiya, taxm. 1560 | 72850 |
-| Orqa `ikat` | Ikat mato bo‘lagi, Buxoro, 1850/75 | 185617 |
-| Orqa `atlas` | Baxmal ikat, Buxoro, 1875/1900 | 185618 |
-| Orqa `suzani` | Suzani, O‘zbekiston, 1825/75 | 76338 |
-| Orqa `olmos` | Ikat devoriy parda, ehtimol Samarqand, 1850/75 | 185615 |
-
-## Kombinatsiyalar (Bura)
-
-Qoidadagi to‘rtta kombinatsiya chiqqanda stol ustida katta e‘lon chiqadi (ovoz va titrash bilan, bosishni to‘smaydi): **Bura** (to‘rtta kozir), **Molodka** (kozir bo‘lmagan bir mastdan to‘rt karta), **Moskva** (kozir tuzi bilan uchta tuz), **tuz va o‘nliklar**. Raqib navbatsiz yursa «Malika navbatsiz yurdi», o‘zingizda bo‘lsa «Sizda kombinatsiya!». Odamda kombinatsiya bo‘lsa, bot yurishni boshlashdan oldin 5 soniya kutadi.
-
-## Vaqt
-
-Bot bilan mashqda vaqt cheklanmaydi: o‘ylab turganingizda o‘yin o‘zi yurmaydi. Onlayn stolda navbat 30 soniya (boshqa o‘yinchilar kutib qolmasin), ketma-ket ikki marta vaqt tugasa o‘rinni avtopilot boshqaradi.
+Oldingi versiya (2026-12-21, v=14–17): karta yuzlari «Atlas» kolodasidan (Dmitry Fomin, CC0), stol va orqalar Art Institute of Chicago matolaridan (CC0); ular git tarixida qoldi.

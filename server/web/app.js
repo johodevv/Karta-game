@@ -91,7 +91,7 @@
     const order = ["S", "H", "C", "D"].filter((s) => s !== trumpSuit).concat(trumpSuit);
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
-  const CARD_V = "14"; // karta yuzlari o'zgarganda oshiriladi (kesh)
+  const CARD_V = "18"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   const cardImg = (c) => `<img src="assets/cards/${c}.webp?v=${CARD_V}" alt="${cardName(c)}" draggable="false" loading="eager">`;
 
   // Bura: javob to'plami eng kuchli to'plamni yopadimi (core::bura::set_beats bilan bir xil).

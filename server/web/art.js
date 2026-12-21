@@ -24,20 +24,20 @@
   }
 
   // ---------- stollar va karta orqalari ----------
-  // Rasmlar tayyor: tools/textiles.mjs muzey matolaridan (CC0) assets/tables, assets/backs (WebP) yasaydi.
-  // Telefonda og'ir SVG filtrlar ishlamaydi, faqat tayyor rasm yuklanadi. felt: tik ekran chetlari uchun rang.
+  // Rasmlar: egasining Google Stitch loyihasi, tools/stitch.py assets/tables, assets/backs (WebP) ga o'tkazadi.
+  // id lar eski (katalog va o'yinchilarda saqlangan bezaklar buzilmasin), nomlari yangi. felt: tik ekran chetlari uchun rang.
   const TABLES = [
-    { id: "firuza", felt: ["#2aa6a0", "#0f5f66", "#04262c"] },
-    { id: "zumrad", felt: ["#2fae66", "#0f6234", "#042814"] },
-    { id: "anor", felt: ["#c2303e", "#7a0f20", "#2c040a"] },
-    { id: "tun", felt: ["#3654c8", "#16237a", "#050a2c"] },
-    { id: "yongoq", felt: ["#a86a38", "#6a3a18", "#2a1406"] },
-    { id: "qum", felt: ["#f2c27a", "#c8843e", "#6a3a12"] },
-    { id: "binafsha", felt: ["#9a52d8", "#52208e", "#1c0638"] },
-    { id: "kumush", felt: ["#f4f4f2", "#cfd2d4", "#8a9096"] },
+    { id: "firuza", felt: ["#3b8f88", "#2a5652", "#10201f"] },
+    { id: "zumrad", felt: ["#5a3a26", "#3c281e", "#150d08"] },
+    { id: "anor", felt: ["#8a2a2e", "#4d1316", "#1c0607"] },
+    { id: "tun", felt: ["#2e4a66", "#25343c", "#0b1218"] },
+    { id: "yongoq", felt: ["#7a4e2a", "#5a381e", "#1f130a"] },
+    { id: "qum", felt: ["#5a4c42", "#3b3532", "#141110"] },
+    { id: "binafsha", felt: ["#2f4f86", "#2a3f5f", "#0c1422"] },
+    { id: "kumush", felt: ["#6a3a2c", "#412622", "#170c0b"] },
   ];
   const BACKS = ["girih", "kok-girih", "ikat", "atlas", "suzani", "olmos", "yol", "tun"].map((id) => ({ id }));
-  const ART_V = "14";
+  const ART_V = "18";
   const known = (list, id, def) => (list.some((x) => x.id === id) ? id : def);
 
   // ---------- maskotlar (egasi bittasini tanlaydi) ----------
@@ -166,11 +166,14 @@
     chat: P(`<path d="M4 5h16v11H9l-5 4z"/>`),
   };
 
-  const NAMES = { firuza: "Firuza", zumrad: "Zumrad", anor: "Anor", tun: "Tun", yongoq: "Yong‘oq", qum: "Qum", binafsha: "Binafsha", kumush: "Kumush",
-    girih: "Girih", "kok-girih": "Ko‘k girih", ikat: "Ikat", atlas: "Atlas", suzani: "Suzani", olmos: "Olmos", yol: "Yo‘l-yo‘l" };
+  const NAMES = {
+    "table:firuza": "Dengiz", "table:zumrad": "Bog‘", "table:anor": "Anor oltin", "table:tun": "Qish", "table:yongoq": "Soat",
+    "table:qum": "Tog‘", "table:binafsha": "Samarqand", "table:kumush": "Choyxona",
+    "back:girih": "Gilam", "back:kok-girih": "Toshkent", "back:ikat": "Muz", "back:atlas": "Bahor", "back:suzani": "Qasr",
+    "back:olmos": "Samuray", "back:yol": "Ajdar", "back:tun": "Qirol" };
   window.ART = {
     TABLES, BACKS, MASCOTS, ICONS, star8,
-    itemName: (id) => NAMES[String(id).split(":")[1]] || id,
+    itemName: (id) => NAMES[id] || id,
     icon: (k) => ICONS[k] || "",
     logo, logoBadge,
     mascot: (k) => MASCOTS[k] || MASCOTS.tulki,
