@@ -1,6 +1,6 @@
 //! Ligalar va mavsumlar (TZ 18-bo'lim).
 //!
-//! - Har o'yin turi (Bura, 6 krit) uchun alohida Elo reyting, boshlanishi 1000.
+//! - Har o'yin turi (Bura, Durak) uchun alohida Elo reyting, boshlanishi 1000.
 //! - Faqat odamlar o'rtasidagi tikishli o'yin hisoblanadi. G'oliblar
 //!   yutqazganlarning har biriga qarshi bir juftlik sifatida hisoblanadi.
 //! - Bir juftlik bir kunda `PAIR_DAILY_LIMIT` tadan ortiq o'yinda reyting

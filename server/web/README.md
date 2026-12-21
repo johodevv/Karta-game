@@ -11,7 +11,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `art.js` | Logo, maskotlar, stollar, karta orqalari va belgilar (SVG). Stol va karta orqasi CSS o‘zgaruvchilariga yoziladi |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
-| `app.js` | WebSocket ulanishi, ekranlar, Bura va 6 krit stoli |
+| `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
 | `assets/cards/*.webp` | 36 karta, 240×349. Manba: Byron Knoll, Vector-Playing-Cards (public domain), prototipdagi SVG’lardan |
 | `assets/wood.webp` | Fon rasmi, prototipdan. Stol endi `art.js` da chiziladi (`assets/table.webp` ishlatilmaydi) |
 
@@ -19,12 +19,12 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 
 | Ekran | Nima bor |
 |---|---|
-| Bosh menyu | Salomlashish, til (UZ/RU/EN), o‘yin tanlash (Bura, 6 krit), «Bot bilan o‘ynash», «Do‘stlar bilan», «Ochiq stollar», «Kod bilan kirish», qoidalar |
-| Stol ochish | O‘yinchilar 2–4. Bura: jarima chegarasi 6/8/12, yopiq tashlash. 6 krit: o‘tkazish. Do‘stlar uchun: faqat havola bilan yoki hammaga ochiq |
+| Bosh menyu | Salomlashish, til (UZ/RU/EN), o‘yin tanlash (Bura, Durak), «Bot bilan o‘ynash», «Do‘stlar bilan», «Ochiq stollar», «Kod bilan kirish», qoidalar |
+| Stol ochish | O‘yinchilar 2–4. Bura: jarima chegarasi 6/8/12, yopiq tashlash. Durak: o‘tkazish. Do‘stlar uchun: faqat havola bilan yoki hammaga ochiq |
 | Kutish xonasi | Katta stol kodi, «Do‘stni chaqirish» (Telegram ulashish oynasi), o‘rinlar |
 | O‘yin stoli | Raqiblar (avatar, karta soni, taymer halqasi, bot/ulanmagan/avtopilot belgisi, jarima yoki rol), kozir va dasta, stol markazi, o‘z qo‘l kartalari, vaziyatga qarab tugmalar |
-| Natija | Bura: o‘rinlar va jarimalar. 6 krit: kim qoldi. «Yana o‘ynash» va «Bosh menyu». Turnir o‘yinida «Turnirga qaytish» |
-| Liga | Bura va 6 krit tablari, o‘z ligangiz va reytingingiz, ligalar zinasi va mukofotlari, mavsum yetakchilari |
+| Natija | Bura: o‘rinlar va jarimalar. Durak: kim qoldi. «Yana o‘ynash» va «Bosh menyu». Turnir o‘yinida «Turnirga qaytish» |
+| Liga | Bura va Durak tablari, o‘z ligangiz va reytingingiz, ligalar zinasi va mukofotlari, mavsum yetakchilari |
 | Turnirlar | Ro‘yxat (rasmiy 🏆, yopiq 🎯), «Turnir ochish»: o‘yin, o‘rinlar, badal, boshlanish vaqti, nom; admin uchun «Rasmiy» va qo‘shimcha sovrin |
 | Turnir | Holat va qolgan vaqt, badal va sovrin jamg‘armasi, «Qatnashish», «Chiqish», «Do‘stlarni chaqirish», ochgan uchun «Hozir boshlash» va «Bekor qilish», qatnashchilar, qavs jadvali, sovrinlar |
 | O‘yin chaqiruvi | «O‘yiningiz tayyor!»: bosqich, raqib, qolgan soniya, «O‘yinimga kirish» |
@@ -32,7 +32,9 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 Tugmalar:
 
 - Bura: 1–4 ta bir mastli karta tanlab «Yurish». Javobda kerakli sondagi karta tanlanadi, tugmada «yopadi» yoki «tashlaydi» ko‘rinadi (mijoz serverdagi qoida bilan bir xil hisoblaydi). Kombinatsiya bo‘lsa navbatsiz yurish haqida eslatma chiqadi. Oxirgi olingan yurish keyingisi boshlanguncha xira ko‘rinadi.
-- 6 krit: «Hujum», «Qo‘shish», «Bito»/«Tamom», «Yopish» (kartani tanlang, bir nechta nishon bo‘lsa stoldagisini bosing), «O‘tkazish», «Olaman». Ishlatib bo‘lmaydigan kartalar xiralashadi.
+- Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz, yana bossangiz yuriladi yoki stolga sudraysiz. Tanlov tayyor bo‘lsa o‘ng pastda bitta kichik tugma chiqadi. Bitta karta bilan javob berishda bosishning o‘zi yurish. Bo‘sh stolni bossangiz tanlov olinadi.
+- Bura: yurish markazda; kesgan javob ustiga biroz siljib tushadi, kesolmagan (yopgan) javob tagiga kiradi, yopiq tashlashda orqasi bilan.
+- Durak: yopadigan kartani bosish (bitta nishon bo‘lsa darhol yopadi, bir nechta bo‘lsa stoldagisini bosing) yoki sudrash. Asosiy tugma bitta: «Olaman» yoki «Bito»/«Tamom». Ishlatib bo‘lmaydigan kartalar xiralashadi.
 
 ## Server bilan ishlash
 

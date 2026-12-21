@@ -13,11 +13,11 @@ Manba: `outputs/KartaXona-dizayn-reja.md` (egasining javoblari bilan) va 249 ta 
 | Bosqich | Holat | Nima |
 |---|---|---|
 | 0. Dizayn asoslari | tayyor | `server/web/art.js`: logo (4 maskot, egasi **Qalqon**ni tanladi), dumaloq nishon, 8 stol, 8 karta orqasi, belgilar. Ko‘rish: `/design.html` |
-| 1. Bosh sahifa | tayyor | Logo, «Bot bilan o‘ynash», «Onlayn», Bura/6 krit, tanga, profil va daraja, pastda dumaloq tugmalar (qoidalar, til, kod, ovoz, kalendar, do‘kon, turnirlar, liga, vazifalar, admin) |
+| 1. Bosh sahifa | tayyor | Logo, «Bot bilan o‘ynash», «Onlayn», Bura/Durak, tanga, profil va daraja, pastda dumaloq tugmalar (qoidalar, til, kod, ovoz, kalendar, do‘kon, turnirlar, liga, vazifalar, admin) |
 | 2. Onlayn zal | tayyor | Ochiq stollar yoki turnirlar, liga reytingi, «Stol ochish» |
 | 3. Stol ochish | tayyor | Bitta ekran: tikish surgichi, o‘yinchilar soni, katakchalar, jarima 6/8/12. Bot uchun «Tez o‘yin» |
 | 4. Bura stoli | tayyor | Yotiq, 2–4 kishi, raqib kartalari chetdan, dasta va kozir, harakat tugmasi |
-| 5. 6 krit stoli | tayyor | Sudrab tashlash, xato yurish izohi |
+| 5. Durak stoli | tayyor | Sudrab tashlash, xato yurish izohi |
 | 6. Oynalar | tayyor | Kutish xonasi, natija (daraja va XP chizig‘i), pauza, hamyon, qoidalar |
 | 7. Qolgan ekranlar | tayyor | Vazifalar (kalendar bilan), liga, turnir: yotiqda ikki ustun. Admin: chatni yopish/ochish |
 | 8. Server | tayyor | `progress.rs`: 30 kunlik kalendar (kun o‘tkazilsa to‘xtab turadi, 30-kuni `back:tun`), do‘kon (`shop`, `buy`, `equip`), daraja va XP (yangi darajada `level` tanga), stol chati (`chat`, soniyasiga 1, so‘kinish yopiladi, `admin_chat_ban`). Migratsiya `20261223000001_progress.sql` |
@@ -43,3 +43,5 @@ Testlar: `cargo test` 103 ta, hammasi o‘tdi; `cargo clippy` va `cargo fmt` toz
 - 2026-12-21: PR #5 va #8 birlashtirildi, Render deploy dep-dckcm68473hc73du4j0g ishlayapti. #8: Cache-Control no-cache va Mini App manziliga ?v=<commit> (Telegram eski sahifani keshdan ochmasin).
 - 2026-12-21: tekshiruvdan keyingi dizayn tuzatishlari: bosh sahifadagi bezak karta logoni yopmaydi; stoldagi maslahat yozuvi to'q fonli yorliqda (raqib kartalari ustida ham o'qiladi); bosilmaydigan tugmalar shaffof emas (orqasidan gul ko'rinmaydi); do'kon yotiq ekranda ixcham (profil bir qatorda, bezak nomlari va tugmalari birinchi ekranda).
 - 2026-12-21: bot bilan o'yin endi tajriba bermaydi (egasining qarori): aks holda bot bilan o'ynab daraja mukofoti orqali cheksiz tanga yig'ish mumkin edi.
+- 2026-12-21: egasining qarori: «6 krit» nomi hamma joyda «Durak» bo'ldi (Mini App, bot matnlari, hujjatlar).
+- 2026-12-21: egasining talabi bilan qayta dizayn: yorqinroq ranglar va stollar, glassmorfizm (tutunli shisha panellar, oynalar, tugmalar), minimalistik tugmalar. Bosh sahifada 10 ta tugma o'rniga 5 ta (kalendar, do'kon, turnir, liga, vazifalar) va bitta «Sozlamalar» (til, ovoz, qoidalar, kod bilan kirish). Stolda yon tugmalar olib tashlandi: karta bosib/yana bosib yoki sudrab yuriladi; Burada kesgan karta ustiga, yopgan tagiga tushadi. Tik holatda ham o'ynash mumkin («telefonni yotqizing» yozuvi olib tashlandi).

@@ -27,14 +27,14 @@
   // ---------- stollar ----------
   // Hamma stol bir xil tuzilmada, ranglari boshqa. 0 (firuza) hammaga tekin, qolganlari do'kon uchun.
   const TABLES = [
-    { id: "firuza", felt: ["#2b6f70", "#123b40", "#08191c"], ring: ["#6b4523", "#2e1a0b"], disk: ["#f1dfb5", "#cfb07a"], emblem: "#163f45", gold: "#e9c46e", flower: ["#c0563f", "#7e2a1d"] },
-    { id: "zumrad", felt: ["#2f7a45", "#164226", "#0a1c10"], ring: ["#6b4523", "#2e1a0b"], disk: ["#efe2bd", "#c9b17d"], emblem: "#1d4a2b", gold: "#e9c46e", flower: ["#d9a441", "#8a5a14"] },
-    { id: "anor", felt: ["#7d2a2e", "#451317", "#1d0709"], ring: ["#3d2412", "#1a0d05"], disk: ["#f3dcb6", "#d0a875"], emblem: "#5c1a1f", gold: "#f0c86a", flower: ["#e8b25a", "#9c6a1c"] },
-    { id: "tun", felt: ["#2c4a7a", "#15284a", "#070f1f"], ring: ["#4a3420", "#1d1309"], disk: ["#e9e1c8", "#bfb08a"], emblem: "#1b2f57", gold: "#e3c27a", flower: ["#6aa3c9", "#2d5f86"] },
-    { id: "yongoq", felt: ["#7a4f2c", "#4a2c14", "#1f1207"], ring: ["#2c1a0b", "#120a03"], disk: ["#f0dcb0", "#c79f68"], emblem: "#4a2c14", gold: "#f0c86a", flower: ["#3f8f8b", "#1d5552"] },
-    { id: "qum", felt: ["#b59a64", "#7d6438", "#3d2f16"], ring: ["#5a3a1c", "#2a190a"], disk: ["#f6ecd2", "#d9c497"], emblem: "#1f5d73", gold: "#1f5d73", flower: ["#2f7f9a", "#174a5c"] },
-    { id: "binafsha", felt: ["#5a3a78", "#2f1d45", "#140b1f"], ring: ["#3d2412", "#1a0d05"], disk: ["#efe0c4", "#c8ad84"], emblem: "#3b2554", gold: "#e9c46e", flower: ["#d9688a", "#8f2f4d"] },
-    { id: "kumush", felt: ["#55626a", "#2c353b", "#11161a"], ring: ["#3a3f44", "#16191c"], disk: ["#eef0ee", "#c5cbc8"], emblem: "#2c353b", gold: "#d7dde0", flower: ["#9fb3bf", "#5f7480"] },
+    { id: "firuza", felt: ["#3aa8a4", "#1f7479", "#0e3f46"], ring: ["#6b4523", "#2e1a0b"], disk: ["#f1dfb5", "#cfb07a"], emblem: "#163f45", gold: "#e9c46e", flower: ["#c0563f", "#7e2a1d"] },
+    { id: "zumrad", felt: ["#3fae62", "#1f6f3c", "#0e3a1f"], ring: ["#6b4523", "#2e1a0b"], disk: ["#efe2bd", "#c9b17d"], emblem: "#1d4a2b", gold: "#e9c46e", flower: ["#d9a441", "#8a5a14"] },
+    { id: "anor", felt: ["#b23a44", "#7a1f28", "#3a0c12"], ring: ["#3d2412", "#1a0d05"], disk: ["#f3dcb6", "#d0a875"], emblem: "#5c1a1f", gold: "#f0c86a", flower: ["#e8b25a", "#9c6a1c"] },
+    { id: "tun", felt: ["#3f6fb8", "#21437e", "#0d1d3e"], ring: ["#4a3420", "#1d1309"], disk: ["#e9e1c8", "#bfb08a"], emblem: "#1b2f57", gold: "#e3c27a", flower: ["#6aa3c9", "#2d5f86"] },
+    { id: "yongoq", felt: ["#a8703f", "#6e4520", "#33200d"], ring: ["#2c1a0b", "#120a03"], disk: ["#f0dcb0", "#c79f68"], emblem: "#4a2c14", gold: "#f0c86a", flower: ["#3f8f8b", "#1d5552"] },
+    { id: "qum", felt: ["#d9bd84", "#a88a52", "#5c4723"], ring: ["#5a3a1c", "#2a190a"], disk: ["#f6ecd2", "#d9c497"], emblem: "#1f5d73", gold: "#1f5d73", flower: ["#2f7f9a", "#174a5c"] },
+    { id: "binafsha", felt: ["#8456b0", "#4f3274", "#22143a"], ring: ["#3d2412", "#1a0d05"], disk: ["#efe0c4", "#c8ad84"], emblem: "#3b2554", gold: "#e9c46e", flower: ["#d9688a", "#8f2f4d"] },
+    { id: "kumush", felt: ["#7d8d96", "#4b575e", "#1f272c"], ring: ["#3a3f44", "#16191c"], disk: ["#eef0ee", "#c5cbc8"], emblem: "#2c353b", gold: "#d7dde0", flower: ["#9fb3bf", "#5f7480"] },
   ];
 
   function tableSvg(p) {
@@ -69,11 +69,11 @@
         <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.ring[0]}"/><stop offset="1" stop-color="${p.ring[1]}"/></linearGradient>
         <radialGradient id="stud" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#fff4c4"/><stop offset=".5" stop-color="${p.gold}"/><stop offset="1" stop-color="#5a3a10"/></radialGradient>
         <pattern id="girih" width="60" height="60" patternUnits="userSpaceOnUse"><polygon points="${star8(30, 30, 14, 0.6)}" fill="none" stroke="${p.emblem}" stroke-width="1.4" opacity=".16"/><polygon points="${star8(0, 0, 9, 0.6)} " fill="${p.emblem}" opacity=".08"/></pattern>
-        <radialGradient id="vig" cx="50%" cy="50%" r="70%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+        <radialGradient id="vig" cx="50%" cy="50%" r="70%"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".32"/></radialGradient>
       </defs>
       <rect width="${W}" height="${H}" fill="url(#felt)"/><rect width="${W}" height="${H}" fill="url(#nap)"/>
       ${deco.join("")}
-      <circle cx="${cx}" cy="${cy + 10}" r="340" fill="#000" opacity=".35"/>
+      <circle cx="${cx}" cy="${cy + 10}" r="340" fill="#000" opacity=".26"/>
       <circle cx="${cx}" cy="${cy}" r="336" fill="url(#ring)"/>
       <circle cx="${cx}" cy="${cy}" r="336" fill="none" stroke="${p.gold}" stroke-width="3" opacity=".8"/>
       ${studs.join("")}
@@ -275,6 +275,10 @@
     apply(tableId, backId) {
       const st = document.documentElement.style;
       st.setProperty("--table-bg", this.tableUrl(tableId || "firuza"));
+      // Tik ekranda stol rasmi bo'yiga yetmaydi: tepasi va pasti shu movut rangida.
+      const tp = TABLES.find((x) => x.id === (tableId || "firuza")) || TABLES[0];
+      st.setProperty("--felt1", tp.felt[1]);
+      st.setProperty("--felt2", tp.felt[2]);
       st.setProperty("--back-bg", this.backUrl(backId || "girih"));
       st.setProperty("--back-bg-h", this.backUrlH(backId || "girih"));
       st.setProperty("--back-bg-tun", this.backUrl("tun"));

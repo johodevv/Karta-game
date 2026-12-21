@@ -696,7 +696,7 @@
 
   function openInTelegram() {
     const bot = S.config.bot;
-    return `<div class="splash">${ART.logo(LOGO)}<div class="tagline">Bura · 6 krit</div>
+    return `<div class="splash">${ART.logo(LOGO)}<div class="tagline">Bura · Durak</div>
       <h2>${esc(t("open_tg_title"))}</h2><p class="muted" style="max-width:320px">${esc(t("open_tg_text"))}</p>
       ${bot ? `<a class="btn gold" style="max-width:260px;text-decoration:none" href="https://t.me/${esc(bot)}">${esc(t("open_bot"))}</a>` : ""}</div>`;
   }
@@ -711,7 +711,7 @@
   // Bosh sahifa: logo, ikki katta tugma, pastda dumaloq belgilar (Burkozel tartibida, o'z ko'rinishimiz).
   function homeScreen() {
     const scatter = [["AS", "left:-3%;top:16%;transform:rotate(-18deg)"], ["b", "left:6%;top:52%;transform:rotate(12deg)"],
-      ["QH", "right:-2%;top:44%;transform:rotate(16deg)"], ["b", "right:3%;top:-13%;transform:rotate(-14deg)"], ["10D", "left:20%;bottom:-14%;transform:rotate(-6deg)"], ["KC", "right:22%;bottom:-16%;transform:rotate(9deg)"]]
+      ["QH", "right:-2%;top:40%;transform:rotate(16deg)"], ["10D", "left:13%;bottom:-30%;transform:rotate(-8deg)"], ["KC", "right:13%;bottom:-32%;transform:rotate(9deg)"]]
       .map(([c, st]) => c === "b" ? `<i class="b" style="${st}"></i>` : `<i style="${st};background-image:url(assets/cards/${c}.webp)"></i>`).join("");
     const game = (g, label) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(label)}</button>`;
     const it = (act, ico, label, extra) => `<div class="it"><button class="rbtn" data-act="${act}" aria-label="${esc(label)}">${ART.icon(ico)}${extra || ""}</button><span>${esc(label)}</span></div>`;
@@ -722,18 +722,16 @@
         <button class="who" data-act="shop" aria-label="${esc(t("profile"))}"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div>
           <span><b>${esc(S.me.name)}</b>${S.profile ? `<small class="lvl">${esc(t("level"))} ${S.profile.level}</small>` : ""}</span></button>
         <div class="gamesw" role="group">${game("bura", t("bura"))}${game("durak", t("durak"))}</div>
-        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+        <div class="tr"><button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+          <button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="brand">${ART.logo(LOGO)}</div>
       <div class="main">
-        <button class="pill" data-act="setup" data-v="bot">${I("bot")}${esc(t("play_bot"))}</button>
+        <button class="pill gold" data-act="setup" data-v="bot">${I("bot")}${esc(t("play_bot"))}</button>
         <button class="pill" data-act="open-list">${I("users")}${esc(t("online"))}</button>
       </div>
       <p class="tip">${esc(t(S.game === "durak" ? "tip_durak" : "tip_bura"))}</p>
       <div class="icons">
-        <div class="grp">${it("rules", "rules", t("rules"))}
-          <div class="it"><button class="rbtn lbl" data-act="lang-next" aria-label="${esc(t("lang_btn"))}">${ART.icon("lang")}${lang.toUpperCase()}</button><span>${esc(t("lang_btn"))}</span></div>
-          ${it("code", "key", t("join_code"))}${it("sound", soundOn ? "sound" : "mute", t("sound"))}</div>
         <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}
           ${S.admin ? it("admin", "admin", t("admin_panel")) : ""}</div>
       </div>
@@ -775,10 +773,7 @@
     const tabBtn = (k, label, act) => `<button class="${k ? "on" : ""}" data-act="${act}">${esc(label)}</button>`;
     return `<div class="lobby">
       <div class="topbar">
-        <button class="sqbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
-        <button class="sqbtn" data-act="daily" aria-label="${esc(t("calendar"))}">${ART.icon("gift")}${S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : ""}</button>
-        <button class="sqbtn" data-act="tasks" aria-label="${esc(t("tasks"))}">${ART.icon("tasks")}</button>
-        <button class="sqbtn" data-act="league" aria-label="${esc(t("league"))}">${ART.icon("league")}</button>
+        <button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
         <h2>${esc(t("online"))} · ${esc(gameName(S.game))}</h2>
         <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
       </div>
@@ -1033,12 +1028,11 @@
           <div class="pile ${o.stock ? "" : "empty"}"><div class="card tc">${cardImg(trump)}</div><i class="card back st"></i></div></div>
         <div class="trump-suit ${red(trump) ? "r" : "k"}" title="${esc(t("trump"))}">${SUITS[suit(trump)]}</div></div>
       ${opps.map((i, k) => opponent(tbl, i, o.counts[i] || 0, o.meta(i), pos[k] || "top")).join("")}
-      <div class="felt">${o.status}${o.board}${o.caption || ""}</div>
-      <div class="rotate-tip">${ART.icon("rotate")}${esc(t("rotate_tip"))}</div>
+      <div class="felt" data-act="unsel">${o.status}${o.board}${o.caption || ""}</div>
       ${o.me}
       ${bubbles(tbl, opps, pos)}
       ${S.chatOpen ? chatPanel() : ""}
-      <div class="side"><div class="hint">${esc(o.hint || "")}</div><div class="actions">${o.actions}</div></div>
+      ${o.chip || o.hint || o.main ? `<div class="side">${o.chip || (o.hint ? `<div class="hint">${esc(o.hint)}</div>` : "")}${o.main || ""}</div>` : ""}
       ${o.hand}
     </div>`;
   }
@@ -1110,29 +1104,29 @@
     if (g.last_deal && d.finished) {
       board = dealSummary(tbl, g);
     } else if (trick) {
-      board = `<div class="board">${trick.plays.map((p) => buraPlay(tbl, p, trick.best_seat)).join("")}</div>`;
+      board = buraStack(tbl, trick, trumpSuit);
       if (trick.combination) caption = `<div class="combo">★ ${esc(t(trick.combination))}</div>`;
     } else if (d.last_trick) {
       const lt = d.last_trick;
-      board = `<div class="board past">${lt.plays.map((p) => buraPlay(tbl, p, lt.best_seat, true)).join("")}</div>`;
+      board = buraStack(tbl, lt, trumpSuit, true);
       caption = `<div class="combo">${esc(t("last_trick", { name: seatName(tbl, lt.best_seat) }))}</div>`;
     }
 
-    // Tugmalar va maslahat
+    // Tugma yo'q: karta bosiladi (yana bosilsa yuriladi) yoki stolga sudraladi.
+    // Tanlov tayyor bo'lsa qo'l ustida bitta kichik tugma chiqadi.
     let hint = "";
-    let actions = "";
+    let chip = "";
     if (mine) {
       if (!trick) {
-        const ok = S.sel.length >= 1 && S.sel.every((c) => suit(c) === suit(S.sel[0]));
         hint = d.combination_claimant === you && d.turn !== you ? t("b_combo") : t("b_lead_hint");
-        actions = `<button class="btn gold" data-primary data-act="bura-play" ${ok && !S.busy ? "" : "disabled"}>${esc(t("b_lead"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`;
+        if (buraReady(tbl) && !S.busy) chip = `<button class="pchip gold" data-act="bura-play">${esc(t("b_lead"))} · ${S.sel.length}</button>`;
       } else {
         const k = trick.plays[0].count;
         const best = trick.plays.find((p) => p.seat === trick.best_seat);
         const beats = best && best.cards && S.sel.length === k && setBeats(S.sel, best.cards, trumpSuit);
-        hint = t("b_reply_hint", { k });
-        const sub = S.sel.length === k ? `<span class="sub">${esc(t(beats ? "b_beats" : "b_discards"))}</span>` : "";
-        actions = `<button class="btn ${beats ? "green" : "gold"}" data-primary data-act="bura-play" ${S.sel.length === k && !S.busy ? "" : "disabled"}>${esc(t("b_reply"))} ${S.sel.length}/${k} ${sub}</button>`;
+        hint = k === 1 ? t("b_reply1_hint") : t("b_reply_hint", { k });
+        if (buraReady(tbl) && !S.busy) chip = `<button class="pchip ${beats ? "green" : "dark"}" data-act="bura-play">${esc(t(beats ? "b_cut" : "b_cover"))}</button>`;
+        else if (S.sel.length) hint = `${S.sel.length}/${k}`;
       }
     }
     const pen = you != null ? `${esc(t("penalty"))}: <b class="v">${g.penalties[you]}/${tbl.penalty_limit}</b>` : "";
@@ -1142,14 +1136,37 @@
       trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, lineText: t("deal_n", { n: g.deal_no }) + " · " + t("limit", { n: tbl.penalty_limit }), meta: info.meta,
       status: statusPill(tbl), board, caption, hint,
       me: meBar(tbl, { left: `${esc(t("points"))}: <b class="v">${d.my_points}</b>`, score: pen }),
-      actions, hand: handHtml(hand, { trump: trumpSuit, wait: !mine }),
+      chip, hand: handHtml(hand, { trump: trumpSuit, wait: !mine }),
     });
   }
 
-  function buraPlay(tbl, p, bestSeat, past) {
-    const cards = p.cards ? p.cards.map((c) => tableCard(c)).join("") : Array.from({ length: p.count }, backCard).join("");
-    const cls = p.seat === bestSeat ? "win" : "lose";
-    return `<div class="play ${past ? "" : cls}"><div class="cards">${cards}</div><div class="who">${esc(seatName(tbl, p.seat))}</div></div>`;
+  // Burkozeldagidek: yurish markazda; kesgan javob ustiga biroz siljib tushadi,
+  // yopgan (kesolmagan) javob uning tagiga kiradi (yopiq tashlashda orqasi bilan).
+  function buraStack(tbl, trick, trumpSuit, past) {
+    const plays = trick.plays;
+    let best = plays[0].cards;
+    let over = 0;
+    let under = 0;
+    const layers = plays.map((p, i) => {
+      let lvl = 0;
+      if (i > 0) {
+        const cuts = p.cards && best && setBeats(p.cards, best, trumpSuit);
+        if (cuts) { best = p.cards; lvl = ++over; } else lvl = -(++under);
+      }
+      const cards = p.cards ? p.cards.map((c) => tableCard(c)).join("") : Array.from({ length: p.count }, backCard).join("");
+      const win = !past && p.seat === trick.best_seat ? " win" : "";
+      return `<div class="lay${win}${lvl < 0 ? " under" : ""}" style="--l:${lvl};z-index:${10 + lvl}" title="${esc(seatName(tbl, p.seat))}">${cards}</div>`;
+    });
+    return `<div class="stack${past ? " past" : ""}" style="--n:${plays[0].count};--o:${over};--u:${under}">${layers.join("")}</div>`;
+  }
+
+  // Bura: tanlangan kartalar bilan hozir yurish mumkinmi.
+  function buraReady(tbl) {
+    const b = buraView(tbl);
+    if (!b || !isMyTurn(tbl) || b.deal.finished || !S.sel.length) return false;
+    const trick = b.deal.trick;
+    if (!trick) return S.sel.length <= 4 && S.sel.every((c) => suit(c) === suit(S.sel[0]));
+    return S.sel.length === trick.plays[0].count;
   }
 
   function dealSummary(tbl, g) {
@@ -1161,7 +1178,7 @@
     return `<div class="panel" style="min-width:min(320px,88vw)"><h3 class="center" style="margin-bottom:8px">${esc(t("deal_over"))}</h3><div class="standings">${rows}</div></div>`;
   }
 
-  // ---------- 6 krit (durak) ----------
+  // ---------- Durak ----------
   function nextActive(v, seat) {
     const n = v.out.length;
     let s = (seat + 1) % n;
@@ -1240,28 +1257,29 @@
     }).join("");
     const board = v.table.length ? `<div class="board">${pairs}</div>` : "";
 
+    // Asosiy tugma bitta («Olaman» yoki «Bito»). Hujum, qo'shish va yopish karta bosib
+    // (yana bosilsa yuriladi) yoki sudrab qilinadi; tanlov tayyor bo'lsa qo'l ustida kichik tugma.
     let hint = "";
-    const btns = [];
-    const dis = (ok) => (ok && !S.busy ? "" : "disabled");
+    let chip = "";
+    let main = "";
     let dim = null;
+    const pc = (cls, act, label) => S.busy ? "" : `<button class="pchip ${cls}" data-act="${act}">${esc(label)}</button>`;
     if (o.role === "attack") {
       if (o.lead) {
         hint = t("d_attack_hint");
         dim = S.sel.length ? (c) => rank(c) !== rank(S.sel[0]) : null;
-        btns.push(`<button class="btn gold" data-primary data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_attack"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
+        if (o.canAttack(S.sel)) chip = pc("gold", "d-attack", `${t("d_attack")} · ${S.sel.length}`);
       } else {
-        hint = o.room > 0 ? t("d_throw_hint", { done: t(v.taking ? "d_enough" : "d_bito") }) : "";
+        hint = o.room > 0 ? t("d_throw_hint") : "";
         dim = (c) => !o.fits(c) || o.room <= 0;
-        if (o.room > 0) btns.push(`<button class="btn gold" data-primary data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_throw"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
-        if (o.canDone) btns.push(`<button class="btn green big" data-act="d-done" ${dis(true)}>${esc(t(v.taking ? "d_enough" : "d_bito"))}</button>`);
+        if (o.room > 0 && o.canAttack(S.sel)) chip = pc("gold", "d-attack", `${t("d_throw")} · ${S.sel.length}`);
+        if (o.canDone && !S.busy) main = `<button class="btn green big" data-act="d-done">${esc(t(v.taking ? "d_enough" : "d_bito"))}</button>`;
       }
     } else if (o.role === "defend" && o.open) {
       hint = targets.length > 1 ? t("d_pick_target") : t("d_defend_hint");
       dim = (c) => !o.canBeat(c) && !(o.transferRank && rank(c) === o.transferRank);
-      const one = S.sel.length === 1 && targets.length >= 1;
-      btns.push(`<button class="btn gold" data-primary data-act="d-beat" ${dis(one)}>${esc(t("d_beat"))}</button>`);
-      if (o.canTransfer && o.canTransfer(S.sel)) btns.push(`<button class="btn" data-act="d-transfer" ${dis(true)}>${esc(t("d_transfer"))}</button>`);
-      if (o.canTake) btns.push(`<button class="btn red big" data-act="d-take" ${dis(true)}>${esc(t("d_take"))}</button>`);
+      if (o.canTransfer && o.canTransfer(S.sel)) chip = pc("dark", "d-transfer", t("d_transfer"));
+      if (o.canTake && !S.busy) main = `<button class="btn red big" data-act="d-take">${esc(t("d_take"))}</button>`;
     }
 
     const taking = v.taking ? t("d_taking", { name: seatName(tbl, v.defender) }) : "";
@@ -1274,9 +1292,9 @@
     S.oopsMsg = o.role === "defend" ? t("oops_beat") : o.lead ? t("oops_lead") : t("oops_throw");
     return tableFrame(tbl, {
       trump: v.trump_card, stock: v.stock, counts: info.counts, line: info.line, lineText: t("limit", { n: v.limit }) + (v.passing ? " · " + t("passing") : ""), meta: info.meta,
-      status: statusPill(tbl, taking && !myTurn ? taking : ""), board, hint: hint || (myTurn ? t("drag_hint") : ""),
+      status: statusPill(tbl, taking && !myTurn ? taking : ""), board, hint: myTurn ? hint || t("drag_hint") : "", chip, main,
       me: meBar(tbl, { left: left ? `<br>${left}` : "", score: `${esc(t("limit", { n: v.limit }))}: <b class="v">${score}</b>` }),
-      actions: btns.join(""), hand: handHtml(hand, { trump: trumpSuit, dim, wait: !btns.length }),
+      hand: handHtml(hand, { trump: trumpSuit, dim, wait: !myTurn }),
     });
   }
 
@@ -1383,6 +1401,7 @@
     let body = "";
     if (m.kind === "setup") body = setupSheet();
     else if (m.kind === "code") body = codeSheet();
+    else if (m.kind === "settings") body = settingsSheet();
     else if (m.kind === "rules") body = `<h2>${esc(t("rules"))}: ${esc(gameName(S.game))}</h2><div class="txt">${esc(t(S.game === "durak" ? "rules_durak" : "rules_bura"))}</div>
       <button class="btn" data-act="close">${esc(t("back"))}</button>`;
     else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2>${S.tableLine ? `<div class="muted small">${esc(S.tableLine)}</div>` : ""}<div class="txt">${esc(t("leave_confirm"))}</div>
@@ -1400,6 +1419,16 @@
       const inp = $modal.querySelector("input");
       setTimeout(() => inp && inp.focus(), 60);
     }
+  }
+
+  // Sozlamalar: til, ovoz, qoidalar, kod bilan kirish (bosh sahifada bitta tugma).
+  function settingsSheet() {
+    return `<h2>${esc(t("settings"))}</h2>
+      <div class="field"><div class="lbl">${esc(t("lang_btn"))}</div>${langSwitch()}</div>
+      <button class="toggle ${soundOn ? "on" : ""}" data-act="sound" role="switch" aria-checked="${soundOn}">
+        <span class="txt"><b>${esc(t("sound"))}</b></span><span class="knob"></span></button>
+      <div class="btns"><button class="btn" data-act="rules">${I("rules")}${esc(t("rules"))}</button>
+        <button class="btn" data-act="code">${I("key")}${esc(t("join_code"))}</button></div>`;
   }
 
   function seg(name, values, current, label, off, actName) {
@@ -1576,6 +1605,7 @@
     },
     join(v) { joinTable(v, false); },
     rules() { S.modal = { kind: "rules" }; render(); },
+    settings() { S.modal = { kind: "settings" }; render(); },
     league() { S.screen = "league"; send({ type: "league", game: S.leagueGame }); render(); },
     "league-game"(v) { S.leagueGame = v; send({ type: "league", game: v }); render(); },
     tasks() { S.screen = "tasks"; S.tasks = null; send({ type: "tasks" }); render(); },
@@ -1716,6 +1746,7 @@
     },
     "close-app"() { try { tg.close(); } catch { /* */ } },
     card(v) { onCard(v); },
+    unsel() { if (S.sel.length) { S.sel = []; render(); } },
     target(v) { beat(S.sel[0], v); },
     "bura-play"() { if (S.sel.length) { act({ game: "bura", cards: S.sel.slice() }); S.sel = []; } },
     "d-attack"() { if (S.sel.length) { act({ game: "durak", action: { attack: S.sel.slice() } }); S.sel = []; } },
@@ -1744,9 +1775,14 @@
     if (S.dimFn && S.dimFn(c) && !S.sel.includes(c)) { oops(S.oopsMsg); return; }
     haptic("select");
     const i = S.sel.indexOf(c);
-    if (i >= 0) { S.sel.splice(i, 1); render(); return; }
     const b = buraView(tbl);
     if (b) {
+      // Tanlangan karta yana bosilsa: tanlov tayyor bo'lsa yuriladi, bo'lmasa tanlov olinadi.
+      if (i >= 0) {
+        if (buraReady(tbl)) handlers["bura-play"]();
+        else { S.sel.splice(i, 1); render(); }
+        return;
+      }
       const trick = b.deal.trick;
       if (!trick) {
         // Yurishda faqat bir mast: boshqa mast bosilsa tanlov yangidan boshlanadi.
@@ -1757,12 +1793,28 @@
         if (S.sel.length >= k) S.sel.shift();
       }
       S.sel.push(c);
+      // Bitta karta bilan javob: bosishning o'zi yurish.
+      if (trick && trick.plays[0].count === 1 && buraReady(tbl)) { handlers["bura-play"](); return; }
       render();
       return;
     }
     const v = durakView(tbl);
     if (!v) return;
     const o = durakOptions(tbl, v);
+    if (i >= 0) {
+      // Yana bosildi: yopish, o'tkazish yoki hujum; bo'lmasa tanlov olinadi.
+      const tg = o.targetsFor && S.sel.length === 1 ? o.targetsFor(c) : [];
+      if (o.role === "defend" && tg.length === 1) { beat(c, tg[0]); return; }
+      if (o.role === "defend" && o.canTransfer && o.canTransfer(S.sel)) { handlers["d-transfer"](); return; }
+      if (o.canAttack && o.canAttack(S.sel) && isMyTurn(tbl)) { handlers["d-attack"](); return; }
+      S.sel.splice(i, 1); render(); return;
+    }
+    if (o.role === "defend" && o.targetsFor && isMyTurn(tbl)) {
+      // Bitta kartani yopadigan karta: bosishning o'zi yopish (o'tkazish ham mumkin bo'lsa tanlanadi).
+      const tg = o.targetsFor(c);
+      const tr = o.canTransfer && o.canTransfer([c]);
+      if (tg.length === 1 && !tr) { beat(c, tg[0]); return; }
+    }
     if (o.role === "defend") {
       const transferable = o.transferRank && rank(c) === o.transferRank;
       const sameRankSel = S.sel.length && S.sel.every((x) => rank(x) === rank(c)) && transferable;

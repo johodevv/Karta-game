@@ -220,7 +220,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 ## Liga (`src/league.rs`)
 
-- Reytingga faqat odamlar bilan tikishli o‘yinlar kiradi (bot va tekin o‘yin kirmaydi). Bura va 6 krit alohida.
+- Reytingga faqat odamlar bilan tikishli o‘yinlar kiradi (bot va tekin o‘yin kirmaydi). Bura va Durak alohida.
 - Elo, K=32, boshlanishi 1000. Ko‘p kishilik o‘yinda har g‘olib har mag‘lubga qarshi, o‘rtachasi olinadi.
 - Bir juftlik kuniga 5 o‘yingacha hisoblanadi (o‘zaro reyting oshirishga qarshi).
 - Ligalar: Bronza <1100, Kumush <1200, Oltin <1300, Platina <1400, Olmos <1550, Usta 1550+.
@@ -229,7 +229,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 ## Turnirlar (`src/tour.rs`)
 
-- Olimpiya tizimi: yutqazgan chiqadi. 4/8/16/32 o‘rin, Bura (2 kishi, 6 jarima ochko) yoki 6 krit (2 kishi, o‘tkazishsiz).
+- Olimpiya tizimi: yutqazgan chiqadi. 4/8/16/32 o‘rin, Bura (2 kishi, 6 jarima ochko) yoki Durak (2 kishi, o‘tkazishsiz).
 - Istalgan o‘yinchi yopiq turnir ochadi (bir vaqtda 2 tagacha) va `startapp=tour_ID` havolasi bilan chaqiradi. Admin rasmiy turnir ochadi: hammaga ko‘rinadi, chempionga qo‘shimcha sovrin qo‘yish mumkin (daftarda `prize`, kalit `prize:<id>`).
 - Badal ro‘yxatga yozilganda muzlatiladi (`escrows`, `table_uid = tour:<id>`). Chiqsa yoki turnir bekor qilinsa qaytadi. Bu badallar server qayta ishga tushganda qaytarilmaydi: ular turnir bilan qoladi.
 - Boshlanish vaqti kelganda yoki o‘rinlar to‘lganda boshlanadi; 2 kishidan kam bo‘lsa bekor qilinadi. Juftliklar tasodifiy; o‘rin soni ikkining darajasigacha to‘ldiriladi, bo‘sh o‘ringa tushgan keyingi bosqichga o‘tadi.

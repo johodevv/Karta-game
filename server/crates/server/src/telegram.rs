@@ -137,7 +137,7 @@ pub fn reply_for(update: &Update) -> Option<Reply> {
             None => (
                 match lang {
                     Lang::Uz => format!(
-                        "Salom{}! KartaXona’ga xush kelibsiz.\n\nBura va 6 krit (Durak) shu yerda, Telegram ichida. Bot bilan mashq qiling yoki do‘stlaringizni stolga chaqiring.",
+                        "Salom{}! KartaXona’ga xush kelibsiz.\n\nBura va Durak shu yerda, Telegram ichida. Bot bilan mashq qiling yoki do‘stlaringizni stolga chaqiring.",
                         comma(&name)
                     ),
                     Lang::Ru => format!(
@@ -155,9 +155,9 @@ pub fn reply_for(update: &Update) -> Option<Reply> {
         },
         "/help" => (
             match lang {
-                Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki 6 kritni tanlang.\n3. «Bot bilan» — darhol mashq. «Do‘stlar bilan» — stol ochib, havolani do‘stingizga yuboring.\n\nKartani bosib tanlaysiz, pastdagi tugma bilan yurasiz.",
-                Lang::Ru => "Как играть:\n1. Нажмите «Играть».\n2. Выберите Буру или Дурака.\n3. «С ботом» — сразу тренировка. «С друзьями» — откройте стол и отправьте ссылку другу.\n\nКарты выбираются нажатием, ход — кнопкой внизу.",
-                Lang::En => "How to play:\n1. Tap «Play».\n2. Choose Bura or Durak.\n3. «With a bot» starts practice at once. «With friends» opens a table; send the link to a friend.\n\nTap cards to select them, then use the button below to move.",
+                Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki Durakni tanlang.\n3. «Bot bilan» — darhol mashq. «Do‘stlar bilan» — stol ochib, havolani do‘stingizga yuboring.\n\nKartani bosib tanlaysiz, yana bossangiz yuriladi (yoki stolga suring).",
+                Lang::Ru => "Как играть:\n1. Нажмите «Играть».\n2. Выберите Буру или Дурака.\n3. «С ботом» — сразу тренировка. «С друзьями» — откройте стол и отправьте ссылку другу.\n\nНажмите карту, чтобы выбрать, и ещё раз — чтобы сходить (или перетащите на стол).",
+                Lang::En => "How to play:\n1. Tap «Play».\n2. Choose Bura or Durak.\n3. «With a bot» starts practice at once. «With friends» opens a table; send the link to a friend.\n\nTap a card to select it and tap again to play (or drag it to the table).",
             }
             .to_string(),
             play,
