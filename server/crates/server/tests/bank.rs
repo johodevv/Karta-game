@@ -395,3 +395,75 @@ async fn postgres_league() {
     Bank::migrate(&url).await.unwrap();
     league_flow(Bank::postgres(&url).unwrap()).await;
 }
+
+async fn tour_flow(bank: Bank) {
+    use kartaxona_server::protocol::GameKind;
+    use kartaxona_server::tour::{Entrant, Tour, TourStatus};
+    let mut ids = Ids::new();
+    let a = fresh(&bank, &mut ids).await;
+    let b = fresh(&bank, &mut ids).await;
+    let uid = format!("tour:T{:015x}", rand::random::<u64>() >> 4);
+    let tp = Pot { table_uid: uid.clone(), round: 0, code: "TOURTEST".into() };
+    let table = pot("t", 1);
+    bank.hold(&tp, a, 1_000).await.unwrap();
+    bank.hold(&tp, b, 1_000).await.unwrap();
+    bank.hold(&table, a, 100).await.unwrap();
+
+    // Server o'chganda oddiy tikish qaytadi, turnir badali esa turnir bilan qoladi.
+    bank.refund_own().await.unwrap();
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS - 1_000);
+    assert_eq!(balance(&bank, b).await, WELCOME_BONUS - 1_000);
+
+    // Taqsimot bankdan oshmaydi; qolgani komissiya. Takror chaqiruv hech narsa qilmaydi.
+    assert!(bank.settle_split(&tp, &[(a, 2_500)]).await.is_err());
+    let out = bank.settle_split(&tp, &[(a, 1_330), (b, 570)]).await.unwrap();
+    assert_eq!(out, vec![(a, WELCOME_BONUS + 330), (b, WELCOME_BONUS - 430)]);
+    assert!(bank.settle_split(&tp, &[(a, 1_330), (b, 570)]).await.unwrap().is_empty());
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS + 330);
+
+    // Sovrin bir marta.
+    let key = format!("prize:{uid}");
+    assert_eq!(bank.grant(&key, "prize", a, 700, Some("TOURTEST")).await.unwrap(), Some(WELCOME_BONUS + 1_030));
+    assert_eq!(bank.grant(&key, "prize", a, 700, Some("TOURTEST")).await.unwrap(), None);
+
+    // Turnir holati saqlanadi va o'qiladi.
+    let t = Tour {
+        id: uid[5..].to_string(),
+        name: "Sinov".into(),
+        game: GameKind::Durak,
+        size: 4,
+        fee: 1_000,
+        bonus: 0,
+        official: true,
+        creator: a,
+        creator_name: "p".into(),
+        created_at: 1,
+        starts_at: 2,
+        status: TourStatus::Running,
+        players: vec![Entrant { id: a, name: "A".into(), lang: Some("uz".into()) }],
+        rounds: Vec::new(),
+        champion: None,
+        payouts: Vec::new(),
+        finished_at: None,
+    };
+    bank.save_tour(&t).await.unwrap();
+    let mut t2 = t.clone();
+    t2.status = TourStatus::Registering;
+    bank.save_tour(&t2).await.unwrap();
+    let loaded = bank.load_tours().await.unwrap();
+    let got = loaded.iter().find(|x| x.id == t.id).expect("saqlangan turnir");
+    assert_eq!(got.status, TourStatus::Registering);
+    assert_eq!(got.players[0].lang.as_deref(), Some("uz"), "til saqlanadi");
+}
+
+#[tokio::test]
+async fn memory_tour() {
+    tour_flow(Bank::memory()).await;
+}
+
+#[tokio::test]
+async fn postgres_tour() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    tour_flow(Bank::postgres(&url).unwrap()).await;
+}

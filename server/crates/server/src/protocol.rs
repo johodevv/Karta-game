@@ -140,6 +140,28 @@ pub enum ClientMsg {
         active: bool,
         reward: i64,
     },
+    /// Turnirlar ro'yxati.
+    Tours,
+    Tour {
+        id: String,
+    },
+    CreateTour {
+        #[serde(flatten)]
+        req: crate::tour::NewTour,
+    },
+    JoinTour {
+        id: String,
+    },
+    LeaveTour {
+        id: String,
+    },
+    /// Ochgan o'yinchi yoki admin: kutmasdan boshlash.
+    StartTour {
+        id: String,
+    },
+    CancelTour {
+        id: String,
+    },
     Ping,
 }
 
@@ -150,6 +172,9 @@ pub enum ServerMsg {
         player: PlayerInfo,
         /// Havoladan kelgan taklif kodi (`startapp=join_KOD`).
         invite: Option<String>,
+        /// Turnir taklifi (`startapp=tour_ID`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tour: Option<String>,
         /// Hamyon. Tanga hisobi vaqtincha ishlamasa `null`.
         wallet: Option<Wallet>,
         /// `owner` yoki `admin`; oddiy o'yinchida yo'q.
@@ -184,6 +209,23 @@ pub enum ServerMsg {
     },
     Players {
         players: Vec<PlayerRow>,
+    },
+    Tours {
+        tours: Vec<crate::tour::TourView>,
+    },
+    /// Turnir holati o'zgardi (qatnashchilarga o'zi keladi).
+    Tour {
+        tour: crate::tour::TourView,
+    },
+    /// Turnirdagi navbatdagi o'yiningiz tayyor.
+    TourMatch {
+        tour: String,
+        name: String,
+        round: usize,
+        rounds: usize,
+        code: String,
+        opponent: String,
+        join_in_s: u64,
     },
     /// Hamyon holati. `gift` — shu so'rovda berilgan kunlik sovg'a.
     Wallet {
@@ -264,6 +306,15 @@ pub enum Stage {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TourRef {
+    pub id: String,
+    pub round: usize,
+    /// Raqib kelmasa texnik g'alabagacha qolgan vaqt.
+    pub join_in_s: u64,
+    pub walkover: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TableSummary {
     pub code: String,
     #[serde(flatten)]
@@ -304,6 +355,9 @@ pub struct TableView {
     /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
     /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
     pub result: Option<Vec<Option<i64>>>,
+    /// Turnir o'yini: turnir raqami, bosqich va kelish muddati (soniya).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tour: Option<TourRef>,
     /// O'yin holati. Sozlamadagi `game` (o'yin turi) bilan to'qnashmasligi
     /// uchun alohida nom: JSON'da bitta kalit ikki marta chiqmasin.
     pub play: Option<GameView>,

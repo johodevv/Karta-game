@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use rand::RngExt;
 use tokio::sync::{mpsc, watch};
 
-use crate::actor::{self, TableCmd};
+use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
 use crate::bank::Bank;
 use crate::protocol::{ApiError, ErrorCode, Stage, TableMode, TableSettings, TableSummary};
-use crate::table::{TableState, Timing};
+use crate::table::{MatchRef, TableState, Timing};
 
 /// Adashtiradigan belgilar (0/O, 1/I) yo'q.
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -63,21 +63,44 @@ impl Registry {
         if tables.len() >= self.max_tables {
             return Err(ApiError::new(ErrorCode::Unavailable, "server band, birozdan keyin urinib ko'ring"));
         }
-        let mut rng = rand::rng();
-        let code = loop {
-            let code: String =
-                (0..CODE_LEN).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect();
-            if !tables.contains_key(&code) {
-                break code;
-            }
-        };
+        let code = Self::fresh_code(&tables);
         let state = TableState::new(code.clone(), settings, host, self.timing, None)?;
         let (summary_tx, summary_rx) = watch::channel(state.summary());
         let (tx, rx) = mpsc::channel(256);
         tables.insert(code.clone(), Entry { tx: tx.clone(), summary: summary_rx });
         drop(tables);
-        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone()));
+        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone(), None));
         Ok((code, tx))
+    }
+
+    /// Turnir o'yini stoli: faqat ikki o'yinchi uchun.
+    pub fn create_match(
+        self: &Arc<Self>,
+        settings: TableSettings,
+        players: &[PlayerInfo],
+        tour: MatchRef,
+        reports: mpsc::Sender<MatchReport>,
+    ) -> Result<String, ApiError> {
+        let mut tables = self.tables.lock().expect("qulf");
+        let code = Self::fresh_code(&tables);
+        let state = TableState::new_match(code.clone(), settings, players, tour, self.timing)?;
+        let (summary_tx, summary_rx) = watch::channel(state.summary());
+        let (tx, rx) = mpsc::channel(256);
+        tables.insert(code.clone(), Entry { tx, summary: summary_rx });
+        drop(tables);
+        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone(), Some(reports)));
+        Ok(code)
+    }
+
+    fn fresh_code(tables: &HashMap<String, Entry>) -> String {
+        let mut rng = rand::rng();
+        loop {
+            let code: String =
+                (0..CODE_LEN).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect();
+            if !tables.contains_key(&code) {
+                return code;
+            }
+        }
     }
 
     pub fn get(&self, code: &str) -> Option<mpsc::Sender<TableCmd>> {

@@ -118,6 +118,10 @@
     league: null,
     leagueGame: "bura",
     form: {},         // kiritish maydonlari (qayta chizishda yo'qolmasin)
+    tours: null,      // turnirlar ro'yxati
+    tour: null,       // ochiq turnir (batafsil)
+    tourId: null,
+    tourSet: store.get("tourSet") || { game: "bura", size: 8, fee: 0, delay: 15, official: false },
   };
 
   // ---------- tangalar ----------
@@ -216,11 +220,18 @@
         const invite = !inviteUsed && (m.invite || cleanCode(query.get("join") || ""));
         inviteUsed = true;
         const resume = (S.table && S.table.code) || store.get("table");
+        const tourInvite = !tourUsed && (m.tour || cleanTour(query.get("tour") || ""));
+        tourUsed = true;
         if (invite) joinTable(invite, false);
         else if (resume) joinTable(resume, true);
+        if (tourInvite) openTour(tourInvite);
+        else if (S.screen === "tour" && S.tourId) send({ type: "tour", id: S.tourId });
         render();
         break;
       }
+      case "tours": S.tours = (m.tours || []).map((x) => Object.assign(x, { _at: Date.now() })); render(); break;
+      case "tour": onTour(m.tour); break;
+      case "tour_match": onTourMatch(m); break;
       case "state": onState(m.table); break;
       case "tables": S.openList = m.tables || []; render(); break;
       case "left":
@@ -264,6 +275,181 @@
     }
   }
 
+  // ---------- turnirlar ----------
+  let tourUsed = false;
+  function cleanTour(s) {
+    const m = String(s).toUpperCase().match(/(?:TOUR_|TOUR=)?([A-Z0-9]{8})\s*$/);
+    return m ? m[1] : "";
+  }
+  function openTour(id) {
+    S.screen = "tour";
+    S.tourId = id;
+    if (!S.tour || S.tour.id !== id) S.tour = null;
+    send({ type: "tour", id });
+    render();
+  }
+  function onTour(tour) {
+    tour._at = Date.now();
+    const prev = S.tour && S.tour.id === tour.id ? S.tour : null;
+    if (S.tours) {
+      const i = S.tours.findIndex((x) => x.id === tour.id);
+      if (i >= 0) S.tours[i] = tour; else if (S.screen === "tours") S.tours.unshift(tour);
+    }
+    // Yangi ochilgan turnir darhol ko'rsatiladi.
+    if (S.pendingTour && tour.creator === S.me.id) { S.pendingTour = false; S.screen = "tour"; S.tourId = tour.id; }
+    if (S.tourId === tour.id) S.tour = tour;
+    // O'tib ketgan o'yin chaqiruvi yopiladi.
+    if (S.modal && S.modal.kind === "tourmatch" && S.modal.m.tour === tour.id) {
+      const live = tour.rounds.some((r) => r.some((x) => x.code === S.modal.m.code && x.winner == null));
+      if (!live) S.modal = null;
+    }
+    if (prev && prev.status !== "finished" && tour.status === "finished") {
+      const mine = (tour.payouts || []).find((p) => p[0] === S.me.id);
+      if (mine) { toast(t("tour_prize_got", { n: fmt(mine[1]) })); haptic("success"); }
+    }
+    render();
+  }
+  function onTourMatch(m) {
+    haptic("turn");
+    S.lastMatch = m;
+    if (S.table && S.table.code === m.code) return;
+    S.modal = { kind: "tourmatch", m, at: Date.now() };
+    render();
+  }
+  function roundName(r, total) {
+    const left = total - r;
+    return left === 1 ? t("tour_r_final") : left === 2 ? t("tour_r_semi") : left === 3 ? t("tour_r_quarter") : t("tour_r_n", { n: r + 1 });
+  }
+  function delayName(min) {
+    return min >= 60 ? t("tour_hour", { n: min / 60 }) : t("tour_min", { n: min });
+  }
+  function leftText(s) {
+    if (s <= 0) return "0:00";
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+  }
+  function tourWaitLeft(tbl) {
+    return Math.max(0, tbl.tour.join_in_s - Math.floor((Date.now() - (S.tableAt || Date.now())) / 1000));
+  }
+  function tourLeft(tr) {
+    return Math.max(0, tr.starts_in_s - Math.floor((Date.now() - (tr._at || Date.now())) / 1000));
+  }
+  function tourLink(id) {
+    const { bot, app } = S.config;
+    if (bot && app) return `https://t.me/${bot}/${app}?startapp=tour_${id}`;
+    if (bot) return `https://t.me/${bot}?start=tour_${id}`;
+    return `${location.origin}${location.pathname}?tour=${id}`;
+  }
+  const tourName = (tr, id) => { const p = tr.players.find((x) => x.id === id); return p ? p.name : t("tour_tbd"); };
+  function myMatch(tr) {
+    if (tr.status !== "running") return null;
+    for (let r = 0; r < tr.rounds.length; r++) {
+      for (const m of tr.rounds[r]) {
+        if (m.code && m.winner == null && (m.a === S.me.id || m.b === S.me.id)) return { m, r };
+      }
+    }
+    return null;
+  }
+  function statusLine(tr) {
+    if (tr.status === "registering") return `<span data-tour-left="${tr.id}">${esc(t("tour_starts", { t: leftText(tourLeft(tr)) }))}</span>`;
+    if (tr.status === "running") {
+      const cur = tr.rounds.findIndex((r) => r.some((m) => m.winner == null));
+      return `${esc(t("tour_running"))} · ${esc(roundName(Math.max(0, cur), tr.rounds.length))}`;
+    }
+    if (tr.status === "finished") return esc(t("tour_champion", { name: tourName(tr, tr.champion) }));
+    return esc(t("tour_cancelled"));
+  }
+
+  function toursScreen() {
+    const list = S.tours;
+    let body;
+    if (!list) body = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
+    else if (!list.length) body = `<div class="empty">${esc(t("tours_empty"))}</div>`;
+    else body = `<div class="list">${list.map((x) => `<button class="row tour-row ${x.status}" data-act="tour-open" data-v="${esc(x.id)}">
+        <div class="t-ico">${x.official ? "🏆" : "🎯"}</div>
+        <div class="grow"><b>${esc(x.name)}</b>
+        <small>${esc(gameName(x.game))} · ${esc(t("tour_players", { n: x.players.length, m: x.size }))} · ${statusLine(x)}</small></div>
+        ${x.fee ? coin(x.fee, x.fee > balance() ? "poor" : "") : `<span class="badge green">${esc(t("tour_free"))}</span>`}
+        ${x.official ? `<span class="badge gold">${esc(t("tour_official"))}</span>` : ""}</button>`).join("")}</div>`;
+    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">↻</button>`)}
+      <p class="tip">${esc(t("tours_hint"))}</p>${body}
+      <button class="btn gold" data-act="tour-new">${esc(t("tour_new"))}</button></div>`;
+  }
+
+  function bracketHtml(tr) {
+    const total = tr.rounds.length;
+    const name = (id) => (id == null ? `<i class="muted">${esc(t("tour_tbd"))}</i>` : esc(tourName(tr, id)) + (id === S.me.id ? " ★" : ""));
+    return `<div class="bracket">${tr.rounds.map((round, r) => `<div class="col"><div class="col-h">${esc(roundName(r, total))}</div>
+      ${round.map((m) => `<div class="match ${m.code && m.winner == null ? "live" : ""}">
+        ${[m.a, m.b].map((p) => `<div class="pl ${m.winner != null && p === m.winner ? "win" : m.winner != null && p != null ? "out" : ""}">${name(p)}</div>`).join("")}
+        ${m.walkover && (m.a != null && m.b != null) ? `<span class="wo">${esc(t("tour_walkover"))}</span>` : ""}</div>`).join("")}</div>`).join("")}</div>`;
+  }
+
+  function tourScreen() {
+    const tr = S.tour;
+    if (!tr) return `<div class="screen">${backBar(t("tours"))}<div class="empty"><div class="spinner" style="margin:0 auto"></div></div></div>`;
+    const joined = tr.players.some((p) => p.id === S.me.id);
+    const creator = tr.creator === S.me.id;
+    const btns = [];
+    const mm = myMatch(tr);
+    if (mm) btns.push(`<button class="btn gold big" data-act="join" data-v="${esc(mm.m.code)}">${esc(t("tour_play"))}</button>`);
+    if (tr.status === "registering") {
+      if (!joined) btns.push(`<button class="btn gold big" data-act="tour-join" ${tr.players.length >= tr.size || tr.fee > balance() ? "disabled" : ""}>${esc(t("tour_join"))}${tr.fee ? " · " + short(tr.fee) : ""}</button>`);
+      btns.push(`<button class="btn" data-act="tour-invite">${esc(t("tour_invite"))}</button>`);
+      const row = [];
+      if (joined) row.push(`<button class="btn ghost" data-act="tour-leave">${esc(t("tour_leave"))}</button>`);
+      if (creator || S.admin) {
+        row.push(`<button class="btn ghost" data-act="tour-start" ${tr.players.length < 2 ? "disabled" : ""}>${esc(t("tour_start"))}</button>`);
+        row.push(`<button class="btn ghost red-t" data-act="tour-cancel">${esc(t("tour_cancel"))}</button>`);
+      }
+      if (row.length) btns.push(`<div class="row2">${row.join("")}</div>`);
+    }
+    const head = `<div class="panel tour-head ${tr.status}">
+      <div class="t-top"><span class="badge ${tr.official ? "gold" : ""}">${esc(t(tr.official ? "tour_official" : "tour_private"))}</span>
+        <span class="muted small">${esc(gameName(tr.game))} · ${esc(t("tour_players", { n: tr.players.length, m: tr.size }))}</span></div>
+      <div class="t-name">${esc(tr.name)}</div>
+      <div class="t-status">${statusLine(tr)}${tr.status === "registering" ? ` <small class="muted">${esc(t("tour_starts_full"))}</small>` : ""}</div>
+      <div class="t-money"><div><small class="muted">${esc(t("tour_fee"))}</small>${tr.fee ? coin(tr.fee) : `<b>${esc(t("tour_free"))}</b>`}</div>
+        <div><small class="muted">${esc(t("tour_pool"))}</small>${coin(tr.pool + tr.bonus)}</div></div>
+      ${joined && tr.status === "registering" ? `<div class="badge green">${esc(t("tour_you_in"))}</div>` : ""}
+      <small class="muted">${esc(t("tour_by", { name: tr.creator_name }))}</small></div>`;
+    const prizes = tr.payouts && tr.payouts.length
+      ? `<div class="standings">${tr.payouts.map((p, i) => `<div class="st ${p[0] === S.me.id ? "me" : ""}"><span class="pl">${i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span><span class="grow">${esc(tourName(tr, p[0]))}</span>${coin(p[1])}</div>`).join("")}</div>`
+      : `<div class="muted small center">${esc(t("tour_prize_rule"))}</div>`;
+    const body = tr.rounds.length ? `<div class="lbl muted small">${esc(t("tour_bracket"))}</div>${bracketHtml(tr)}`
+      : `<div class="lbl muted small">${esc(t("tour_list"))}</div><div class="seats">${tr.players.map((p) => `<div class="seat filled"><div class="ava">${initial(p.name)}</div><div class="grow"><b>${esc(p.name)}${p.id === S.me.id ? ` (${esc(t("you"))})` : ""}</b></div></div>`).join("")}</div>`;
+    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">↻</button>`)}
+      ${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}${body}</div>`;
+  }
+
+  function tourCreateSheet() {
+    const s = S.tourSet;
+    const fees = [0, 100, 500, 1000, 5000];
+    const parts = [`<h2>${esc(t("tour_new"))}</h2>`];
+    parts.push(`<div class="field"><div class="lbl">${esc(t("choose_game"))}</div>${seg("t_game", ["bura", "durak"], s.game, gameName, null, "topt")}</div>`);
+    parts.push(`<div class="field"><div class="lbl">${esc(t("tour_size"))}</div>${seg("t_size", [4, 8, 16, 32], s.size, null, null, "topt")}</div>`);
+    parts.push(`<div class="field"><div class="lbl">${esc(t("tour_fee"))}</div>${seg("t_fee", fees, s.fee, (v) => (v ? short(v) : t("tour_free")), (v) => v > balance() && !s.official, "topt")}</div>`);
+    parts.push(`<div class="field grid3"><div class="lbl">${esc(t("tour_delay"))}</div>${seg("t_delay", [5, 15, 30, 60, 180, 720], s.delay, delayName, null, "topt")}</div>`);
+    parts.push(`<div class="field"><div class="lbl">${esc(t("tour_name"))}</div>${input("tname", t("tour_name_ph"))}</div>`);
+    if (S.admin) {
+      parts.push(`<button class="toggle ${s.official ? "on" : ""}" data-act="topt" data-k="t_official" data-v="${s.official ? "0" : "1"}" role="switch" aria-checked="${s.official}">
+        <span class="txt"><b>${esc(t("tour_official"))}</b><small>${esc(t("tour_official_hint"))}</small></span><span class="knob"></span></button>`);
+      if (s.official) parts.push(`<div class="field"><div class="lbl">${esc(t("tour_bonus"))}</div>${input("tbonus", "0", "number")}</div>`);
+    }
+    parts.push(`<div class="muted small">${esc(t("tour_prize_rule"))}</div>`);
+    parts.push(`<div class="btns"><button class="btn" data-act="close">${esc(t("back"))}</button><button class="btn gold" data-act="tour-create">${esc(t("tour_new"))}</button></div>`);
+    return parts.join("");
+  }
+
+  function tourMatchSheet(m) {
+    const left = Math.max(0, m.m.join_in_s - Math.floor((Date.now() - m.at) / 1000));
+    return `<div class="result-hero">🏆 ${esc(t("tour_match_title"))}</div>
+      <div class="center"><b>${esc(m.m.name)}</b></div>
+      <div class="txt center" data-match-left>${esc(t("tour_match_text", { stage: roundName(m.m.round, m.m.rounds), name: m.m.opponent, s: left }))}</div>
+      <div class="btns"><button class="btn" data-act="close">${esc(t("back"))}</button>
+      <button class="btn gold" data-act="tour-go" data-v="${esc(m.m.code)}">${esc(t("tour_play"))}</button></div>`;
+  }
+
   function onError(m) {
     if (m.code === "auth" && !S.me) {
       S.authError = m.message || t("e_auth");
@@ -283,7 +469,7 @@
     }
     haptic("error");
     // Admin xatolari server matni bilan (sababi aniq ko'rinsin).
-    const raw = S.screen === "admin" && ["bad_request", "not_found", "forbidden", "unavailable"].includes(m.code);
+    const raw = ["admin", "tour", "tours"].includes(S.screen) && ["bad_request", "not_found", "forbidden", "unavailable", "limit", "started", "full"].includes(m.code);
     toast(raw && m.message ? m.message.charAt(0).toUpperCase() + m.message.slice(1) : errText(m), true);
     render();
   }
@@ -318,6 +504,7 @@
       S.resultShownRev = -1;
     }
     S.table = tbl;
+    S.tableAt = Date.now();
     store.set("table", tbl.code);
     if (S.busy && (tbl.rev > S.busy.rev || tbl.your_req >= S.busy.req)) S.busy = null;
     S.lastReq = Math.max(S.lastReq, tbl.your_req || 0);
@@ -424,6 +611,8 @@
     else if (S.screen === "open") html = openTablesScreen();
     else if (S.screen === "tasks") html = tasksScreen();
     else if (S.screen === "league") html = leagueScreen();
+    else if (S.screen === "tours") html = toursScreen();
+    else if (S.screen === "tour") html = tourScreen();
     else if (S.screen === "admin" && S.admin) html = adminScreen();
     else html = homeScreen();
     if (S.me && S.conn !== "open") html += `<div class="netbar">${esc(t("offline"))}</div>`;
@@ -473,6 +662,7 @@
           <button class="btn" data-act="open-list">${esc(t("open_tables"))}</button>
         </div>
         <button class="btn ghost" data-act="code">${esc(t("join_code"))}</button>
+        <button class="btn tours-btn" data-act="tours">🏆 ${esc(t("tours"))}</button>
         <div class="row2">
           <button class="btn ghost" data-act="league">${esc(t("league"))}</button>
           <button class="btn ghost" data-act="tasks">${esc(t("tasks"))}</button>
@@ -629,7 +819,8 @@
       <div class="panel codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div>
         <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
         ${tbl.stake ? `<div class="small">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}</div>
-      <button class="btn gold big" data-act="invite">${esc(t("invite"))}</button>
+      ${tbl.tour ? `<div class="panel center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
+        : `<button class="btn gold big" data-act="invite">${esc(t("invite"))}</button>`}
       <div class="seats">${seats}</div>
       <button class="btn ghost" data-act="leave" style="margin-top:auto">${esc(t("leave"))}</button>
     </div>`;
@@ -928,7 +1119,8 @@
     const m = S.modal;
     const key = m ? m.kind + (m.kind === "setup" ? ":" + m.mode : "") : "";
     // Kirish maydoni bor oynani har safar qayta chizmaymiz (fokus yo'qolmasin).
-    if (m && m.kind === "code" && $modal.dataset.key === key) return;
+    if (m && (m.kind === "code" || m.kind === "tournew") && $modal.dataset.key === key && !m.dirty) return;
+    if (m) m.dirty = false;
     $modal.dataset.key = key;
     if (!m) { $modal.innerHTML = ""; return; }
     let body = "";
@@ -940,6 +1132,8 @@
       <div class="btns"><button class="btn" data-act="close">${esc(t("stay"))}</button><button class="btn red" data-act="leave-yes">${esc(t("leave"))}</button></div>`;
     else if (m.kind === "result") body = resultSheet();
     else if (m.kind === "wallet") body = walletSheet();
+    else if (m.kind === "tournew") body = tourCreateSheet();
+    else if (m.kind === "tourmatch") body = tourMatchSheet(m);
     const dismiss = m.kind === "result" ? "" : `data-act="backdrop"`;
     $modal.innerHTML = `<div class="backdrop" ${dismiss}><div class="sheet" role="dialog" aria-modal="true">${body}</div></div>`;
     if (m.kind === "code") {
@@ -948,8 +1142,8 @@
     }
   }
 
-  function seg(name, values, current, label, off) {
-    return `<div class="seg" role="group">${values.map((v) => `<button class="${String(v) === String(current) ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${v}" ${off && off(v) ? "disabled" : ""}>${esc(label ? label(v) : v)}</button>`).join("")}</div>`;
+  function seg(name, values, current, label, off, actName) {
+    return `<div class="seg" role="group">${values.map((v) => `<button class="${String(v) === String(current) ? "on" : ""}" data-act="${actName || "opt"}" data-k="${name}" data-v="${v}" ${off && off(v) ? "disabled" : ""}>${esc(label ? label(v) : v)}</button>`).join("")}</div>`;
   }
   function toggle(name, on, title, hint) {
     return `<button class="toggle ${on ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${on ? "0" : "1"}" role="switch" aria-checked="${on}">
@@ -1012,6 +1206,14 @@
       const d = tbl.result ? tbl.result[tbl.you] : undefined;
       coins = d == null ? `<div class="center muted small">${esc(t(tbl.result ? "result_none" : "result_pending"))}</div>`
         : `<div class="center delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div>`;
+    }
+    if (tbl.tour) {
+      const won = tbl.tour.walkover && tbl.you != null && tbl.seats[tbl.you];
+      const note = tbl.tour.walkover ? t(won ? "tour_won_walkover" : "tour_lost_walkover") : t("tour_result_next");
+      return `<div class="result-hero">${esc(tbl.tour.walkover ? "🏆" : hero)}</div>
+        ${list ? `<div class="standings">${list}</div>` : ""}
+        <div class="center muted small">${esc(note)}</div>
+        <button class="btn gold" data-act="tour-back" data-v="${esc(tbl.tour.id)}">${esc(t("tour_back"))}</button>`;
     }
     const humans = tbl.seats.filter((s) => s && !s.bot);
     const ready = humans.filter((s) => s.ready).length;
@@ -1135,6 +1337,61 @@
       if (!c) return;
       const n = parseInt(prompt(t("reward"), String(c.reward)) || "", 10);
       if (n >= 0) send({ type: "admin_set_channel", id: c.id, active: c.active, reward: n });
+    },
+    tours() { S.screen = "tours"; send({ type: "tours" }); render(); },
+    "tour-open"(v) { openTour(v); },
+    "tour-refresh"() { if (S.tourId) send({ type: "tour", id: S.tourId }); },
+    "tour-new"() { S.form.tname = ""; S.form.tbonus = ""; S.modal = { kind: "tournew" }; render(); },
+    topt(v, el) {
+      const k = el.dataset.k.slice(2);
+      S.tourSet[k] = k === "game" ? v : k === "official" ? v === "1" : parseInt(v, 10);
+      store.set("tourSet", S.tourSet);
+      if (S.modal) S.modal.dirty = true;
+      haptic("select");
+      render();
+    },
+    "tour-create"() {
+      const s = S.tourSet;
+      const msg = { type: "create_tour", game: s.game, size: s.size, fee: s.fee, delay_min: s.delay };
+      const name = (S.form.tname || "").trim();
+      if (name) msg.name = name;
+      if (S.admin && s.official) {
+        msg.official = true;
+        const b = parseInt(S.form.tbonus || "0", 10);
+        if (b > 0) msg.bonus = b;
+      }
+      S.pendingTour = true;
+      S.modal = null;
+      if (!send(msg)) toast(t("offline"), true);
+      render();
+    },
+    "tour-join"() { if (S.tourId) { send({ type: "join_tour", id: S.tourId }); haptic("light"); } },
+    "tour-leave"() { if (S.tourId) send({ type: "leave_tour", id: S.tourId }); },
+    "tour-start"() { if (S.tourId) send({ type: "start_tour", id: S.tourId }); },
+    "tour-cancel"() { if (S.tourId && confirm(t("tour_cancel_confirm"))) send({ type: "cancel_tour", id: S.tourId }); },
+    "tour-invite"() {
+      const tr = S.tour;
+      if (!tr) return;
+      const link = tourLink(tr.id);
+      const text = t("tour_invite_text", { name: tr.name, game: gameName(tr.game), n: tr.players.length, m: tr.size });
+      if (tg && tg.openTelegramLink && S.config.bot) tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
+      else if (navigator.share) navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
+      else copy(link);
+    },
+    "tour-go"(v) {
+      const tbl = S.table;
+      S.modal = null;
+      // Tugagan turnir stolidan chiqib, yangi o'yinga o'tamiz.
+      if (tbl && tbl.code !== v && tbl.stage !== "playing") { send({ type: "leave", code: tbl.code }); S.leftCode = tbl.code; clearTable(); }
+      joinTable(v, false);
+      render();
+    },
+    "tour-back"(v) {
+      const tbl = S.table;
+      S.modal = null;
+      if (tbl) { send({ type: "leave", code: tbl.code }); S.leftCode = tbl.code; }
+      clearTable();
+      openTour(v);
     },
     wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
     daily() { send({ type: "claim_daily" }); haptic("light"); if (S.modal && S.modal.kind === "wallet") send({ type: "history" }); },
@@ -1271,6 +1528,20 @@
     }
     const txt = S.deadlineAt ? Math.ceil(left / 1000) + "s" : "";
     for (const el of $app.querySelectorAll("[data-countdown]")) el.textContent = txt;
+    // Turnir taymerlari.
+    for (const el of $app.querySelectorAll("[data-tour-left]")) {
+      const id = el.dataset.tourLeft;
+      const tr = (S.tour && S.tour.id === id && S.tour) || (S.tours || []).find((x) => x.id === id);
+      if (tr) el.textContent = t("tour_starts", { t: leftText(tourLeft(tr)) });
+    }
+    const w = $app.querySelector("[data-tour-wait]");
+    if (w && S.table && S.table.tour) w.textContent = "🏆 " + t("tour_wait_opp", { s: tourWaitLeft(S.table) });
+    const ml = $modal.querySelector("[data-match-left]");
+    if (ml && S.modal && S.modal.kind === "tourmatch") {
+      const m = S.modal;
+      const s = Math.max(0, m.m.join_in_s - Math.floor((Date.now() - m.at) / 1000));
+      ml.textContent = t("tour_match_text", { stage: roundName(m.m.round, m.m.rounds), name: m.m.opponent, s });
+    }
   }
   setInterval(tick, 250);
 

@@ -13,8 +13,10 @@ use tower_http::trace::TraceLayer;
 use crate::auth::AuthConfig;
 use crate::bank::Bank;
 use crate::config::Config;
+use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::telegram::{same_secret, Telegram, Update};
+use crate::tour::{Deps, Tours};
 use crate::ws;
 
 pub struct AppState {
@@ -26,6 +28,8 @@ pub struct AppState {
     pub owners: Vec<i64>,
     /// Hozir ulangan WebSocket'lar.
     pub online: std::sync::atomic::AtomicI64,
+    pub hub: Arc<Hub>,
+    pub tours: Tours,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -34,13 +38,25 @@ pub fn state(config: &Config) -> Arc<AppState> {
 }
 
 pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
+    let registry = Registry::new(config.timing, config.max_tables, bank.clone());
+    let telegram = config.telegram.clone().map(Telegram::new);
+    let hub = Arc::new(Hub::default());
+    let tours = Tours::start(Deps {
+        bank: bank.clone(),
+        registry: Arc::clone(&registry),
+        hub: Arc::clone(&hub),
+        telegram: telegram.clone(),
+        join_window: config.timing.tour_join,
+    });
     Arc::new(AppState {
         auth: config.auth.clone(),
-        registry: Registry::new(config.timing, config.max_tables, bank.clone()),
-        telegram: config.telegram.clone().map(Telegram::new),
+        registry,
+        telegram,
         bank,
         owners: config.admin_ids.clone(),
         online: Default::default(),
+        hub,
+        tours,
     })
 }
 

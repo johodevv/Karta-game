@@ -13,7 +13,7 @@ Server Docker obrazi sifatida Render’da ishlaydi. Baza Neon’da (PostgreSQL),
 | `BOT_TOKEN` | Egasi Render’ga kiritgan. Bot @Kartaxona_bot ishlayapti (webhook, menyu tugmasi) |
 | `MINI_APP_NAME` | `play`: taklif havolasi `t.me/Kartaxona_bot/play?startapp=join_KOD` |
 | `ADMIN_IDS` | Egasining Telegram raqami. Admin panelni ochish uchun Render’da kerak |
-| Tanga daftari | Neon’da. Jadvallar server ishga tushganda migratsiya bilan yaratiladi; `/health` da `"ledger":"postgres"` |
+| Tanga daftari | Neon’da. Jadvallar server ishga tushganda migratsiya bilan yaratiladi; `/health` da `"ledger":"postgres"`. Migratsiyalar: tanga daftari, admin panel, liga, turnirlar |
 | Redis | Ochilmadi, quyida sababi |
 
 Render GitHub’ga ulangan: `claude/rust-yadro` branchidagi `server/` papkasiga tushgan har bir commit avtomatik deploy qilinadi. PR qo‘shilgach Render’da branch `main` ga almashtiriladi.
@@ -40,6 +40,7 @@ Muhit o‘zgaruvchilari (Render → xizmat → Environment):
 | `MINI_APP_NAME` | @BotFather `/newapp` dagi qisqa nom | ixtiyoriy, bir bosishda stolga taklif uchun |
 | `ADMIN_IDS` | Egalarning Telegram raqamlari, vergul bilan | admin panel uchun |
 | `TURN_TIMEOUT_SECS` | `30` | ixtiyoriy |
+| `TOUR_JOIN_SECS` | `180` | ixtiyoriy: turnir o‘yiniga kelish vaqti |
 | `RUST_LOG` | `info,tower_http=warn` | ixtiyoriy |
 
 `DEV_LOGIN` ishchi serverda **yoqilmaydi**. `PORT` va `RENDER_EXTERNAL_URL` ni Render o‘zi beradi; server ochiq manzilni shundan oladi, `PUBLIC_URL` ni qo‘lda yozish shart emas.

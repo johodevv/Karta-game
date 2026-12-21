@@ -33,6 +33,8 @@ pub struct Timing {
     pub next_deal_pause: Duration,
     /// Ketma-ket shuncha marta vaqt tugasa o'rinni bot boshqaradi.
     pub afk_takeover: u32,
+    /// Turnir o'yiniga kelish uchun vaqt; kelmagan texnik mag'lub bo'ladi.
+    pub tour_join: Duration,
 }
 
 impl Default for Timing {
@@ -42,6 +44,7 @@ impl Default for Timing {
             turn_timeout: Duration::from_secs(30),
             next_deal_pause: Duration::from_millis(2500),
             afk_takeover: 2,
+            tour_join: Duration::from_secs(180),
         }
     }
 }
@@ -132,8 +135,23 @@ pub struct Settlement {
     pub winners: Vec<i64>,
 }
 
+/// Turnir o'yini: qaysi turnir, bosqich va juftlik.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchRef {
+    pub tour: String,
+    pub round: usize,
+    pub idx: usize,
+    /// Shu paytgacha kelmagan o'yinchi texnik mag'lubiyat oladi.
+    pub join_by: Instant,
+}
+
 pub struct TableState {
     code: String,
+    /// Turnir stolida faqat shu o'yinchilar o'tira oladi.
+    reserved: Vec<i64>,
+    tour: Option<MatchRef>,
+    /// Turnir o'yini raqib kelmagani uchun hal bo'ldi.
+    walkover: bool,
     /// Stolning shu nusxasi. Kod keyinchalik boshqa stolga berilishi mumkin,
     /// tikishlar esa shu raqam bilan bog'lanadi.
     uid: String,
@@ -212,6 +230,9 @@ impl TableState {
         let uid = hex::encode(rng.random::<[u8; 8]>());
         Ok(TableState {
             code,
+            reserved: Vec::new(),
+            tour: None,
+            walkover: false,
             uid,
             round: 1,
             settlement: None,
@@ -228,6 +249,28 @@ impl TableState {
             deadline: None,
             deadline_for: Vec::new(),
         })
+    }
+
+    /// Turnir o'yini stoli: ikki o'yinchi uchun ajratilgan.
+    pub fn new_match(
+        code: String,
+        settings: TableSettings,
+        players: &[PlayerInfo],
+        tour: MatchRef,
+        timing: Timing,
+    ) -> Result<TableState, ApiError> {
+        let mut t = TableState::new(code, settings, &players[0], timing, None)?;
+        t.reserved = players.iter().map(|p| p.id).collect();
+        t.tour = Some(tour);
+        Ok(t)
+    }
+
+    pub fn tour(&self) -> Option<&MatchRef> {
+        self.tour.as_ref()
+    }
+
+    pub fn walkover(&self) -> bool {
+        self.walkover
     }
 
     pub fn code(&self) -> &str {
@@ -310,6 +353,9 @@ impl TableState {
         if self.seat_of(player.id).is_some() {
             return Ok(());
         }
+        if !self.reserved.is_empty() && !self.reserved.contains(&player.id) {
+            return Err(ApiError::new(ErrorCode::Full, "bu turnir o'yini, sizga ajratilmagan"));
+        }
         if self.settings.mode == TableMode::Bot && self.seats.iter().flatten().any(|s| !s.is_bot()) {
             return Err(ApiError::new(ErrorCode::BotTable, "bu bot bilan mashq stoli"));
         }
@@ -384,6 +430,9 @@ impl TableState {
         let i = self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
         if self.stage != Stage::Finished {
             return Err(ApiError::new(ErrorCode::NotFinished, "o'yin hali tugamagan"));
+        }
+        if self.tour.is_some() {
+            return Err(ApiError::new(ErrorCode::BadRequest, "turnir o'yini qayta o'ynalmaydi"));
         }
         self.seats[i].as_mut().expect("o'rin bor").ready = true;
         if !self.maybe_rematch(now) {
@@ -547,7 +596,7 @@ impl TableState {
     /// Tikishli o'yin tugadi: g'oliblarni aniqlash. Chiqib ketganlar
     /// yutmaydi: ular o'rniga o'rinlar ro'yxatidagi keyingi qatnashchi oladi.
     fn compute_settlement(&self) -> Option<Settlement> {
-        if self.settings.stake == 0 {
+        if self.settings.stake == 0 && self.tour.is_none() {
             return None;
         }
         let n = self.seats.len();
@@ -643,11 +692,31 @@ impl TableState {
             Some(Game::Bura(g)) => g.next_deal_at,
             _ => None,
         };
-        [self.bot_at, self.deadline, deal].into_iter().flatten().min()
+        let join_by = self.tour.as_ref().filter(|_| self.stage == Stage::Waiting).map(|t| t.join_by);
+        [self.bot_at, self.deadline, deal, join_by].into_iter().flatten().min()
+    }
+
+    /// Turnir o'yiniga vaqtida kelmaganlar: kelgani yutadi, hech kim
+    /// kelmagan bo'lsa birinchi o'yinchi o'tadi (turnir to'xtab qolmasin).
+    fn no_show(&mut self, now: Instant) -> bool {
+        let Some(t) = &self.tour else { return false };
+        if self.stage != Stage::Waiting || now < t.join_by {
+            return false;
+        }
+        let seated: Vec<i64> = self.seats.iter().flatten().filter_map(Seat::player_id).collect();
+        let winner = if seated.len() == 1 { seated[0] } else { self.reserved[0] };
+        self.stage = Stage::Finished;
+        self.walkover = true;
+        self.settlement = Some(Settlement { round: self.round, winners: vec![winner] });
+        self.touch(now);
+        true
     }
 
     /// Vaqti kelgan bitta ishni bajarish. Biror narsa o'zgargan bo'lsa `true`.
     pub fn tick(&mut self, now: Instant) -> bool {
+        if self.no_show(now) {
+            return true;
+        }
         if self.stage != Stage::Playing {
             return false;
         }
@@ -749,6 +818,12 @@ impl TableState {
             pending: self.pending(),
             deadline_ms: self.deadline.map(|d| d.saturating_duration_since(now).as_millis() as u64),
             result: self.result.clone(),
+            tour: self.tour.as_ref().map(|t| crate::protocol::TourRef {
+                id: t.tour.clone(),
+                round: t.round,
+                join_in_s: t.join_by.saturating_duration_since(now).as_secs(),
+                walkover: self.walkover,
+            }),
             play: game,
         }
     }
@@ -814,6 +889,7 @@ mod tests {
             turn_timeout: Duration::from_secs(5),
             next_deal_pause: Duration::from_millis(20),
             afk_takeover: 2,
+            tour_join: Duration::from_secs(5),
         }
     }
 

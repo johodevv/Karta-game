@@ -107,6 +107,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
 
     let conn = Conn { id: app.registry.next_conn_id(), player_id: player.id, tx: tx.clone(), kill: Arc::clone(&kill) };
     let invite = session.start_param.as_deref().and_then(|s| s.strip_prefix("join_")).and_then(normalize_code);
+    let tour = session.start_param.as_deref().and_then(|s| s.strip_prefix("tour_")).and_then(crate::tour::normalize_id);
     // Tanga daftari ishlamasa ham o'yinchi kiradi: balans keyinroq keladi.
     let wallet = match app
         .bank
@@ -120,8 +121,9 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         }
     };
     let admin = role(&app, player.id).await;
-    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, wallet, admin });
+    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, tour, wallet, admin });
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    app.hub.add(&conn);
 
     // 3. O'quvchi sikl.
     let mut joined: HashMap<String, mpsc::Sender<TableCmd>> = HashMap::new();
@@ -163,6 +165,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         let _ = tx.send(TableCmd::Disconnect { conn_id: conn.id }).await;
     }
     app.online.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    app.hub.remove(&conn);
     drop(conn);
     drop(tx);
     writer.abort();
@@ -225,7 +228,51 @@ async fn handle(
         joined.get(code).cloned().ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "avval stolga kiring"))
     };
     let closed = || ApiError::new(ErrorCode::NotFound, "stol yopilgan");
+    // Yopilgan stollar (masalan, tugagan turnir o'yinlari) hisobdan chiqadi.
+    joined.retain(|_, tx| !tx.is_closed());
+    let tour_id = |raw: &str| {
+        crate::tour::normalize_id(raw).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "turnir topilmadi"))
+    };
     match msg {
+        ClientMsg::Tours => {
+            conn.send(&ServerMsg::Tours { tours: app.tours.list(pid).await? });
+            Ok(())
+        }
+        ClientMsg::Tour { id } => {
+            conn.send(&ServerMsg::Tour { tour: app.tours.get(tour_id(&id)?).await? });
+            Ok(())
+        }
+        ClientMsg::CreateTour { req } => {
+            if req.official {
+                need_role(app, pid, false).await?;
+            }
+            if req.fee > 0 {
+                app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            }
+            let tour = app.tours.create(session.player.clone(), session.lang.clone(), req).await?;
+            conn.send(&ServerMsg::Tour { tour });
+            Ok(())
+        }
+        ClientMsg::JoinTour { id } => {
+            app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            let tour = app.tours.join(session.player.clone(), session.lang.clone(), tour_id(&id)?).await?;
+            conn.send(&ServerMsg::Tour { tour });
+            Ok(())
+        }
+        ClientMsg::LeaveTour { id } => {
+            conn.send(&ServerMsg::Tour { tour: app.tours.leave(pid, tour_id(&id)?).await? });
+            Ok(())
+        }
+        ClientMsg::StartTour { id } => {
+            let admin = role(app, pid).await.is_some();
+            conn.send(&ServerMsg::Tour { tour: app.tours.start_now(pid, admin, tour_id(&id)?).await? });
+            Ok(())
+        }
+        ClientMsg::CancelTour { id } => {
+            let admin = role(app, pid).await.is_some();
+            conn.send(&ServerMsg::Tour { tour: app.tours.cancel(pid, admin, tour_id(&id)?).await? });
+            Ok(())
+        }
         ClientMsg::Hello { .. } => Err(ApiError::new(ErrorCode::BadRequest, "siz allaqachon kirgansiz")),
         ClientMsg::Ping => {
             conn.send(&ServerMsg::Pong);

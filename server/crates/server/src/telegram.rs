@@ -92,6 +92,8 @@ pub struct Reply {
     pub button: String,
     /// Mini App ochilganda qo'shiladigan stol kodi.
     pub join: Option<String>,
+    /// Mini App ochilganda ko'rsatiladigan turnir.
+    pub tour: Option<String>,
 }
 
 fn first_word(text: &str) -> (&str, &str) {
@@ -172,7 +174,24 @@ pub fn reply_for(update: &Update) -> Option<Reply> {
             None,
         ),
     };
-    Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join })
+    let tour = if join.is_none() && cmd == "/start" {
+        arg.strip_prefix("tour_").and_then(crate::tour::normalize_id)
+    } else {
+        None
+    };
+    let (text, button) = match (&tour, lang) {
+        (Some(_), Lang::Uz) => {
+            ("Sizni turnirga taklif qilishdi! Qatnashish uchun tugmani bosing.".to_string(), "🏆 Turnirni ochish")
+        }
+        (Some(_), Lang::Ru) => {
+            ("Вас пригласили на турнир! Нажмите кнопку, чтобы участвовать.".to_string(), "🏆 Открыть турнир")
+        }
+        (Some(_), Lang::En) => {
+            ("You are invited to a tournament! Tap the button to take part.".to_string(), "🏆 Open the tournament")
+        }
+        (None, _) => (text, button),
+    };
+    Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join, tour })
 }
 
 fn comma(name: &str) -> String {
@@ -252,6 +271,31 @@ impl Telegram {
             Some(code) => format!("{base}/?join={code}"),
             None => format!("{base}/"),
         }
+    }
+
+    fn tour_url(&self, id: &str) -> String {
+        format!("{}/?tour={id}", self.config.public_url.trim_end_matches('/'))
+    }
+
+    /// Shaxsiy xabar va Mini App tugmasi (stol yoki turnir ochiladi).
+    pub async fn send_app_message(
+        &self,
+        chat_id: i64,
+        text: &str,
+        button: &str,
+        join: Option<&str>,
+        tour: Option<&str>,
+    ) -> Result<(), String> {
+        let url = match tour {
+            Some(id) => self.tour_url(id),
+            None => self.app_url(join),
+        };
+        let body = json!({
+            "chat_id": chat_id,
+            "text": text,
+            "reply_markup": {"inline_keyboard": [[{"text": button, "web_app": {"url": url}}]]},
+        });
+        self.call("sendMessage", body).await.map(|_| ())
     }
 
     async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
@@ -393,7 +437,10 @@ impl Telegram {
             "text": reply.text,
             "reply_markup": {"inline_keyboard": [[{
                 "text": reply.button,
-                "web_app": {"url": self.app_url(reply.join.as_deref())},
+                "web_app": {"url": match &reply.tour {
+                    Some(id) => self.tour_url(id),
+                    None => self.app_url(reply.join.as_deref()),
+                }},
             }]]},
         });
         if let Err(e) = self.call("sendMessage", body).await {
@@ -442,6 +489,11 @@ mod tests {
         assert_eq!(r.join, None, "noto'g'ri kod oddiy salomga aylanadi");
         let r = reply_for(&update("private", Some("uz"), "/start@KartaXonaBot join_AB23CD")).unwrap();
         assert_eq!(r.join.as_deref(), Some("AB23CD"));
+        let r = reply_for(&update("private", Some("ru"), "/start tour_abcd2345")).unwrap();
+        assert_eq!((r.join, r.tour.as_deref()), (None, Some("ABCD2345")));
+        assert!(r.text.contains("турнир"));
+        let r = reply_for(&update("private", Some("uz"), "/start tour_x")).unwrap();
+        assert_eq!(r.tour, None);
     }
 
     #[test]

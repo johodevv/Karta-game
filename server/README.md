@@ -8,8 +8,8 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 |---|---|---|
 | [crates/core](crates/core/README.md) | O‘yin qoidalari va bot: Bura, Durak | Tayyor, testlar bilan. Bura 2×2 qoldi |
 | [crates/server](crates/server/README.md) | Axum + WebSocket: kirish, stollar, navbat, taymer, botlar, qayta ulanish. Telegram bot (webhook): /start, til, Mini App tugmasi, taklif havolalari | Tayyor, testlar bilan. Tanga tikish bor, Stars 10-bosqichda |
-| [web](web/README.md) | Mini App: bosh menyu, stol ochish, kutish xonasi, Bura va 6 krit stoli, natija. Server o‘zi beradi | Tayyor: balans, kunlik sovg‘a, tikish, vazifalar, admin panel. Liga, turnir ekranlari va yangi dizayn keyin |
-| migrations | PostgreSQL: o‘yinchilar, hamyon, tanga daftari, muzlatilgan tikishlar | Tayyor: tanga daftari, adminlar, kanallar, o‘yinlar statistikasi. Liga, turnir keyin |
+| [web](web/README.md) | Mini App: bosh menyu, stol ochish, kutish xonasi, Bura va 6 krit stoli, natija. Server o‘zi beradi | Tayyor: balans, kunlik sovg‘a, tikish, vazifalar, admin panel, liga, turnirlar. Yangi dizayn keyin |
+| migrations | PostgreSQL: o‘yinchilar, hamyon, tanga daftari, muzlatilgan tikishlar | Tayyor: tanga daftari, adminlar, kanallar, o‘yinlar statistikasi, reyting va mavsumlar, turnirlar |
 
 ## Qurilish holati
 
@@ -23,8 +23,8 @@ Rust’da yoziladigan o‘yin serveri, Telegram bot va qoidalar dvigateli. Qaror
 | 5 | Tanga daftari: bonus, tikish muzlatish, bank, komissiya, aynan bir marta yozish | Tayyor |
 | 6 | Telegram bot va Mini App kirishi (initData tekshiruvi) | Bajarildi: webhook, buyruqlar, «O‘ynash» tugmasi, `/start join_KOD` taklifi. Ishlashi uchun Render’ga `BOT_TOKEN` kerak |
 | 7 | Mini App: dizayn prototipini serverga ulash | Bajarildi: Bura va 6 krit bot bilan va do‘stlar bilan to‘liq o‘ynaladi |
-| 8 | Ligalar va mavsumlar | Navbatda |
-| 9 | Turnirlar: tizim va foydalanuvchi turnirlari | Navbatda |
+| 8 | Ligalar va mavsumlar | Bajarildi: Elo, 6 liga, 28 kunlik mavsum, mavsum mukofotlari |
+| 9 | Turnirlar: tizim va foydalanuvchi turnirlari | Bajarildi: olimpiya tizimi, badal, sovrinlar, rasmiy va yopiq turnirlar |
 | 10 | Stars xaridi: tanga, Premium, turnir chiptasi | Navbatda |
 | 11 | Render + Neon’ga joylashtirish, UptimeRobot | Bajarildi: [DEPLOY.md](DEPLOY.md) |
 

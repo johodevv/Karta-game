@@ -31,6 +31,7 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             turn_timeout,
             next_deal_pause: Duration::from_millis(10),
             afk_takeover: 2,
+            tour_join: Duration::from_millis(1500),
         },
         max_tables: 10,
         admin_ids: vec![-1],
@@ -403,4 +404,117 @@ async fn owner_manages_admins_and_sees_stats() {
     assert_eq!(p["admins"].as_array().unwrap().len(), 1);
 
     let _ = vali;
+}
+
+async fn wallet_balance(ws: &mut Ws) -> i64 {
+    send(ws, json!({"type": "wallet"})).await;
+    recv_until(ws, "hamyon", |v| v["type"] == "wallet").await["wallet"]["balance"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn tournament_runs_to_champion_with_walkovers() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let names = ["Ali", "Gani", "Sami", "Vali"];
+    let mut ws = Vec::new();
+    for (i, n) in names.iter().enumerate() {
+        ws.push(login(addr, 31 + i as u32, n).await);
+    }
+    send(&mut ws[0], json!({"type": "create_tour", "game": "durak", "size": 4, "fee": 100, "delay_min": 5})).await;
+    let t = recv_until(&mut ws[0], "turnir", |v| v["type"] == "tour").await;
+    let id = t["tour"]["id"].as_str().unwrap().to_string();
+    assert_eq!(t["tour"]["status"], "registering");
+    assert_eq!(t["tour"]["players"].as_array().unwrap().len(), 1);
+    assert_eq!(wallet_balance(&mut ws[0]).await, 4_900);
+
+    // Oddiy o'yinchi rasmiy turnir ocholmaydi.
+    send(&mut ws[1], json!({"type": "create_tour", "game": "bura", "size": 8, "delay_min": 5, "official": true})).await;
+    let e = recv_until(&mut ws[1], "taqiq", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "forbidden");
+
+    for w in ws.iter_mut().skip(1) {
+        send(w, json!({"type": "join_tour", "id": id.to_lowercase()})).await;
+    }
+    // To'ldi: qavs tuzildi, har kimga o'yini keldi. Alifbo bo'yicha oldingi
+    // o'yinchi stolga kiradi, raqibi kelmaydi va texnik mag'lub bo'ladi.
+    let mut opponents = Vec::new();
+    for (i, w) in ws.iter_mut().enumerate() {
+        let m = recv_until(w, "turnir o'yini", |v| v["type"] == "tour_match").await;
+        assert_eq!(m["tour"], id.as_str());
+        assert_eq!(m["round"], 0);
+        let opp = m["opponent"].as_str().unwrap().to_string();
+        if names[i] < opp.as_str() {
+            send(w, json!({"type": "join_table", "code": m["code"]})).await;
+            let s = recv_until(w, "stol", is_state).await;
+            assert_eq!(s["table"]["stage"], "waiting");
+        }
+        opponents.push(opp);
+    }
+    let ali_opp = opponents[0].clone();
+    let finalist = names.iter().filter(|n| **n != "Ali" && **n != ali_opp).min().unwrap().to_string();
+    let fi = names.iter().position(|n| *n == finalist).unwrap();
+
+    let m = recv_until(&mut ws[0], "final", |v| v["type"] == "tour_match").await;
+    assert_eq!(m["round"], 1);
+    assert_eq!(m["opponent"], finalist.as_str());
+    send(&mut ws[0], json!({"type": "join_table", "code": m["code"]})).await;
+    let m2 = recv_until(&mut ws[fi], "final", |v| v["type"] == "tour_match").await;
+    assert_eq!(m2["code"], m["code"]);
+
+    let done =
+        recv_until(&mut ws[0], "turnir tugadi", |v| v["type"] == "tour" && v["tour"]["status"] == "finished").await;
+    assert_eq!(done["tour"]["champion"], -31);
+    assert_eq!(done["tour"]["pool"], 380);
+    let payouts = done["tour"]["payouts"].as_array().unwrap();
+    assert_eq!(payouts[0], json!([-31, 266]));
+    assert_eq!(payouts[1], json!([-(31 + fi as i64), 114]));
+    assert!(done["tour"]["rounds"][0].as_array().unwrap().iter().all(|m| m["walkover"] == true));
+
+    assert_eq!(wallet_balance(&mut ws[0]).await, 5_000 - 100 + 266);
+    assert_eq!(wallet_balance(&mut ws[fi]).await, 5_000 - 100 + 114);
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+    assert_eq!(minted, 20_000);
+
+    // Ro'yxatda tugagan turnir ko'rinadi (qatnashchi uchun).
+    send(&mut ws[2], json!({"type": "tours"})).await;
+    let l = recv_until(&mut ws[2], "ro'yxat", |v| v["type"] == "tours").await;
+    assert!(l["tours"].as_array().unwrap().iter().any(|t| t["id"] == id.as_str()));
+}
+
+#[tokio::test]
+async fn tournament_leave_and_cancel_refund_fees() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let mut dina = login(addr, 41, "Dina").await;
+    let mut olim = login(addr, 42, "Olim").await;
+    send(
+        &mut dina,
+        json!({"type": "create_tour", "game": "bura", "size": 8, "fee": 500, "delay_min": 60, "name": "Juma kechasi"}),
+    )
+    .await;
+    let t = recv_until(&mut dina, "turnir", |v| v["type"] == "tour").await;
+    let id = t["tour"]["id"].as_str().unwrap().to_string();
+    assert_eq!(t["tour"]["name"], "Juma kechasi");
+    assert!(t["tour"]["starts_in_s"].as_i64().unwrap() > 3_500);
+
+    send(&mut olim, json!({"type": "join_tour", "id": id})).await;
+    recv_until(&mut olim, "qo'shildi", |v| v["type"] == "tour" && v["tour"]["players"].as_array().unwrap().len() == 2)
+        .await;
+    assert_eq!(wallet_balance(&mut olim).await, 4_500);
+    send(&mut olim, json!({"type": "leave_tour", "id": id})).await;
+    recv_until(&mut olim, "chiqdi", |v| v["type"] == "tour" && v["tour"]["players"].as_array().unwrap().len() == 1)
+        .await;
+    assert_eq!(wallet_balance(&mut olim).await, 5_000);
+
+    // Begona bekor qilolmaydi, ochgan bekor qiladi: badal qaytadi.
+    send(&mut olim, json!({"type": "cancel_tour", "id": id})).await;
+    assert_eq!(recv_until(&mut olim, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    send(&mut dina, json!({"type": "cancel_tour", "id": id})).await;
+    recv_until(&mut dina, "bekor", |v| v["type"] == "tour" && v["tour"]["status"] == "cancelled").await;
+    assert_eq!(wallet_balance(&mut dina).await, 5_000);
+    send(&mut olim, json!({"type": "join_tour", "id": id})).await;
+    assert_eq!(recv_until(&mut olim, "yopiq", |v| v["type"] == "error").await["code"], "started");
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
 }

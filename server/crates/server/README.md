@@ -13,6 +13,11 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `registry.rs` | Stol kodlari, ochiq stollar ro‘yxati |
 | `ws.rs` | WebSocket ulanishi: kirish, cheklovlar, xabarlarni stolga uzatish |
 | `telegram.rs` | Telegram bot: webhook o‘rnatish, buyruqlar menyusi, «O‘ynash» tugmasi, `/start join_KOD` taklifi |
+| `bank.rs` | Tanga daftari: hamyon, muzlatilgan tikishlar, bank taqsimoti (Postgres yoki xotira) |
+| `admin.rs` | Adminlar, statistika, obuna vazifalari |
+| `league.rs` | Elo reyting, ligalar, 28 kunlik mavsumlar va mavsum mukofotlari |
+| `tour.rs` | Turnirlar: qavs, sovrin, ro‘yxatdan o‘tish, o‘yin stollari, saqlash va tiklash |
+| `hub.rs` | Ulangan o‘yinchilar: stoldan tashqari xabarlar (turnir chaqiruvi) |
 | `config.rs` | Muhit o‘zgaruvchilarini o‘qish |
 | `app.rs`, `main.rs` | HTTP marshrutlar va ishga tushirish |
 
@@ -25,6 +30,7 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `BOT_TOKEN` | yo‘q | @BotFather tokeni. Faqat hosting sozlamasida saqlanadi. Yo‘q bo‘lsa Telegram orqali kirish o‘chiq |
 | `DEV_LOGIN` | o‘chiq | `1` bo‘lsa `dev:7:Ism` bilan kirish mumkin. Faqat mahalliy sinov uchun |
 | `TURN_TIMEOUT_SECS` | 30 | Yurish vaqti, 10–120 |
+| `TOUR_JOIN_SECS` | 180 | Turnir o‘yiniga kelish vaqti, 5–900. Kelmagan texnik mag‘lub bo‘ladi |
 | `MAX_TABLES` | 2000 | Bir vaqtdagi stollar chegarasi |
 | `STATIC_DIR` | yo‘q (Docker’da `/app/web`) | Berilsa shu papka `/` da beriladi: Mini App fayllari |
 | `PUBLIC_URL` | `RENDER_EXTERNAL_URL` | Serverning ochiq `https://` manzili. Bot webhook va Mini App tugmasi shu manzilga yo‘naltiriladi. Render’da o‘zi topiladi |
@@ -101,6 +107,12 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `admin_add`, `admin_remove` | `player` | Admin qo‘shish/olib tashlash (faqat ega) |
 | `admin_add_channel` | `chat`, `reward` | Kanal yoki guruh qo‘shish (`@nom`, `t.me/nom`, `-100…`). Bot kanalda admin, guruhda a’zo bo‘lishi kerak |
 | `admin_set_channel` | `id`, `active`, `reward` | Kanalni yoqish/o‘chirish, mukofotni o‘zgartirish |
+| `league` | `game` | Mavsum reytingi: o‘z o‘rni va eng yaxshi 50 |
+| `tours` | — | Turnirlar: rasmiylar va o‘zingiz qatnashgan yoki ochganlar |
+| `tour` | `id` | Bitta turnir (taklif havolasidagi ID bilan ham) |
+| `create_tour` | `game`, `size` 4/8/16/32, `fee` 0/100/500/1000/5000, `delay_min` 5/15/30/60/180/720, `name`, `official`, `bonus` | Turnir ochish. Yopiq turnirni ochgan o‘zi birinchi qatnashchi (badal muzlatiladi). `official` va `bonus` (≤1 000 000) faqat admin |
+| `join_tour`, `leave_tour` | `id` | Ro‘yxatga yozilish (badal muzlatiladi) yoki chiqish (qaytadi). Faqat boshlanguncha |
+| `start_tour`, `cancel_tour` | `id` | Ochgan yoki admin: kutmasdan boshlash (kamida 2 kishi) yoki bekor qilish (badallar qaytadi) |
 | `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
 | `open_tables` | — | `public` stollar ro‘yxati |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
@@ -134,6 +146,11 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `players` | Qidiruv natijasi |
 | `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
 | `history` | `entries`: `kind` (`welcome`/`daily`/`stake`/`refund`/`win`), `amount`, `balance`, `table`, `at` |
+| `league` | `game`, `season`, `ends_in_s`, `leagues`, `me`, `top` |
+| `rating` | Tikishli o‘yindan keyin reyting o‘zgarishi: `change` (`old`, `new`, `league`) |
+| `tours` | `tours`: turnirlar ro‘yxati |
+| `tour` | `tour`: turnir holati. Qatnashchilarga har o‘zgarishda o‘zi keladi |
+| `tour_match` | Navbatdagi turnir o‘yiningiz tayyor: `tour`, `name`, `round`, `rounds`, `code` (stol), `opponent`, `join_in_s` |
 | `state` | Stol holati (`table`), har o‘zgarishda |
 | `tables` | Ochiq stollar |
 | `error` | `code`, `message`, ba’zan `req` |
@@ -141,6 +158,8 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `pong` | `ping` javobi |
 
 Xato kodlari: `auth`, `not_found`, `full`, `started`, `not_seated`, `stale`, `duplicate`, `illegal`, `bad_request`, `limit`, `bot_table`, `not_finished`, `unavailable`, `funds` (tanga yetmaydi), `forbidden` (admin emas), `not_member` (obuna topilmadi). `welcome` da adminlar uchun `admin`: `owner` yoki `admin`.
+
+`welcome` da taklif havolasidan `tour` (`startapp=tour_ID`) ham keladi.
 
 Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘zgarish (masalan `[450, -500]`), tikmaganlar `null`.
 
@@ -194,6 +213,25 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 - Statistika: o‘yinchilar (jami, yangi, faol), o‘yinlar (`games` jadvali, har tugagan o‘yin), tangalar (hamyonlarda, muzlatilgan, komissiya, berilgan bonuslar), obunalar, hozir onlayn va ochiq stollar.
 - Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi.
 
+## Liga (`src/league.rs`)
+
+- Reytingga faqat odamlar bilan tikishli o‘yinlar kiradi (bot va tekin o‘yin kirmaydi). Bura va 6 krit alohida.
+- Elo, K=32, boshlanishi 1000. Ko‘p kishilik o‘yinda har g‘olib har mag‘lubga qarshi, o‘rtachasi olinadi.
+- Bir juftlik kuniga 5 o‘yingacha hisoblanadi (o‘zaro reyting oshirishga qarshi).
+- Ligalar: Bronza <1100, Kumush <1200, Oltin <1300, Platina <1400, Olmos <1550, Usta 1550+.
+- Mavsum 28 kun (birinchisi 2026-12-21 dushanba, UTC). Oxirida kamida 5 o‘yin o‘ynaganlarga liga mukofoti: 0 / 1000 / 2500 / 5000 / 10000 / 20000, eng yaxshi uchtalikka yana 10000 / 5000 / 2500. Mukofot kaliti `season:<mavsum>:<o‘yin>:<o‘yinchi>`, bir marta.
+- Keyingi mavsum `1000 + (reyting − 1000) / 2` dan boshlanadi. Tekshiruvchi har 10 daqiqada oxirgi 3 mavsumni yopadi.
+
+## Turnirlar (`src/tour.rs`)
+
+- Olimpiya tizimi: yutqazgan chiqadi. 4/8/16/32 o‘rin, Bura (2 kishi, 6 jarima ochko) yoki 6 krit (2 kishi, o‘tkazishsiz).
+- Istalgan o‘yinchi yopiq turnir ochadi (bir vaqtda 2 tagacha) va `startapp=tour_ID` havolasi bilan chaqiradi. Admin rasmiy turnir ochadi: hammaga ko‘rinadi, chempionga qo‘shimcha sovrin qo‘yish mumkin (daftarda `prize`, kalit `prize:<id>`).
+- Badal ro‘yxatga yozilganda muzlatiladi (`escrows`, `table_uid = tour:<id>`). Chiqsa yoki turnir bekor qilinsa qaytadi. Bu badallar server qayta ishga tushganda qaytarilmaydi: ular turnir bilan qoladi.
+- Boshlanish vaqti kelganda yoki o‘rinlar to‘lganda boshlanadi; 2 kishidan kam bo‘lsa bekor qilinadi. Juftliklar tasodifiy; o‘rin soni ikkining darajasigacha to‘ldiriladi, bo‘sh o‘ringa tushgan keyingi bosqichga o‘tadi.
+- Har juftlikka alohida stol ochiladi, unga faqat o‘sha ikkisi o‘tira oladi. O‘yinchiga ilovada `tour_match`, ilova yopiq bo‘lsa Telegram xabari (o‘ynash tugmasi bilan) boradi. `TOUR_JOIN_SECS` ichida kelmagan texnik mag‘lub; ikkalasi ham kelmasa birinchi o‘yinchi o‘tadi. Durang bo‘lsa o‘yin qayta o‘ynaladi, 3 marta durangdan keyin birinchi o‘yinchi o‘tadi. Turnir stolida «yana o‘ynash» yo‘q.
+- Sovrin: badallar banki minus 5% komissiya. 2 kishi: hammasi g‘olibga. 4 o‘rin: 70/30. 8 va undan ko‘p: 50/25/12,5/12,5 (yarim finalda yutqazganlar). Yaxlitlash qoldig‘i chempionga.
+- Holat `tournaments` jadvalida JSON. Server qayta ishga tushsa davom etayotgan turnirlar tiklanadi, uzilgan o‘yinlar qaytadan ochiladi.
+
 ## Cheklovlar
 
 - Bitta ulanish bir vaqtda 4 tagacha stolda.
@@ -203,6 +241,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 ## Hozircha yo‘q
 
+- Stars bilan turnir chiptasi (10-bosqich).
 - Stollar xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
 - Do‘st taklifi bonusi.
 - Kuzatuvchi rejimi.

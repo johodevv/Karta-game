@@ -53,11 +53,27 @@ pub enum TableCmd {
     Disconnect { conn_id: u64 },
 }
 
+/// Turnir o'yini natijasi turnir xizmatiga yuboriladi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchReport {
+    pub tour: String,
+    pub round: usize,
+    pub idx: usize,
+    /// `None`: durang, o'yin qaytadan o'ynaladi.
+    pub winner: Option<i64>,
+    pub code: String,
+    /// Raqib kelmadi.
+    pub walkover: bool,
+}
+
 struct Actor {
     state: TableState,
     conns: Vec<Conn>,
     summary: watch::Sender<TableSummary>,
     bank: Bank,
+    reports: Option<mpsc::Sender<MatchReport>>,
+    /// Turnir o'yini natijasi yuborildimi.
+    reported: bool,
 }
 
 /// Bank so'rovini bir necha marta urinish (baza bir zum uzilib qolsa).
@@ -113,8 +129,33 @@ impl Actor {
         }
     }
 
+    /// Turnir o'yini tugadi: natija turnir xizmatiga.
+    async fn report(&mut self, s: &Settlement) {
+        let Some(t) = self.state.tour().cloned() else { return };
+        self.reported = true;
+        let winner = (s.winners.len() == 1).then(|| s.winners[0]);
+        let r = MatchReport {
+            tour: t.tour,
+            round: t.round,
+            idx: t.idx,
+            winner,
+            code: self.state.code().to_string(),
+            walkover: self.state.walkover(),
+        };
+        tracing::info!(table = %r.code, tour = %r.tour, round = r.round, idx = r.idx, winner = ?r.winner, "turnir o'yini tugadi");
+        if let Some(tx) = &self.reports {
+            if tx.send(r).await.is_err() {
+                tracing::error!("turnir xizmati yopilgan");
+            }
+        }
+    }
+
     /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish. Qaytadi: komissiya.
     async fn settle(&mut self, s: Settlement) -> i64 {
+        if self.state.tour().is_some() {
+            self.report(&s).await;
+            return 0;
+        }
         if self.stake() == 0 {
             return 0;
         }
@@ -172,6 +213,11 @@ impl Actor {
             // Server keyingi ishga tushganda qaytaradi.
             None => tracing::error!(table = %self.state.code(), "tikishlarni qaytarib bo'lmadi"),
         }
+    }
+
+    /// Turnir o'yini natijasi chiqmaguncha stol yopilmaydi.
+    fn waits_nothing(&self) -> bool {
+        self.state.tour().is_none() || self.reported
     }
 
     fn conn(&self, id: u64) -> Option<&Conn> {
@@ -324,9 +370,10 @@ pub async fn run(
     summary: watch::Sender<TableSummary>,
     registry: Arc<Registry>,
     bank: Bank,
+    reports: Option<mpsc::Sender<MatchReport>>,
 ) {
     let code = state.code().to_string();
-    let mut actor = Actor { state, conns: Vec::new(), summary, bank };
+    let mut actor = Actor { state, conns: Vec::new(), summary, bank, reports, reported: false };
     let mut idle_since = Instant::now();
     tracing::info!(table = %code, "stol ochildi");
     loop {
@@ -347,7 +394,7 @@ pub async fn run(
                     }
                 }
             }
-            _ = sleep_until(idle_since + IDLE_CLOSE), if actor.conns.is_empty() => {
+            _ = sleep_until(idle_since + IDLE_CLOSE), if actor.conns.is_empty() && actor.waits_nothing() => {
                 tracing::info!(table = %code, "stol bo'sh qoldi, yopilmoqda");
                 break;
             }
@@ -365,7 +412,7 @@ pub async fn run(
         if !actor.conns.is_empty() {
             idle_since = Instant::now();
         }
-        if actor.state.humans_present() == 0 {
+        if actor.state.humans_present() == 0 && actor.waits_nothing() {
             tracing::info!(table = %code, "stolda odam qolmadi, yopilmoqda");
             break;
         }

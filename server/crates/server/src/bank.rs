@@ -32,7 +32,7 @@ pub const DAILY_BONUS: i64 = 500;
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-pub const MINTED: [&str; 4] = ["welcome", "daily", "task", "season"];
+pub const MINTED: [&str; 5] = ["welcome", "daily", "task", "season", "prize"];
 pub const STAKES: [u32; 5] = [100, 500, 1_000, 5_000, 10_000];
 const DAY: u64 = 86_400;
 
@@ -399,7 +399,7 @@ impl Bank {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let inst = self.instance.to_string();
-                let ids = m.held(|e| e.instance == inst);
+                let ids = m.held(|e| e.instance == inst && !e.table_uid.starts_with("tour:"));
                 m.refund(&ids)
             }
             Store::Pg(pool) => pg_refund_scope(pool, Scope::Own, &self.instance).await,
@@ -413,7 +413,7 @@ impl Bank {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let inst = self.instance.to_string();
-                let ids = m.held(|e| e.instance != inst);
+                let ids = m.held(|e| e.instance != inst && !e.table_uid.starts_with("tour:"));
                 m.refund(&ids)
             }
             Store::Pg(pool) => pg_refund_scope(pool, Scope::Others, &self.instance).await,
@@ -471,6 +471,74 @@ impl Bank {
         }
     }
 
+    /// Turnir banki: muzlatilgan hamma badallar yopiladi, `payouts` bo'yicha
+    /// to'lanadi, qolgani komissiya. Qaytadi: (o'yinchi, yangi balans).
+    pub async fn settle_split(&self, pot: &Pot, payouts: &[(i64, i64)]) -> Result<Vec<(i64, i64)>, BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").settle_split(pot, payouts),
+            Store::Pg(pool) => {
+                let mut tx = pool.begin().await?;
+                let rows: Vec<(i64, i64)> = sqlx::query_as(
+                    "select id, amount from escrows
+                     where table_uid = $1 and round = $2 and status = 'held'
+                     order by id for update",
+                )
+                .bind(&pot.table_uid)
+                .bind(pot.round as i32)
+                .fetch_all(&mut *tx)
+                .await?;
+                if rows.is_empty() {
+                    // Allaqachon taqsimlangan.
+                    return Ok(Vec::new());
+                }
+                let total: i64 = rows.iter().map(|r| r.1).sum();
+                let paid: i64 = payouts.iter().map(|p| p.1).sum();
+                if paid > total {
+                    return Err(BankError::Unavailable("to'lov bankdan katta".into()));
+                }
+                let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+                sqlx::query("update escrows set status = 'settled', closed_at = now() where id = any($1)")
+                    .bind(&ids)
+                    .execute(&mut *tx)
+                    .await?;
+                let mut balances = Vec::new();
+                for &(p, amount) in payouts.iter().filter(|p| p.1 > 0) {
+                    let key = format!("win:{}:{}:{p}", pot.table_uid, pot.round);
+                    if let Some(b) = pg_credit(&mut tx, &key, "win", Some(p), amount, Some(&pot.code)).await? {
+                        balances.push((p, b));
+                    }
+                }
+                if total > paid {
+                    let key = format!("fee:{}:{}", pot.table_uid, pot.round);
+                    pg_credit(&mut tx, &key, "fee", None, total - paid, Some(&pot.code)).await?;
+                }
+                tx.commit().await?;
+                Ok(balances)
+            }
+        }
+    }
+
+    /// Yangi tanga berish (turnir sovrini kabi). Kalit bir martalik:
+    /// takror chaqirilsa `None`.
+    pub async fn grant(
+        &self,
+        key: &str,
+        kind: &str,
+        player: i64,
+        amount: i64,
+        table: Option<&str>,
+    ) -> Result<Option<i64>, BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").credit(key, kind, Some(player), amount, table),
+            Store::Pg(pool) => {
+                let mut tx = pool.begin().await?;
+                let b = pg_credit(&mut tx, key, kind, Some(player), amount, table).await?;
+                tx.commit().await?;
+                Ok(b)
+            }
+        }
+    }
+
     /// Oxirgi yozuvlar, yangisi birinchi.
     pub async fn history(&self, player: i64, limit: i64) -> Result<Vec<LedgerEntry>, BankError> {
         match &self.store {
@@ -519,7 +587,7 @@ impl Bank {
                        (select coalesce(sum(balance), 0) from wallets)::bigint
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -622,11 +690,11 @@ async fn pg_refund_scope(pool: &PgPool, scope: Scope, arg: &str) -> Result<Vec<(
         }
         Scope::Own => {
             "update escrows set status = 'refunded', closed_at = now()
-             where status = 'held' and instance = $1 returning id, player_id, amount, table_code"
+             where status = 'held' and instance = $1 and table_uid not like 'tour:%' returning id, player_id, amount, table_code"
         }
         Scope::Others => {
             "update escrows set status = 'refunded', closed_at = now()
-             where status = 'held' and instance <> $1 returning id, player_id, amount, table_code"
+             where status = 'held' and instance <> $1 and table_uid not like 'tour:%' returning id, player_id, amount, table_code"
         }
     };
     let mut tx = pool.begin().await?;
@@ -693,6 +761,7 @@ pub(crate) struct Memory {
     pub(crate) players: HashMap<i64, MemPlayer>,
     pub(crate) admin: crate::admin::MemAdmin,
     pub(crate) league: crate::league::MemLeague,
+    pub(crate) tours: crate::tour::MemTours,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -783,6 +852,32 @@ impl Memory {
             }
         }
         Ok(out)
+    }
+
+    fn settle_split(&mut self, pot: &Pot, payouts: &[(i64, i64)]) -> Result<Vec<(i64, i64)>, BankError> {
+        let ids = self.held(|e| e.table_uid == pot.table_uid && e.round == pot.round);
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let total: i64 = ids.iter().map(|&id| self.escrows[(id - 1) as usize].amount).sum();
+        let paid: i64 = payouts.iter().map(|p| p.1).sum();
+        if paid > total {
+            return Err(BankError::Unavailable("to'lov bankdan katta".into()));
+        }
+        for &id in &ids {
+            self.escrows[(id - 1) as usize].status = Status::Settled;
+        }
+        let mut balances = Vec::new();
+        for &(p, amount) in payouts.iter().filter(|p| p.1 > 0) {
+            let key = format!("win:{}:{}:{p}", pot.table_uid, pot.round);
+            if let Some(b) = self.credit(&key, "win", Some(p), amount, Some(&pot.code))? {
+                balances.push((p, b));
+            }
+        }
+        if total > paid {
+            self.credit(&format!("fee:{}:{}", pot.table_uid, pot.round), "fee", None, total - paid, Some(&pot.code))?;
+        }
+        Ok(balances)
     }
 
     fn settle(&mut self, pot: &Pot, winners: &[i64]) -> Result<Payout, BankError> {

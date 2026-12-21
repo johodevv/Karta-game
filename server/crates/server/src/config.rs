@@ -36,6 +36,11 @@ impl Config {
         if !(10..=120).contains(&turn) {
             return Err("TURN_TIMEOUT_SECS 10 dan 120 gacha bo'lishi kerak".into());
         }
+        let tour_join: u64 = var("TOUR_JOIN_SECS")
+            .map_or(Ok(180), |v| v.parse().map_err(|_| "TOUR_JOIN_SECS raqam bo'lishi kerak".to_string()))?;
+        if !(5..=900).contains(&tour_join) {
+            return Err("TOUR_JOIN_SECS 5 dan 900 gacha bo'lishi kerak".into());
+        }
         let max_tables: usize = var("MAX_TABLES")
             .map_or(Ok(2000), |v| v.parse().map_err(|_| "MAX_TABLES raqam bo'lishi kerak".to_string()))?;
         // Render ochiq manzilni RENDER_EXTERNAL_URL orqali o'zi beradi.
@@ -73,7 +78,11 @@ impl Config {
                 ..AuthConfig::default()
             },
             static_dir: var("STATIC_DIR").map(PathBuf::from),
-            timing: Timing { turn_timeout: Duration::from_secs(turn), ..Timing::default() },
+            timing: Timing {
+                turn_timeout: Duration::from_secs(turn),
+                tour_join: Duration::from_secs(tour_join),
+                ..Timing::default()
+            },
             max_tables,
         })
     }
