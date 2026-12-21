@@ -1,6 +1,6 @@
 # KartaXona: yangi dizayn rejasi
 
-Holat: reja, ish boshlanmagan. Egasi «boshla» demaguncha kod o‘zgarmaydi.
+Holat: reja, egasi savollarga javob berdi, ish boshlanmagan. Egasi «boshla» demaguncha kod o‘zgarmaydi.
 
 Manba: egasi yuborgan 249 ta telefon skrinshoti (Burkozel — 165 ta yotiq, Durak Online — 52 ta tik, qolgani reklama va yuklanish ekranlari). Skrinshotlar faqat namuna: ular repoga qo‘shilmaydi, ulardagi rasm, logo, belgi va nomlar ishlatilmaydi. Biz joylashuv, ekranlar ketma-ketligi va qulaylikni o‘rganamiz. Ko‘rinish (rasmlar, naqsh, logo, ranglar uyg‘unligi) o‘zimizniki bo‘ladi.
 
@@ -45,9 +45,9 @@ Durak stolini ham Burkozel uslubida, yotiq qilib o‘zimiz chizamiz.
 | Narsa | Taklif |
 |---|---|
 | Nom | KartaXona (o‘zgarmaydi) |
-| Logo | Yangi: yelpig‘ich qilingan 3 karta ustida «KartaXona» yozuvi, tilla rang, o‘zbekona naqshli hoshiya. 2–3 variant chizib, egasi tanlaydi |
+| Logo | Burkozel uslubiga yaqin: hajmli, metall va yog‘och teksturali katta harflar, harflar orasida maskot belgisi. Lekin yozuv «KartaXona», maskot o‘zimizniki (echki emas). 3 ta maskot varianti chiziladi, egasi tanlaydi |
 | Fon | Qorong‘i yong‘oq yog‘ochi (hozirgi palitra saqlanadi) |
-| Stol | Yashil yoki to‘q firuza movut, markazda o‘zimiz chizgan dumaloq girih/islimiy naqsh (SVG). Burkozeldagi gul va pik belgisi yo‘q |
+| Stol | Burkozel uslubida: to‘q firuza movut, markazda katta dumaloq bezakli maydon, chetlari bezatilgan. Rasm o‘zimiz chizgan (SVG): girih/islimiy naqsh, o‘zimizning gullar. Bu standart stol, hammaga tekin. Boshqa stollar do‘kondan olinadi (6-bo‘lim) |
 | Ranglar | Tilla (#f1ce79), yong‘oq jigarrang, yashil «asosiy harakat» tugmasi, qizil faqat ogohlantirish uchun |
 | Shrift | Sarlavhalar serif (Georgia), qolgani tizim shrifti; kirill va lotin ikkalasini ko‘tarishi shart |
 | Kartalar | Hozirgi `web/assets/cards` (o‘zimizniki). Kerak bo‘lsa yirikroq va aniqroq qilinadi |
@@ -55,7 +55,49 @@ Durak stolini ham Burkozel uslubida, yotiq qilib o‘zimiz chizamiz.
 
 Hamma bezaklar SVG va CSS bilan chiziladi, tashqi rasm olinmaydi. Mini App hajmi kichik qoladi.
 
-## 3. Yotiq rejim
+## 3. Egasining javoblari (2026-12-21)
+
+| Savol | Javob |
+|---|---|
+| Stol rangi | Burkozeldagidek. Stol va karta ranglarini sotib olish mumkin bo‘lsin, boshida bitta standart stol tekin |
+| Logo | Burkozelnikiga o‘xshashroq (uslubi o‘xshash, nomi va maskoti o‘zimizniki) |
+| Daraja va tajriba | Ha |
+| O‘yin ichida chat | Ha |
+| 30 kunlik mukofot kalendari | Ha |
+
+## 4. Yangi imkoniyatlar (server va Mini App)
+
+### Bezaklar do‘koni
+
+- Turlari: stol (fon va markaziy maydon), karta orqa tomoni, karta yuzi (koloda).
+- Boshida har turdan bittadan standart bezak tekin va tanlangan.
+- Narxi tangada (o‘yin ichidagi tanga). Keyin Stars bilan ham olish mumkin bo‘ladi (10-bosqich). Tangalar baribir pulga almashtirilmaydi.
+- Ba’zi bezaklar sotilmaydi: 30 kunlik kalendar, liga yoki turnir mukofoti sifatida beriladi.
+- Tanlangan stol va karta orqa tomoni o‘yinchining o‘z ekranida ko‘rinadi (Burkozeldagidek).
+- Server: `items` (o‘yinchi, bezak, qachon olindi), `players` da tanlangan bezaklar. Xarid daftarga `shop` turi bilan yoziladi, kaliti bir martalik. Tekshiruv tenglamasi: hamyonlar + muzlatilgan + komissiya + do‘konga sarflangan = berilgan tangalar.
+- Boshlanishiga 6–8 ta stol, 8 ta karta orqa tomoni, 2–3 ta koloda (hammasi o‘zimiz chizgan SVG yoki o‘zimiz tayyorlagan rasm).
+
+### Daraja va tajriba (XP)
+
+- Har tugagan o‘yin uchun tajriba: qatnashgani uchun oz, yutgani uchun ko‘proq, tikish kattaroq bo‘lsa biroz ko‘proq. Bot bilan o‘yin kam beradi.
+- Daraja chegaralari asta oshadi. Yangi darajada tanga mukofoti (daftarda `level`), ba’zi darajalarda bezak.
+- Profil oynasi: daraja, tajriba chizig‘i, g‘alabalar, mag‘lubiyatlar, jami o‘yinlar, foiz, liga.
+- Natija oynasida tajriba chizig‘i to‘ladi (Burkozeldagidek).
+
+### O‘yin ichidagi chat
+
+- Tayyor iboralar («Omad!», «Zo‘r yurish», «Tezroq», …), smayliklar va qisqa matn (100 belgigacha).
+- Cheklov: soniyasiga 1 xabar, so‘kish so‘zlari yulduzcha bilan yopiladi, o‘yinchi chatni o‘chirib qo‘yishi va raqibni jim qilishi mumkin.
+- Admin o‘yinchiga chat taqiqini qo‘yadi (admin panelda).
+- Xabarlar stol ichida ko‘rinadi (avatar yonida pufakcha), bazada saqlanmaydi.
+
+### 30 kunlik mukofot kalendari
+
+- Har kun kirsa navbatdagi kun mukofoti: tanga, kunlar o‘tgan sari ko‘payadi; 7, 14, 21-kunlar kattaroq, 30-kun maxsus bezak.
+- Kun o‘tkazib yuborilsa hisob 1-kundan qayta boshlanadi (yoki to‘xtaydi: dizayn paytida aniqlanadi).
+- Hozirgi kunlik sovg‘a shu kalendar bilan almashtiriladi. Kalit `daily:<o‘yinchi>:<kun>` o‘zgarmaydi, ikki marta berilmaydi.
+
+## 5. Yotiq rejim
 
 - Telegram 8.0+ da `requestFullscreen()` va `lockOrientation()` bor: o‘yin stoliga kirganda ekran yotiq va to‘liq ekranga o‘tadi.
 - Eski Telegram’da yoki telefon tik turganda: «Telefonni yotqizing» degan chiroyli ko‘rsatma va aylanayotgan telefon belgisi.
@@ -63,11 +105,11 @@ Hamma bezaklar SVG va CSS bilan chiziladi, tashqi rasm olinmaydi. Mini App hajmi
 - Xavfsiz chegaralar (`safe-area`), kamera kesimi va Telegram tugmalari hisobga olinadi.
 - Asosiy o‘lcham: 780×360 (19,5:9), tekshiriladigan o‘lchamlar: 640×360, 844×390, 915×412, planshet 1024×768.
 
-## 4. Ekranlar va bosqichlar
+## 6. Ekranlar va bosqichlar
 
 | Bosqich | Ish | Natija |
 |---|---|---|
-| 0 | Dizayn tizimi: ranglar, panel hoshiyalari, tugmalar, tablar, katakchalar, surgich, tanga chipi, dumaloq belgili tugmalar. Logo variantlari | Egasi logoni tanlaydi |
+| 0 | Dizayn tizimi: ranglar, panel hoshiyalari, tugmalar, tablar, katakchalar, surgich, tanga chipi, dumaloq belgili tugmalar. Logo va maskot variantlari, standart stol rasmi | Egasi logoni va stolni tanlaydi |
 | 1 | Bosh sahifa: logo, «Bot bilan o‘ynash», «Onlayn», pastda belgilar (qoidalar, til, ovoz, turnirlar, liga, vazifalar, admin) | Yotiq bosh sahifa |
 | 2 | Onlayn zal: yuqori panel (menyu, profil, vazifalar, tanga), chapda liga jadvali (mavsum / umumiy), o‘ngda ochiq stollar va «Kod bilan», katta yashil «Stol ochish». Turnirlar tab sifatida | Zal |
 | 3 | Stol ochish: tikish surgichi (tekin … 10 000), o‘yinchilar soni rasmli kartochkalar, Bura: jarima 6/8/12 va yopiq tashlash; Durak: o‘tkazma; ochiq/yopiq stol | Yaratish ekrani |
@@ -75,14 +117,13 @@ Hamma bezaklar SVG va CSS bilan chiziladi, tashqi rasm olinmaydi. Mini App hajmi
 | 5 | Durak stoli: hujum va himoya juftlari markazda, dasta va kozir chapda, chiqqanlar o‘ngda, katta harakat tugmasi, sudrab tashlash, noto‘g‘ri yurish izohi | Yotiq Durak |
 | 6 | Kutish va qidirish xonasi, natija oynasi (g‘alaba/mag‘lubiyat, tanga, reyting), pauza oynasi, turnir o‘yini chaqiruvi | Oynalar |
 | 7 | Vazifalar, kunlik sovg‘a, liga, turnir (qavs), hamyon tarixi, admin panel — hammasi yangi uslubda | Qolgan ekranlar |
-| 8 | Jilo: karta tarqatish va uchish animatsiyalari, tebranish, ovoz (o‘zimiz yozgan yoki erkin litsenziyali), sekin telefonlarda tezlik, eski Telegram’da tekshiruv | Tayyor dizayn |
+| 8 | Server: bezaklar, daraja va tajriba, chat, 30 kunlik kalendar. Testlar | Yangi imkoniyatlar ishlaydi |
+| 9 | Do‘kon (stol, karta orqasi, koloda), profil, kalendar, chat oynasi; stol va kartalar tanlangan bezak bilan chiziladi | Yangi ekranlar |
+| 10 | Jilo: karta tarqatish va uchish animatsiyalari, tebranish, ovoz (o‘zimiz yozgan yoki erkin litsenziyali), sekin telefonlarda tezlik, eski Telegram’da tekshiruv | Tayyor dizayn |
 
 Har bosqichdan keyin skrinshot (yotiq va tik) yuboriladi, egasi ko‘radi va izoh beradi. Server protokoli o‘zgarmaydi: dizayn faqat `server/web` ichida.
 
-## 5. Egasidan so‘raladigan savollar
+## 7. Ochiq savollar
 
-1. Stol rangi: yashil movut yoki to‘q firuza?
-2. Logo: qaysi yo‘nalish (yelpig‘ich karta, toj, o‘zbekona naqsh)?
-3. Daraja va tajriba (XP, LVL) qo‘shilsinmi? Burkozelda bor, bizda hozir faqat liga reytingi.
-4. O‘yin ichida chat va tayyor iboralar (smayliklar) kerakmi? Bu server ishini ham talab qiladi.
-5. 30 kunlik kunlik mukofot kalendari kerakmi yoki hozirgi oddiy kunlik sovg‘a yetadimi?
+- Kalendarda kun o‘tkazib yuborilsa: hisob qayta boshlanadimi yoki to‘xtab turadimi?
+- Bezaklar narxi (taxminan 2 000 – 50 000 tanga) dizayn paytida egasi bilan kelishiladi.
