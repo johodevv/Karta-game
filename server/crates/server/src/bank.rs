@@ -27,12 +27,13 @@ use crate::protocol::{ApiError, ErrorCode};
 /// Birinchi kirish bonusi (K09). Sinov miqdori, TZ 8-bo'lim.
 pub const WELCOME_BONUS: i64 = 5_000;
 /// Kunlik sovg'a. Sinov miqdori, TZ 18-bo'lim «Agent maslahatlari» 4.
+/// Eski bir xil kunlik sovg‘a; endi 30 kunlik kalendar (`progress::CALENDAR`) ishlatiladi.
 pub const DAILY_BONUS: i64 = 500;
 /// Bankdan server oladigan ulush, foizda (TZ 18-bo'lim, «Tikishli stollar»).
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-pub const MINTED: [&str; 5] = ["welcome", "daily", "task", "season", "prize"];
+pub const MINTED: [&str; 6] = ["welcome", "daily", "task", "season", "prize", "level"];
 pub const STAKES: [u32; 5] = [100, 500, 1_000, 5_000, 10_000];
 const DAY: u64 = 86_400;
 
@@ -41,7 +42,12 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Wallet {
     pub balance: i64,
+    /// Navbatdagi kunlik sovg'a (30 kunlik kalendardagi kun bo'yicha).
     pub daily_amount: i64,
+    /// Kalendardagi navbatdagi kun, 1–30. Kun o'tkazib yuborilsa hisob to'xtab turadi.
+    pub daily_day: u32,
+    /// Kalendar: har kunning tangasi (30 ta). 30-kuni bezak ham beriladi.
+    pub calendar: &'static [i64],
     /// Kunlik sovg'ani hozir olish mumkinmi.
     pub daily_ready: bool,
     /// Keyingi kunlik sovg'agacha qolgan soniya (UTC yarim tun).
@@ -124,11 +130,14 @@ fn day_of(now: u64) -> i64 {
     (now / DAY) as i64
 }
 
-fn wallet_from(balance: i64, last_daily: Option<i32>, now: u64) -> Wallet {
+fn wallet_from(balance: i64, last_daily: Option<i32>, streak: i32, now: u64) -> Wallet {
     let ready = last_daily.is_none_or(|d| i64::from(d) < day_of(now));
+    let idx = streak.rem_euclid(30) as usize;
     Wallet {
         balance,
-        daily_amount: DAILY_BONUS,
+        daily_amount: crate::progress::CALENDAR[idx],
+        daily_day: idx as u32 + 1,
+        calendar: &crate::progress::CALENDAR,
         daily_ready: ready,
         daily_in_s: if ready { 0 } else { DAY - now % DAY },
     }
@@ -287,22 +296,44 @@ impl Bank {
                 if !m.wallets.contains_key(&player) {
                     return Err(BankError::Unavailable("o'yinchi topilmadi".into()));
                 }
-                let got = m.credit(&key, "daily", Some(player), DAILY_BONUS, None)?.map(|_| DAILY_BONUS);
+                let idx = m.wallets[&player].streak.rem_euclid(30) as usize;
+                let amount = crate::progress::CALENDAR[idx];
+                let got = m.credit(&key, "daily", Some(player), amount, None)?.map(|_| amount);
                 if got.is_some() {
-                    m.wallets.get_mut(&player).expect("bor").last_daily = Some(day as i32);
+                    let w = m.wallets.get_mut(&player).expect("bor");
+                    w.last_daily = Some(day as i32);
+                    w.streak = (idx as i32 + 1) % 30;
+                    if idx == 29 {
+                        m.progress.items.insert((player, crate::progress::CALENDAR_ITEM.to_string()));
+                    }
                 }
                 Ok((m.wallet(player, now), got))
             }
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
-                let got =
-                    pg_credit(&mut tx, &key, "daily", Some(player), DAILY_BONUS, None).await?.map(|_| DAILY_BONUS);
+                let streak: i32 =
+                    sqlx::query_scalar("select daily_streak from wallets where player_id = $1 for update")
+                        .bind(player)
+                        .fetch_optional(&mut *tx)
+                        .await?
+                        .ok_or_else(|| BankError::Unavailable("o'yinchi topilmadi".into()))?;
+                let idx = streak.rem_euclid(30) as usize;
+                let amount = crate::progress::CALENDAR[idx];
+                let got = pg_credit(&mut tx, &key, "daily", Some(player), amount, None).await?.map(|_| amount);
                 if got.is_some() {
-                    sqlx::query("update wallets set last_daily = $2 where player_id = $1")
+                    sqlx::query("update wallets set last_daily = $2, daily_streak = $3 where player_id = $1")
                         .bind(player)
                         .bind(day as i32)
+                        .bind((idx as i32 + 1) % 30)
                         .execute(&mut *tx)
                         .await?;
+                    if idx == 29 {
+                        sqlx::query("insert into items (player_id, item) values ($1, $2) on conflict do nothing")
+                            .bind(player)
+                            .bind(crate::progress::CALENDAR_ITEM)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
                 }
                 let w = pg_wallet(&mut tx, player, now).await?;
                 tx.commit().await?;
@@ -579,15 +610,17 @@ impl Bank {
                 let held: i64 = m.escrows.iter().filter(|e| e.status == Status::Held).map(|e| e.amount).sum();
                 let minted: i64 =
                     m.ledger.iter().filter(|(_, e)| MINTED.contains(&e.kind.as_str())).map(|(_, e)| e.amount).sum();
-                Ok((wallets + held + m.house, minted))
+                let spent: i64 = -m.ledger.iter().filter(|(_, e)| e.kind == "shop").map(|(_, e)| e.amount).sum::<i64>();
+                Ok((wallets + held + m.house + spent, minted))
             }
             Store::Pg(pool) => {
                 let (inside, minted): (i64, i64) = sqlx::query_as(
                     "select
                        (select coalesce(sum(balance), 0) from wallets)::bigint
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
-                     + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize'))::bigint",
+                     + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
+                     - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -626,13 +659,13 @@ fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[i64]) ->
 }
 
 async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wallet, BankError> {
-    let row: Option<(i64, Option<i32>)> =
-        sqlx::query_as("select balance, last_daily from wallets where player_id = $1")
+    let row: Option<(i64, Option<i32>, i32)> =
+        sqlx::query_as("select balance, last_daily, daily_streak from wallets where player_id = $1")
             .bind(player)
             .fetch_optional(&mut *conn)
             .await?;
-    let (balance, last) = row.unwrap_or((0, None));
-    Ok(wallet_from(balance, last, now))
+    let (balance, last, streak) = row.unwrap_or((0, None, 0));
+    Ok(wallet_from(balance, last, streak, now))
 }
 
 /// Daftarga yozish va balansni o'zgartirish. Kalit oldin ishlatilgan bo'lsa
@@ -723,6 +756,8 @@ async fn pg_refund_rows(
 struct MemWallet {
     balance: i64,
     last_daily: Option<i32>,
+    /// 30 kunlik kalendarda olingan kunlar (0–29).
+    streak: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -762,6 +797,7 @@ pub(crate) struct Memory {
     pub(crate) admin: crate::admin::MemAdmin,
     pub(crate) league: crate::league::MemLeague,
     pub(crate) tours: crate::tour::MemTours,
+    pub(crate) progress: crate::progress::MemProgress,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -774,9 +810,13 @@ impl Memory {
         (self.wallets.values().map(|w| w.balance).sum(), held, self.house)
     }
 
+    pub(crate) fn balances_of(&self, player: i64) -> i64 {
+        self.wallets.get(&player).map_or(0, |w| w.balance)
+    }
+
     fn wallet(&self, player: i64, now: u64) -> Wallet {
         let w = self.wallets.get(&player);
-        wallet_from(w.map_or(0, |w| w.balance), w.and_then(|w| w.last_daily), now)
+        wallet_from(w.map_or(0, |w| w.balance), w.and_then(|w| w.last_daily), w.map_or(0, |w| w.streak), now)
     }
 
     pub(crate) fn credit(
@@ -931,11 +971,11 @@ mod tests {
     #[test]
     fn daily_window_follows_utc_days() {
         let now = 20_000 * DAY + 3_600;
-        let w = wallet_from(10, None, now);
+        let w = wallet_from(10, None, 0, now);
         assert!(w.daily_ready);
-        let w = wallet_from(10, Some(20_000), now);
+        let w = wallet_from(10, Some(20_000), 0, now);
         assert!(!w.daily_ready);
         assert_eq!(w.daily_in_s, DAY - 3_600);
-        assert!(wallet_from(10, Some(19_999), now).daily_ready);
+        assert!(wallet_from(10, Some(19_999), 0, now).daily_ready);
     }
 }

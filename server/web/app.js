@@ -30,6 +30,35 @@
     } catch { /* eski Telegram */ }
   };
 
+  // ---------- ovoz: WebAudio bilan o'zimiz yasaymiz (fayl yo'q) ----------
+  let audio = null;
+  let soundOn = store.get("sound") !== false;
+  function tone(freq, dur, type, vol, delay) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audio.currentTime + (delay || 0);
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.type = type || "sine";
+      o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(vol || 0.08, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(audio.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.02);
+    } catch { /* ovozsiz brauzer */ }
+  }
+  function sfx(kind) {
+    if (!soundOn) return;
+    if (kind === "card") { tone(420, 0.05, "triangle", 0.06); tone(260, 0.06, "triangle", 0.04, 0.03); }
+    else if (kind === "turn") { tone(660, 0.12, "sine", 0.07); tone(880, 0.14, "sine", 0.06, 0.1); }
+    else if (kind === "win") [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, "triangle", 0.07, i * 0.12));
+    else if (kind === "lose") [392, 330, 262].forEach((f, i) => tone(f, 0.25, "sine", 0.06, i * 0.15));
+    else if (kind === "coin") { tone(988, 0.08, "square", 0.04); tone(1319, 0.14, "square", 0.04, 0.07); }
+    else if (kind === "chat") tone(740, 0.08, "sine", 0.05);
+    else if (kind === "error") tone(150, 0.18, "sawtooth", 0.05);
+  }
+
   // ---------- tillar ----------
   const LANGS = ["uz", "ru", "en"];
   function detectLang() {
@@ -122,7 +151,18 @@
     tour: null,       // ochiq turnir (batafsil)
     tourId: null,
     tourSet: store.get("tourSet") || { game: "bura", size: 8, fee: 0, delay: 15, official: false },
+    shop: null,       // do'kon ro'yxati
+    profile: null,    // daraja, tajriba, tanlangan bezaklar
+    shopTab: "table",
+    lastXp: null,     // oxirgi o'yin tajribasi (natija oynasi uchun)
+    chatOff: !!store.get("chatOff"),
+    chatOpen: false,
+    bubbles: {},      // o'rin -> { text, until }
   };
+  const skinId = (item) => String(item || "").split(":")[1];
+  function applySkins() {
+    if (window.ART && S.profile) ART.apply(skinId(S.profile.table), skinId(S.profile.back));
+  }
 
   // ---------- tangalar ----------
   const STAKES = [0, 100, 500, 1000, 5000, 10000];
@@ -224,6 +264,7 @@
         tourUsed = true;
         if (invite) joinTable(invite, false);
         else if (resume) joinTable(resume, true);
+        send({ type: "shop" });
         if (tourInvite) openTour(tourInvite);
         else if (S.screen === "tour" && S.tourId) send({ type: "tour", id: S.tourId });
         render();
@@ -241,10 +282,11 @@
         break;
       case "wallet":
         setWallet(m.wallet);
-        if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); }
+        if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); sfx("coin"); if (m.wallet.daily_day === 1) send({ type: "shop" }); }
         render();
         break;
       case "balance":
+        if (S.screen === "shop" && S.wallet && m.balance < S.wallet.balance) toast(t("bought"));
         if (S.wallet) S.wallet.balance = m.balance; else setWallet({ balance: m.balance, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
         render();
         break;
@@ -264,6 +306,17 @@
         break;
       }
       case "tasks": S.tasks = m.tasks || []; render(); break;
+      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); render(); break;
+      case "profile": S.profile = m.profile; applySkins(); render(); break;
+      case "xp": {
+        const g = m.gain;
+        S.profile = Object.assign({}, S.profile || {}, g.profile);
+        S.lastXp = g;
+        if (g.level_up) setTimeout(() => { toast(t("level_up", { l: g.profile.level, n: fmt(g.level_up) })); haptic("success"); }, 900);
+        render();
+        break;
+      }
+      case "chat": onChat(m); break;
       case "task_done":
         if (S.wallet) S.wallet.balance = m.balance;
         toast(t("task_got", { n: fmt(m.reward) }));
@@ -371,7 +424,7 @@
         <small>${esc(gameName(x.game))} · ${esc(t("tour_players", { n: x.players.length, m: x.size }))} · ${statusLine(x)}</small></div>
         ${x.fee ? coin(x.fee, x.fee > balance() ? "poor" : "") : `<span class="badge green">${esc(t("tour_free"))}</span>`}
         ${x.official ? `<span class="badge gold">${esc(t("tour_official"))}</span>` : ""}</button>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">↻</button>`)}
+    return `<div class="screen wide">${backBar(t("tours"), `<button class="iconbtn" data-act="tours" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
       <p class="tip">${esc(t("tours_hint"))}</p>${body}
       <button class="btn gold" data-act="tour-new">${esc(t("tour_new"))}</button></div>`;
   }
@@ -418,8 +471,8 @@
       : `<div class="muted small center">${esc(t("tour_prize_rule"))}</div>`;
     const body = tr.rounds.length ? `<div class="lbl muted small">${esc(t("tour_bracket"))}</div>${bracketHtml(tr)}`
       : `<div class="lbl muted small">${esc(t("tour_list"))}</div><div class="seats">${tr.players.map((p) => `<div class="seat filled"><div class="ava">${initial(p.name)}</div><div class="grow"><b>${esc(p.name)}${p.id === S.me.id ? ` (${esc(t("you"))})` : ""}</b></div></div>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">↻</button>`)}
-      ${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}${body}</div>`;
+    return `<div class="screen wide">${backBar(t("tours"), `<button class="iconbtn" data-act="tour-refresh" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}
+      <div class="two"><div class="list">${head}${btns.join("")}<div class="lbl muted small">${esc(t("tour_prizes"))}</div>${prizes}</div><div class="list">${body}</div></div></div>`;
   }
 
   function tourCreateSheet() {
@@ -525,12 +578,19 @@
     if (S.target && !(durakView(tbl) && durakView(tbl).table.some((p) => p.attack === S.target && !p.defense))) S.target = null;
 
     const wasMine = prev && prev.code === tbl.code && isMyTurn(prev);
-    if (isMyTurn(tbl) && !wasMine) haptic("turn");
+    if (isMyTurn(tbl) && !wasMine) { haptic("turn"); sfx("turn"); }
+    else if (prev && prev.code === tbl.code && prev.rev !== tbl.rev && tbl.stage === "playing") sfx("card");
 
     if (tbl.stage === "finished" && S.resultShownRev < 0) {
       S.resultShownRev = tbl.rev;
       S.modal = { kind: "result" };
       haptic("success");
+      setTimeout(() => {
+        const v = durakView(tbl);
+        const st = buraView(tbl) && buraView(tbl).standings;
+        const won = v ? v.loser != null && v.loser !== tbl.you : !!(st && st.length && st[0].seats.includes(tbl.you));
+        sfx(won ? "win" : "lose");
+      }, 150);
     }
     if (tbl.stage !== "finished") {
       S.resultShownRev = -1;
@@ -609,6 +669,8 @@
     else if (S.table && S.table.stage === "waiting") html = waitingRoom(S.table);
     else if (S.table) html = gameScreen(S.table);
     else if (S.screen === "open") html = openTablesScreen();
+    else if (S.screen === "create") html = createScreen();
+    else if (S.screen === "shop") html = shopScreen();
     else if (S.screen === "tasks") html = tasksScreen();
     else if (S.screen === "league") html = leagueScreen();
     else if (S.screen === "tours") html = toursScreen();
@@ -624,17 +686,17 @@
   }
 
   function splash() {
-    return `<div class="splash"><div class="logo">KartaXona</div><div class="spinner"></div><div class="muted">${esc(t("connecting"))}</div></div>`;
+    return `<div class="splash">${ART.logo(LOGO)}<div class="spinner"></div><div class="muted">${esc(t("connecting"))}</div></div>`;
   }
 
   function authScreen() {
-    return `<div class="splash"><div class="logo">KartaXona</div><p class="muted">${esc(t("e_auth"))}</p>
+    return `<div class="splash">${ART.logo(LOGO)}<p class="muted">${esc(t("e_auth"))}</p>
       ${tg ? `<button class="btn gold" data-act="close-app" style="max-width:260px">${esc(t("back"))}</button>` : ""}</div>`;
   }
 
   function openInTelegram() {
     const bot = S.config.bot;
-    return `<div class="splash"><div class="logo">KartaXona</div><div class="tagline">Bura · 6 krit</div>
+    return `<div class="splash">${ART.logo(LOGO)}<div class="tagline">Bura · 6 krit</div>
       <h2>${esc(t("open_tg_title"))}</h2><p class="muted" style="max-width:320px">${esc(t("open_tg_text"))}</p>
       ${bot ? `<a class="btn gold" style="max-width:260px;text-decoration:none" href="https://t.me/${esc(bot)}">${esc(t("open_bot"))}</a>` : ""}</div>`;
   }
@@ -643,58 +705,143 @@
     return `<div class="seg lang" role="group">${LANGS.map((l) => `<button class="${l === lang ? "on" : ""}" data-act="lang" data-v="${l}">${l.toUpperCase()}</button>`).join("")}</div>`;
   }
 
+  const I = (k) => `<i class="ico">${ART.icon(k)}</i>`;
+  const LOGO = ["tulki", "lochin", "minor", "qalqon"].includes(query.get("logo")) ? query.get("logo") : "qalqon";
+
+  // Bosh sahifa: logo, ikki katta tugma, pastda dumaloq belgilar (Burkozel tartibida, o'z ko'rinishimiz).
   function homeScreen() {
-    const fan = (cards) => `<span class="fan">${cards.map((c) => `<img src="assets/cards/${c}.webp" alt="">`).join("")}</span>`;
-    return `<div class="screen">
-      <div class="home-head"><div class="hello">${esc(t("hello", { name: S.me.name }))}</div>
-        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}</button>${langSwitch()}</div>
-      ${S.wallet && S.wallet.daily_ready ? `<button class="btn green slim gift" data-act="daily">${esc(t("daily_ready", { n: fmt(S.wallet.daily_amount) }))}</button>` : ""}
-      <div class="brand"><div class="logo">KartaXona</div><div class="tagline">Bura · 6 krit</div></div>
-      <div class="lbl muted small center">${esc(t("choose_game"))}</div>
-      <div class="games">
-        <button class="tile ${S.game === "bura" ? "on" : ""}" data-act="game" data-v="bura">${fan(["AS", "10S", "KS"])}<b>${esc(t("bura"))}</b><span>${esc(t("bura_desc"))}</span></button>
-        <button class="tile ${S.game === "durak" ? "on" : ""}" data-act="game" data-v="durak">${fan(["6H", "QD", "AC"])}<b>${esc(t("durak"))}</b><span>${esc(t("durak_desc"))}</span></button>
+    const scatter = [["AS", "left:-3%;top:16%;transform:rotate(-18deg)"], ["b", "left:6%;top:52%;transform:rotate(12deg)"],
+      ["QH", "right:-2%;top:44%;transform:rotate(16deg)"], ["b", "right:9%;top:9%;transform:rotate(-10deg)"], ["10D", "left:20%;bottom:-14%;transform:rotate(-6deg)"], ["KC", "right:22%;bottom:-16%;transform:rotate(9deg)"]]
+      .map(([c, st]) => c === "b" ? `<i class="b" style="${st}"></i>` : `<i style="${st};background-image:url(assets/cards/${c}.webp)"></i>`).join("");
+    const game = (g, label) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(label)}</button>`;
+    const it = (act, ico, label, extra) => `<div class="it"><button class="rbtn" data-act="${act}" aria-label="${esc(label)}">${ART.icon(ico)}${extra || ""}</button><span>${esc(label)}</span></div>`;
+    const dailyDot = S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : "";
+    return `<div class="home">
+      <div class="scatter">${scatter}</div>
+      <div class="home-top">
+        <button class="who" data-act="shop" aria-label="${esc(t("profile"))}"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div>
+          <span><b>${esc(S.me.name)}</b>${S.profile ? `<small class="lvl">${esc(t("level"))} ${S.profile.level}</small>` : ""}</span></button>
+        <div class="gamesw" role="group">${game("bura", t("bura"))}${game("durak", t("durak"))}</div>
+        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
       </div>
-      <div class="menu">
-        <button class="btn gold big" data-act="setup" data-v="bot">${esc(t("play_bot"))}</button>
-        <div class="row2">
-          <button class="btn" data-act="setup" data-v="friends">${esc(t("play_friends"))}</button>
-          <button class="btn" data-act="open-list">${esc(t("open_tables"))}</button>
-        </div>
-        <button class="btn ghost" data-act="code">${esc(t("join_code"))}</button>
-        <button class="btn tours-btn" data-act="tours">🏆 ${esc(t("tours"))}</button>
-        <div class="row2">
-          <button class="btn ghost" data-act="league">${esc(t("league"))}</button>
-          <button class="btn ghost" data-act="tasks">${esc(t("tasks"))}</button>
-          ${S.admin ? `<button class="btn ghost" data-act="admin">${esc(t("admin_panel"))}</button>` : ""}
-        </div>
+      <div class="brand">${ART.logo(LOGO)}</div>
+      <div class="main">
+        <button class="pill" data-act="setup" data-v="bot">${I("bot")}${esc(t("play_bot"))}</button>
+        <button class="pill" data-act="open-list">${I("users")}${esc(t("online"))}</button>
       </div>
       <p class="tip">${esc(t(S.game === "durak" ? "tip_durak" : "tip_bura"))}</p>
-      <div class="foot"><button class="link" data-act="rules">${esc(t("rules"))}</button></div>
+      <div class="icons">
+        <div class="grp">${it("rules", "rules", t("rules"))}
+          <div class="it"><button class="rbtn lbl" data-act="lang-next" aria-label="${esc(t("lang_btn"))}">${ART.icon("lang")}${lang.toUpperCase()}</button><span>${esc(t("lang_btn"))}</span></div>
+          ${it("code", "key", t("join_code"))}${it("sound", soundOn ? "sound" : "mute", t("sound"))}</div>
+        <div class="grp">${it("daily", "gift", t("calendar"), dailyDot)}${it("shop", "wallet", t("shop"))}${it("tours", "trophy", t("tours"))}${it("league", "league", t("league"))}${it("tasks", "tasks", t("tasks"))}
+          ${S.admin ? it("admin", "admin", t("admin_panel")) : ""}</div>
+      </div>
     </div>`;
   }
 
+  // Onlayn zal: chapda reyting, o'ngda ochiq stollar yoki turnirlar, pastda katta yashil «Stol ochish».
   function openTablesScreen() {
+    const tab = S.lobbyTab || "tables";
     const list = S.openList;
     let body;
-    if (!list) body = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
+    if (tab === "tours") {
+      const tl = S.tours;
+      body = !tl ? `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`
+        : !tl.length ? `<div class="empty">${esc(t("tours_empty"))}</div>`
+        : tl.map((x) => `<button class="trow tour-row ${x.status}" data-act="tour-open" data-v="${esc(x.id)}">
+            <div class="ava" style="--ac1:#c8962e;--ac2:#5a3a10">${x.official ? "🏆" : "🎯"}</div>
+            <div class="grow"><b>${esc(x.name)}</b><small>${esc(gameName(x.game))} · ${esc(t("tour_players", { n: x.players.length, m: x.size }))} · ${statusLine(x)}</small></div>
+            ${x.fee ? `<span class="stake">${coin(x.fee, x.fee > balance() ? "poor" : "")}</span>` : `<span class="badge green">${esc(t("tour_free"))}</span>`}</button>`).join("");
+    } else if (!list) body = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
     else if (!list.length) body = `<div class="empty">${esc(t("no_open"))}</div>`;
     else {
-      body = `<div class="list">${list.map((x) => `<button class="row" data-act="join" data-v="${esc(x.code)}">
-        <div class="grow"><b>${esc(gameName(x.game))}${x.game === "bura" ? ` · ${esc(t("limit", { n: x.penalty_limit }))}` : x.passing ? ` · ${esc(t("passing"))}` : ""}</b>
-        <small>${esc(t("host", { name: x.host }))} · ${esc(x.code)}</small></div>
-        ${x.stake ? coin(x.stake, x.stake > balance() ? "poor" : "") : ""}<span class="cnt">${x.seated}/${x.players}</span></button>`).join("")}</div>`;
+      body = list.map((x) => `<button class="trow" data-act="join" data-v="${esc(x.code)}">
+        <div class="ava">${initial(x.host)}</div>
+        <div class="grow"><b>${esc(x.host)}</b>
+        <small><span class="seats-n">${ART.icon("users")} ${x.seated}/${x.players}</span> · ${esc(gameName(x.game))}${x.game === "bura" ? ` · ${esc(t("limit", { n: x.penalty_limit }))}` : x.passing ? ` · ${esc(t("passing"))}` : ""}</small></div>
+        <span class="stake">${x.stake ? coin(x.stake, x.stake > balance() ? "poor" : "") : `<span class="badge green">${esc(t("stake_free"))}</span>`}</span></button>`).join("");
     }
-    return `<div class="screen">
-      <div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">‹</button><h2>${esc(t("open_tables"))}</h2>
-      <button class="iconbtn" data-act="open-list" aria-label="${esc(t("refresh"))}">↻</button></div>
-      ${body}
-      <button class="btn gold" data-act="setup" data-v="public">${esc(t("create"))}</button>
+    const L = S.league && S.league.game === S.leagueGame ? S.league : null;
+    let lg = `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`;
+    if (L) {
+      const me = L.me;
+      lg = `<button class="lg-mini" data-act="league" style="width:100%;text-align:left"><span class="ic">${LEAGUE_ICON[me.league]}</span>
+          <span><b>${esc(t("lg_" + me.league))}</b><br><small class="muted">${me.games ? esc(t("lg_rank", { n: me.rank, g: me.games, w: me.wins })) : esc(t("lg_no_games"))}</small></span>
+          <span class="r">${me.rating}</span></button>
+        ${L.top.length ? L.top.map((r) => `<div class="lrow ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span><span>${LEAGUE_ICON[r.league]}</span>
+          <span class="nm">${esc(r.name)}</span><span class="pt">${r.rating}</span></div>`).join("") : `<div class="empty">${esc(t("lg_empty"))}</div>`}`;
+    }
+    const tabBtn = (k, label, act) => `<button class="${k ? "on" : ""}" data-act="${act}">${esc(label)}</button>`;
+    return `<div class="lobby">
+      <div class="topbar">
+        <button class="sqbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
+        <button class="sqbtn" data-act="daily" aria-label="${esc(t("calendar"))}">${ART.icon("gift")}${S.wallet && S.wallet.daily_ready ? `<span class="dot"></span>` : ""}</button>
+        <button class="sqbtn" data-act="tasks" aria-label="${esc(t("tasks"))}">${ART.icon("tasks")}</button>
+        <button class="sqbtn" data-act="league" aria-label="${esc(t("league"))}">${ART.icon("league")}</button>
+        <h2>${esc(t("online"))} · ${esc(gameName(S.game))}</h2>
+        <button class="chip" data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+      </div>
+      <div class="cols">
+        <div class="frame col tb">
+          <div class="tabs2">${tabBtn(tab === "tables", t("lobby_tables"), "lobby-tables")}${tabBtn(tab === "tours", t("tours"), "lobby-tours")}</div>
+          <div class="body">${body}</div>
+        </div>
+        <div class="frame col lg">
+          <div class="tabs2">${["bura", "durak"].map((g) => tabBtn(S.leagueGame === g, `${t("lobby_rating")} · ${gameName(g)}`, "lobby-lg-" + g)).join("")}</div>
+          <div class="body">${lg}</div>
+        </div>
+      </div>
+      <div class="foot">
+        <button class="rbtn" data-act="${tab === "tours" ? "lobby-tours" : "open-list"}" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>
+        <button class="rbtn" data-act="code" aria-label="${esc(t("join_code"))}">${ART.icon("key")}</button>
+        ${tab === "tours" ? `<button class="btn gold big" data-act="tour-new">${I("trophy")}${esc(t("tour_new"))}</button>`
+          : `<button class="btn green big" data-act="setup" data-v="online">${I("plus")}${esc(t("create_title"))}</button>`}
+      </div>
+    </div>`;
+  }
+
+  // Stol ochish: bitta ekranda tikish surgichi, o'yinchilar soni, sozlamalar va «Yaratish».
+  function playerCard(n, on) {
+    const faces = Array.from({ length: n }, () => ART.icon("user")).join("");
+    return `<button class="pcard ${on ? "on" : ""}" data-act="opt" data-k="players" data-v="${n}" aria-pressed="${on}">
+      <span class="faces">${faces}</span><b>${esc(t("players_n", { n }))}</b></button>`;
+  }
+  function check(name, on, title, hint, off) {
+    return `<button class="check ${on ? "on" : ""}" data-act="opt" data-k="${name}" data-v="${on ? "0" : "1"}" role="checkbox" aria-checked="${on}" ${off ? "disabled" : ""}>
+      <span class="box"></span><span>${esc(title)}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+  }
+  function stakeSlider(current) {
+    const bal = balance();
+    const idx = Math.max(0, STAKES.indexOf(current));
+    const pct = (idx / (STAKES.length - 1)) * 100;
+    return `<div class="slider"><div class="sl-h">${esc(t("stake"))}</div><div class="ticks">${STAKES.map((v) => `<span class="${v === current ? "on" : v > bal ? "off" : ""}">${v ? short(v) : esc(t("stake_free"))}</span>`).join("")}</div>
+      <div class="track"><span class="fill" style="width:calc(${pct}% * .94 + 13px)"></span>${STAKES.map((v) => `<button class="${v === current ? "on" : ""}" data-act="opt" data-k="stake" data-v="${v}" ${v > bal ? "disabled" : ""} aria-label="${v ? fmt(v) : esc(t("stake_free"))}"></button>`).join("")}</div></div>`;
+  }
+  function createScreen() {
+    const s = S.setup;
+    const stake = s.stake > balance() ? 0 : s.stake || 0;
+    const opts = [];
+    if (S.game === "bura") opts.push(check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint")));
+    else opts.push(check("passing", s.passing, t("passing"), t("passing_hint")));
+    opts.push(check("friends", s.mode === "friends", t("only_friends"), t("only_friends_hint")));
+    const limit = S.game === "bura" ? `<div class="roundsel"><span class="lbl">${esc(t("penalty_limit"))}</span>${[6, 8, 12].map((n) => `<button class="${s.penalty_limit === n ? "on" : ""}" data-act="opt" data-k="penalty_limit" data-v="${n}">${n}</button>`).join("")}</div>` : `<span></span>`;
+    return `<div class="create">
+      <div class="title"><button class="rbtn" data-act="open-list" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
+        <h2><span class="suits">♦<span class="k">♣</span></span>${esc(t("create_title"))} · ${esc(gameName(S.game))}<span class="suits">♥<span class="k">♠</span></span></h2>
+        <button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">?</button></div>
+      <div class="grid">
+        ${stakeSlider(stake)}
+        <div class="pcards">${[2, 3, 4].map((n) => playerCard(n, s.players === n)).join("")}</div>
+        <div class="checks">${opts.join("")}</div>
+        <div class="bottom">${limit}<button class="btn green big" data-act="create">${esc(t("create"))}${stake ? ` · ${short(stake)}` : ""}</button></div>
+      </div>
+      <div class="muted small center">${esc(t("stake_hint"))}</div>
     </div>`;
   }
 
   function backBar(title, extra) {
-    return `<div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">‹</button><h2>${esc(title)}</h2>${extra || ""}</div>`;
+    return `<div class="bar"><button class="iconbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button><h2>${esc(title)}</h2>${extra || ""}</div>`;
   }
 
   function tasksScreen() {
@@ -708,7 +855,10 @@
           : `<button class="btn slim" data-act="task-open" data-v="${esc(x.link)}">${esc(t(x.kind === "channel" ? "subscribe" : "join_group"))}</button>
              <button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>`}
       </div>`).join("")}</div>`;
-    return `<div class="screen">${backBar(t("tasks"))}<p class="tip">${esc(t("tasks_hint"))}</p>${body}</div>`;
+    const cal = S.wallet ? `<button class="frame pad cal-mini" data-act="daily">${I("gift")}<span class="grow"><b>${esc(t("calendar"))}</b><br>
+        <small class="muted">${esc(t("day_of", { n: S.wallet.daily_day }))}</small></span>
+        ${S.wallet.daily_ready ? `<span class="btn slim green">+${fmt(S.wallet.daily_amount)}</span>` : `<span class="badge green">✓</span>`}</button>` : "";
+    return `<div class="screen wide">${backBar(t("tasks"))}<div class="two"><div class="list">${cal}<p class="tip">${esc(t("tasks_hint"))}</p></div><div>${body}</div></div></div>`;
   }
 
   // ---------- liga ----------
@@ -730,7 +880,8 @@
     const top = L.top.length ? `<div class="list board">${L.top.map((r) => `<div class="row ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span>
         <div class="grow"><b>${esc(r.name)}</b><small>${LEAGUE_ICON[r.league]} ${esc(t("lg_" + r.league))} · ${esc(t("lg_gw", { g: r.games, w: r.wins }))}</small></div><span class="cnt">${r.rating}</span></div>`).join("")}</div>`
       : `<div class="empty">${esc(t("lg_empty"))}</div>`;
-    return `<div class="screen">${backBar(t("league"))}${tabs}${card}${season}${ladder}<div class="lbl muted small">${esc(t("lg_top"))}</div>${top}</div>`;
+    return `<div class="screen wide">${backBar(t("league"))}${tabs}<div class="two"><div class="list">${card}${season}${ladder}</div>
+      <div class="frame pad list"><div class="lbl muted small">${esc(t("lg_top"))}</div>${top}</div></div></div>`;
   }
 
   // ---------- admin panel ----------
@@ -746,7 +897,7 @@
     if (p && S.adminTab === "stats") body = adminStats(p.stats);
     else if (p && S.adminTab === "admins") body = adminAdmins(p);
     else if (p) body = adminChannels(p.channels);
-    return `<div class="screen admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">↻</button>`)}${head}${body}</div>`;
+    return `<div class="screen wide admin">${backBar(t("admin_panel"), `<button class="iconbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>`)}${head}${body}</div>`;
   }
 
   function adminStats(s) {
@@ -775,7 +926,8 @@
     if (owner) {
       const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
         : S.found.map((x) => `<div class="row"><div class="grow">${personLine(x)}</div>
-            ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}</div>`).join("");
+            ${p.admins.some((a) => a.id === x.id) ? `<span class="badge">${esc(t("admin"))}</span>` : `<button class="btn slim gold" data-act="admin-add" data-v="${x.id}">${esc(t("make_admin"))}</button>`}
+            <button class="btn slim red" data-act="chat-ban" data-v="${x.id}">${esc(t("chat_ban"))}</button><button class="btn slim" data-act="chat-unban" data-v="${x.id}">${esc(t("chat_unban"))}</button></div>`).join("");
       add = `<div class="panel"><div class="lbl">${esc(t("add_admin"))}</div>
         <div class="inline">${input("q", t("find_hint"))}<button class="btn slim gold" data-act="admin-find">${esc(t("find"))}</button></div>
         <div class="muted small">${esc(t("add_admin_hint"))}</div>${found}</div>`;
@@ -809,20 +961,23 @@
 
   function waitingRoom(tbl) {
     const seats = tbl.seats.map((s, i) => s
-      ? `<div class="seat filled"><div class="ava ${s.bot ? "bot" : ""}">${initial(s.name)}</div><div class="grow"><b>${esc(i === tbl.you ? `${s.name} (${t("you")})` : s.name)}</b> ${seatBadges(s)}</div></div>`
-      : `<div class="seat"><div class="ava gone">?</div><div class="grow muted">${esc(t("empty_seat"))}<span class="dots"></span></div></div>`).join("");
+      ? `<div class="wseat"><div class="ava ${s.bot ? "bot" : ""}">${initial(s.name)}</div><div class="nm">${esc(i === tbl.you ? t("you") : s.name)}</div>${seatBadges(s)}</div>`
+      : `<div class="wseat empty"><div class="ava">?</div><div class="nm muted">${esc(t("empty_seat"))}<span class="dots"></span></div></div>`).join("");
     const opts = tbl.game === "bura"
       ? `${t("limit", { n: tbl.penalty_limit })}${tbl.closed_discards ? " · " + t("closed_discards") : ""}`
       : (tbl.passing ? t("passing") : "");
-    return `<div class="screen">
-      <div class="bar"><button class="iconbtn" data-act="leave" aria-label="${esc(t("leave"))}">‹</button><h2>${esc(t("waiting_title"))}</h2></div>
-      <div class="panel codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div>
-        <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
-        ${tbl.stake ? `<div class="small">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}</div>
-      ${tbl.tour ? `<div class="panel center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
-        : `<button class="btn gold big" data-act="invite">${esc(t("invite"))}</button>`}
-      <div class="seats">${seats}</div>
-      <button class="btn ghost" data-act="leave" style="margin-top:auto">${esc(t("leave"))}</button>
+    return `<div class="waitroom">
+      <div class="topbar"><button class="rbtn" data-act="leave" aria-label="${esc(t("leave"))}">${ART.icon("back")}</button>
+        <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("waiting_players"))} <span class="suits">♥<span class="k">♠</span></span></h2>
+        <span style="width:44px"></span></div>
+      <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
+      <div class="seats-row">${seats}</div>
+      <div class="acts">
+        <div class="frame codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div></div>
+        ${tbl.tour ? `<div class="frame pad center tour-wait" data-tour-wait>🏆 ${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
+          : `<button class="btn green big" data-act="invite">${I("share")}${esc(t("invite"))}</button>`}
+      </div>
+      ${tbl.stake ? `<div class="chip">${esc(t("stake"))}: ${coin(tbl.stake)} · ${esc(t("pot"))}: ${coin(tbl.stake * tbl.players)}</div>` : ""}
     </div>`;
   }
 
@@ -851,22 +1006,40 @@
     return `<span class="minis">${Array.from({ length: k }, () => `<i class="mini back"></i>`).join("")}</span>`;
   }
 
-  function opponent(tbl, i, counts, meta) {
+  // Raqiblar joyi: 1 raqib tepada, 2 raqib chap va o'ngda, 3 raqib chap, tepa, o'ng.
+  const POS = { 1: ["top"], 2: ["left", "right"], 3: ["left", "top", "right"] };
+  function opponent(tbl, i, counts, meta, pos) {
     const s = tbl.seats[i];
-    const out = meta.out;
-    return `<div class="opp">${avatar(tbl, i, out ? "gone" : "")}
-      <div class="col"><div class="name">${esc(s.name)}</div>
-      <div class="meta">${counts > 0 ? `${minis(counts)}<span class="num">${counts}</span>` : ""}${meta.badges || ""}${seatBadges(s)}</div></div></div>`;
+    const k = Math.min(counts, 8);
+    const fan = k ? `<div class="ofan ${pos}">${Array.from({ length: k }, () => `<i class="card back"></i>`).join("")}</div>` : "";
+    return `${fan}<div class="opp ${pos}">${avatar(tbl, i, meta.out ? "gone" : "")}
+      <div class="info"><div class="name">${esc(s.name)}</div>
+      <div class="meta">${counts > 0 ? `<span class="badge">🂠 ${counts}</span>` : ""}${meta.badges || ""}${seatBadges(s)}</div></div></div>`;
   }
 
-  function topBar(tbl, info, trump, stock) {
-    const opps = opponentSeats(tbl).map((i) => opponent(tbl, i, info.counts[i] || 0, info.meta(i))).join("");
-    return `<div class="g-top">
-      <button class="iconbtn" data-act="leave" aria-label="${esc(t("leave"))}">‹</button>
-      <div class="info"><b>${esc(gameName(tbl.game))}</b>${tbl.stake ? " " + coin(tbl.stake * tbl.players, "pot") : ""}<br>${info.line}</div>
-      <div class="opps">${opps}</div>
-      <div class="trumpbox"><div class="stock"><b>${stock}</b>${esc(t("deck"))}</div>
-        <div class="tc" title="${esc(t("trump"))}"><div class="card">${cardImg(trump)}</div></div></div>
+  // Stol ramkasi: burchaklar, raqiblar, markaz, o'zim, tugmalar va qo'l.
+  function tableFrame(tbl, o) {
+    S.tableLine = `${gameName(tbl.game)} · ${o.lineText || ""}`;
+    const opps = opponentSeats(tbl);
+    const pos = POS[Math.min(opps.length, 3)] || [];
+    const red = (c) => (suit(c) === "H" || suit(c) === "D");
+    const trump = o.trump;
+    return `<div class="game ${tbl.game}">
+      <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>
+        ${tbl.you != null && tbl.players > 1 && tbl.seats.some((x, i) => i !== tbl.you && x && !x.bot) ? `<button class="rbtn" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("chat")}</button>` : ""}
+        ${tbl.stake ? `<div class="g-info">${esc(t("pot"))}: ${coin(tbl.stake * tbl.players, "pot")}</div>` : ""}</div>
+      <div class="g-corner tr">
+        <div class="deckbox"><div class="num">${o.stock}<small>${esc(t("deck"))}</small></div>
+          <div class="pile ${o.stock ? "" : "empty"}"><div class="card tc">${cardImg(trump)}</div><i class="card back st"></i></div></div>
+        <div class="trump-suit ${red(trump) ? "r" : "k"}" title="${esc(t("trump"))}">${SUITS[suit(trump)]}</div></div>
+      ${opps.map((i, k) => opponent(tbl, i, o.counts[i] || 0, o.meta(i), pos[k] || "top")).join("")}
+      <div class="felt">${o.status}${o.board}${o.caption || ""}</div>
+      <div class="rotate-tip">${ART.icon("rotate")}${esc(t("rotate_tip"))}</div>
+      ${o.me}
+      ${bubbles(tbl, opps, pos)}
+      ${S.chatOpen ? chatPanel() : ""}
+      <div class="side"><div class="hint">${esc(o.hint || "")}</div><div class="actions">${o.actions}</div></div>
+      ${o.hand}
     </div>`;
   }
 
@@ -902,8 +1075,7 @@
     const i = tbl.you;
     if (i == null) return "";
     const s = tbl.seats[i];
-    return `<div class="mebar">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b><br>${right.left || ""}</div>
-      <div class="score">${right.score || ""}</div></div>`;
+    return `<div class="me">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b>${right.left || ""}${right.score ? `<br>${right.score}` : ""}</div></div>`;
   }
 
   function gameScreen(tbl) {
@@ -953,29 +1125,25 @@
       if (!trick) {
         const ok = S.sel.length >= 1 && S.sel.every((c) => suit(c) === suit(S.sel[0]));
         hint = d.combination_claimant === you && d.turn !== you ? t("b_combo") : t("b_lead_hint");
-        actions = `<button class="btn gold" data-act="bura-play" ${ok && !S.busy ? "" : "disabled"}>${esc(t("b_lead"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`;
+        actions = `<button class="btn gold" data-primary data-act="bura-play" ${ok && !S.busy ? "" : "disabled"}>${esc(t("b_lead"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`;
       } else {
         const k = trick.plays[0].count;
         const best = trick.plays.find((p) => p.seat === trick.best_seat);
         const beats = best && best.cards && S.sel.length === k && setBeats(S.sel, best.cards, trumpSuit);
         hint = t("b_reply_hint", { k });
         const sub = S.sel.length === k ? `<span class="sub">${esc(t(beats ? "b_beats" : "b_discards"))}</span>` : "";
-        actions = `<button class="btn ${beats ? "green" : "gold"}" data-act="bura-play" ${S.sel.length === k && !S.busy ? "" : "disabled"}>${esc(t("b_reply"))} ${S.sel.length}/${k} ${sub}</button>`;
+        actions = `<button class="btn ${beats ? "green" : "gold"}" data-primary data-act="bura-play" ${S.sel.length === k && !S.busy ? "" : "disabled"}>${esc(t("b_reply"))} ${S.sel.length}/${k} ${sub}</button>`;
       }
     }
-    const pts = `${esc(t("points"))}: <b>${d.my_points}</b>`;
-    const pen = you != null ? `${esc(t("penalty"))}: <b>${g.penalties[you]}</b>/${tbl.penalty_limit}` : "";
+    const pen = you != null ? `${esc(t("penalty"))}: <b class="v">${g.penalties[you]}/${tbl.penalty_limit}</b>` : "";
 
-    return `<div class="game bura">
-      ${topBar(tbl, info, d.trump_card, d.stock)}
-      <div class="felt">${statusPill(tbl)}${board}${caption}</div>
-      <div class="controls">
-        ${meBar(tbl, { left: pts, score: pen })}
-        <div class="hint">${esc(hint)}</div>
-        <div class="actions">${actions}</div>
-      </div>
-      ${handHtml(hand, { trump: trumpSuit, wait: !mine })}
-    </div>`;
+    S.dimFn = null;
+    return tableFrame(tbl, {
+      trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, lineText: t("deal_n", { n: g.deal_no }) + " · " + t("limit", { n: tbl.penalty_limit }), meta: info.meta,
+      status: statusPill(tbl), board, caption, hint,
+      me: meBar(tbl, { left: `${esc(t("points"))}: <b class="v">${d.my_points}</b>`, score: pen }),
+      actions, hand: handHtml(hand, { trump: trumpSuit, wait: !mine }),
+    });
   }
 
   function buraPlay(tbl, p, bestSeat, past) {
@@ -1067,7 +1235,7 @@
     if (o.role === "defend" && o.targetsFor && S.sel.length === 1) targets = o.targetsFor(S.sel[0]);
     const pairs = v.table.map((p) => {
       const isT = targets.includes(p.attack);
-      return `<div class="pair${isT ? " target" : ""}" ${isT ? `data-act="target" data-v="${p.attack}"` : ""}>
+      return `<div class="pair${isT ? " target" : ""}" data-attack="${p.attack}" ${isT ? `data-act="target" data-v="${p.attack}"` : ""}>
         ${tableCard(p.attack, "a")}${p.defense ? tableCard(p.defense, "d") : ""}</div>`;
     }).join("");
     const board = v.table.length ? `<div class="board">${pairs}</div>` : "";
@@ -1080,20 +1248,20 @@
       if (o.lead) {
         hint = t("d_attack_hint");
         dim = S.sel.length ? (c) => rank(c) !== rank(S.sel[0]) : null;
-        btns.push(`<button class="btn gold" data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_attack"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
+        btns.push(`<button class="btn gold" data-primary data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_attack"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
       } else {
         hint = o.room > 0 ? t("d_throw_hint", { done: t(v.taking ? "d_enough" : "d_bito") }) : "";
         dim = (c) => !o.fits(c) || o.room <= 0;
-        if (o.room > 0) btns.push(`<button class="btn gold" data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_throw"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
-        if (o.canDone) btns.push(`<button class="btn green" data-act="d-done" ${dis(true)}>${esc(t(v.taking ? "d_enough" : "d_bito"))}</button>`);
+        if (o.room > 0) btns.push(`<button class="btn gold" data-primary data-act="d-attack" ${dis(o.canAttack(S.sel))}>${esc(t("d_throw"))}${S.sel.length ? " · " + S.sel.length : ""}</button>`);
+        if (o.canDone) btns.push(`<button class="btn green big" data-act="d-done" ${dis(true)}>${esc(t(v.taking ? "d_enough" : "d_bito"))}</button>`);
       }
     } else if (o.role === "defend" && o.open) {
       hint = targets.length > 1 ? t("d_pick_target") : t("d_defend_hint");
       dim = (c) => !o.canBeat(c) && !(o.transferRank && rank(c) === o.transferRank);
       const one = S.sel.length === 1 && targets.length >= 1;
-      btns.push(`<button class="btn gold" data-act="d-beat" ${dis(one)}>${esc(t("d_beat"))}</button>`);
+      btns.push(`<button class="btn gold" data-primary data-act="d-beat" ${dis(one)}>${esc(t("d_beat"))}</button>`);
       if (o.canTransfer && o.canTransfer(S.sel)) btns.push(`<button class="btn" data-act="d-transfer" ${dis(true)}>${esc(t("d_transfer"))}</button>`);
-      if (o.canTake) btns.push(`<button class="btn red" data-act="d-take" ${dis(true)}>${esc(t("d_take"))}</button>`);
+      if (o.canTake) btns.push(`<button class="btn red big" data-act="d-take" ${dis(true)}>${esc(t("d_take"))}</button>`);
     }
 
     const taking = v.taking ? t("d_taking", { name: seatName(tbl, v.defender) }) : "";
@@ -1102,16 +1270,105 @@
     const score = `${v.table.length}/${v.limit}`;
     const myTurn = isMyTurn(tbl);
 
-    return `<div class="game durak">
-      ${topBar(tbl, info, v.trump_card, v.stock)}
-      <div class="felt">${statusPill(tbl, taking && !myTurn ? taking : "")}${board}</div>
-      <div class="controls">
-        ${meBar(tbl, { left, score: `<b>${score}</b>` })}
-        <div class="hint">${esc(hint)}</div>
-        <div class="actions">${btns.join("")}</div>
-      </div>
-      ${handHtml(hand, { trump: trumpSuit, dim, wait: !btns.length })}
+    S.dimFn = o.lead ? null : dim;
+    S.oopsMsg = o.role === "defend" ? t("oops_beat") : o.lead ? t("oops_lead") : t("oops_throw");
+    return tableFrame(tbl, {
+      trump: v.trump_card, stock: v.stock, counts: info.counts, line: info.line, lineText: t("limit", { n: v.limit }) + (v.passing ? " · " + t("passing") : ""), meta: info.meta,
+      status: statusPill(tbl, taking && !myTurn ? taking : ""), board, hint: hint || (myTurn ? t("drag_hint") : ""),
+      me: meBar(tbl, { left: left ? `<br>${left}` : "", score: `${esc(t("limit", { n: v.limit }))}: <b class="v">${score}</b>` }),
+      actions: btns.join(""), hand: handHtml(hand, { trump: trumpSuit, dim, wait: !btns.length }),
+    });
+  }
+
+  // ---------- tajriba, kalendar, do'kon, chat ----------
+  function xpBar(g) {
+    const p = (g && g.profile) || S.profile;
+    if (!p) return "";
+    const span = Math.max(1, p.next_xp - p.level_xp);
+    const pct = Math.min(100, Math.max(0, ((p.xp - p.level_xp) / span) * 100));
+    return `<div class="xpbar"><span class="lv">${esc(t("level"))}<b>${p.level}</b></span>
+      <span class="bar"><i style="width:${pct.toFixed(1)}%"></i><em>${fmt(p.xp)} / ${fmt(p.next_xp)} XP</em></span>
+      <span class="lv">${esc(t("level"))}<b>${p.level + 1}</b></span>${g && g.gained ? `<span class="gain">${esc(t("xp_gain", { n: g.gained }))}</span>` : ""}</div>`;
+  }
+
+  function calendarSheet() {
+    const w = S.wallet;
+    if (!w) return `<div class="spinner" style="margin:8px auto"></div>`;
+    const cur = w.daily_ready ? w.daily_day : w.daily_day - 1 || 30;
+    const days = (w.calendar || []).map((n, i) => {
+      const d = i + 1;
+      const big = d % 7 === 0 || d === 30;
+      const st = d < w.daily_day || (!w.daily_ready && d === cur) ? "got" : d === w.daily_day && w.daily_ready ? "now" : "";
+      return `<div class="cday ${st} ${big ? "big" : ""}"><small>${esc(t("day_n", { n: d }))}</small>${d === 30 ? `<i class="cback"></i>` : `<i class="coin"></i>`}<b>${short(n)}</b></div>`;
+    }).join("");
+    return `<h2>${esc(t("calendar"))}</h2>
+      <div class="cal-top"><span class="badge gold">${esc(t("day_of", { n: w.daily_ready ? w.daily_day : cur }))}</span>
+        ${w.daily_ready ? `<button class="btn green" data-act="daily-claim">${I("gift")}${esc(t("claim"))} +${fmt(w.daily_amount)}</button>`
+          : `<span class="muted small">${esc(t("claimed_today", { time: dailyLeft() }))}</span>`}</div>
+      <div class="cal">${days}</div>
+      <div class="muted small center">${esc(t("cal_note"))}</div>`;
+  }
+
+  function shopScreen() {
+    const p = S.profile;
+    const items = (S.shop || []).filter((x) => x.kind === S.shopTab);
+    const eq = p ? (S.shopTab === "table" ? p.table : p.back) : "";
+    const preview = (x) => S.shopTab === "table"
+      ? `<i class="pv tbl" style="background-image:${ART.tableUrl(skinId(x.id))}"></i>`
+      : `<i class="pv bk" style="background-image:${ART.backUrl(skinId(x.id))}"></i>`;
+    const btn = (x) => x.id === eq ? `<span class="btn slim ghost on">${esc(t("equipped"))}</span>`
+      : x.owned ? `<button class="btn slim green" data-act="equip" data-v="${x.id}">${esc(t("equip"))}</button>`
+      : x.price ? `<button class="btn slim gold" data-act="buy" data-v="${x.id}" ${x.price > balance() ? "disabled" : ""}><i class="coin"></i>${short(x.price)}</button>`
+      : `<span class="btn slim ghost" title="${esc(t("reward_only_hint"))}">${esc(t("reward_only"))}</span>`;
+    const grid = !S.shop ? `<div class="empty"><div class="spinner" style="margin:0 auto"></div></div>`
+      : `<div class="sgrid">${items.map((x) => `<div class="sitem ${x.id === eq ? "on" : ""}">${preview(x)}<b>${esc(ART.itemName(x.id))}</b>${btn(x)}</div>`).join("")}</div>`;
+    const prof = p ? `<div class="frame pad prof"><div class="ava" style="width:56px;height:56px;font-size:24px">${initial(S.me.name)}</div>
+        <div class="grow"><b>${esc(S.me.name)}</b>${xpBar(null)}<small class="muted">${esc(t("xp_left", { n: fmt(Math.max(0, p.next_xp - p.xp)) }))}</small></div></div>` : "";
+    return `<div class="screen wide">
+      <div class="topbar"><button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
+        <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t("shop"))} <span class="suits">♥<span class="k">♠</span></span></h2>
+        <button class="chip" data-act="wallet">${S.wallet ? coin(S.wallet.balance) : "—"}</button></div>
+      ${prof}
+      <div class="tabs2" style="padding:0">${["table", "back"].map((k) => `<button class="${S.shopTab === k ? "on" : ""}" data-act="shop-tab" data-v="${k}">${esc(t(k === "table" ? "tab_tables" : "tab_backs"))}</button>`).join("")}</div>
+      ${grid}
+      <div class="muted small center">${esc(t("coins_note"))}</div>
     </div>`;
+  }
+
+  function sayChat(text) {
+    const tbl = S.table;
+    if (!tbl) return;
+    send({ type: "chat", code: tbl.code, text });
+    S.chatOpen = false;
+    render();
+  }
+  function onChat(m) {
+    if (!S.table || S.table.code !== m.code || S.chatOff) return;
+    const txt = /^p:\d$/.test(m.text) ? t("p" + m.text.slice(2)) : m.text;
+    S.bubbles[m.seat] = { text: txt, until: Date.now() + 4500 };
+    haptic("light");
+    sfx("chat");
+    render();
+    setTimeout(() => { const b = S.bubbles[m.seat]; if (b && b.until <= Date.now()) { delete S.bubbles[m.seat]; render(); } }, 4600);
+  }
+  function bubbles(tbl, opps, pos) {
+    if (S.chatOff) return "";
+    const now = Date.now();
+    return Object.entries(S.bubbles).filter(([, b]) => b.until > now).map(([seat, b]) => {
+      const i = Number(seat);
+      const k = opps.indexOf(i);
+      const where = i === tbl.you ? "me" : pos[k] || "top";
+      return `<div class="bubble at-${where}">${esc(b.text)}</div>`;
+    }).join("");
+  }
+  const EMOJI = ["😀", "😎", "😮", "😢", "😡", "👍", "👏", "🔥"];
+  function chatPanel() {
+    return `<div class="chatp frame">
+      <div class="phr">${Array.from({ length: 8 }, (_, i) => `<button class="btn slim ghost" data-act="chat-say" data-v="p:${i}">${esc(t("p" + i))}</button>`).join("")}</div>
+      <div class="emo">${EMOJI.map((e) => `<button data-act="chat-say" data-v="${e}">${e}</button>`).join("")}</div>
+      <div class="inline"><input class="code-input small-input" data-chat-input maxlength="100" placeholder="${esc(t("chat_ph"))}" autocomplete="off">
+        <button class="btn slim gold" data-act="chat-send">${esc(t("send"))}</button></div>
+      <button class="link" data-act="chat-off">${esc(t("chat_off"))}</button></div>`;
   }
 
   // ---------- modal oynalar ----------
@@ -1124,18 +1381,21 @@
     $modal.dataset.key = key;
     if (!m) { $modal.innerHTML = ""; return; }
     let body = "";
-    if (m.kind === "setup") body = setupSheet(m.mode);
+    if (m.kind === "setup") body = setupSheet();
     else if (m.kind === "code") body = codeSheet();
     else if (m.kind === "rules") body = `<h2>${esc(t("rules"))}: ${esc(gameName(S.game))}</h2><div class="txt">${esc(t(S.game === "durak" ? "rules_durak" : "rules_bura"))}</div>
       <button class="btn" data-act="close">${esc(t("back"))}</button>`;
-    else if (m.kind === "leave") body = `<h2>${esc(t("leave"))}?</h2><div class="txt">${esc(t("leave_confirm"))}</div>
-      <div class="btns"><button class="btn" data-act="close">${esc(t("stay"))}</button><button class="btn red" data-act="leave-yes">${esc(t("leave"))}</button></div>`;
+    else if (m.kind === "leave") body = `<h2>${esc(t("pause_title"))}</h2>${S.tableLine ? `<div class="muted small">${esc(S.tableLine)}</div>` : ""}<div class="txt">${esc(t("leave_confirm"))}</div>
+      <div class="btns"><button class="btn red" data-act="leave-yes">${esc(t("to_menu"))}</button><button class="btn" data-act="close">${esc(t("cancel"))}</button></div>`;
     else if (m.kind === "result") body = resultSheet();
     else if (m.kind === "wallet") body = walletSheet();
+    else if (m.kind === "calendar") body = calendarSheet();
     else if (m.kind === "tournew") body = tourCreateSheet();
     else if (m.kind === "tourmatch") body = tourMatchSheet(m);
     const dismiss = m.kind === "result" ? "" : `data-act="backdrop"`;
-    $modal.innerHTML = `<div class="backdrop" ${dismiss}><div class="sheet" role="dialog" aria-modal="true">${body}</div></div>`;
+    const size = m.kind === "leave" ? " small" : ["rules", "wallet", "calendar"].includes(m.kind) ? " wide" : "";
+    const x = m.kind === "result" || m.kind === "leave" ? "" : `<button class="rbtn x" data-act="close" aria-label="${esc(t("back"))}">${ART.icon("close")}</button>`;
+    $modal.innerHTML = `<div class="backdrop" ${dismiss}><div class="sheet${size}" role="dialog" aria-modal="true">${x}${body}</div></div>`;
     if (m.kind === "code") {
       const inp = $modal.querySelector("input");
       setTimeout(() => inp && inp.focus(), 60);
@@ -1150,25 +1410,18 @@
       <span class="txt"><b>${esc(title)}</b><small>${esc(hint)}</small></span><span class="knob"></span></button>`;
   }
 
-  function setupSheet(mode) {
+  // Bot bilan tez o'yin: ixcham oyna (o'yinchilar, sozlama, «O'ynash»).
+  function setupSheet() {
     const s = S.setup;
-    const parts = [`<h2>${esc(gameName(S.game))} · ${esc(t(mode === "bot" ? "play_bot" : mode === "public" ? "open_tables" : "play_friends"))}</h2>`];
-    parts.push(`<div class="field"><div class="lbl">${esc(t("players"))}</div>${seg("players", [2, 3, 4], s.players)}</div>`);
-    if (S.game === "bura") {
-      parts.push(`<div class="field"><div class="lbl">${esc(t("penalty_limit"))}</div>${seg("penalty_limit", [6, 8, 12], s.penalty_limit)}</div>`);
-      parts.push(toggle("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint")));
-    } else {
-      parts.push(toggle("passing", s.passing, t("passing"), t("passing_hint")));
-    }
-    if (mode !== "bot") {
-      const cur = mode === "public" ? "public" : s.mode;
-      parts.push(`<div class="field"><div class="lbl">${esc(t("who_joins"))}</div>${seg("mode", ["friends", "public"], cur, (v) => t("mode_" + v))}</div>`);
-      const stake = s.stake > balance() ? 0 : s.stake || 0;
-      parts.push(`<div class="field"><div class="lbl">${esc(t("stake"))}</div>${seg("stake", STAKES, stake, (v) => (v ? short(v) : t("stake_free")), (v) => v > balance())}
-        <div class="muted small">${esc(t("stake_hint"))}</div></div>`);
-    }
-    parts.push(`<div class="btns"><button class="btn" data-act="close">${esc(t("back"))}</button><button class="btn gold" data-act="create">${esc(t("create"))}</button></div>`);
-    return parts.join("");
+    const opts = S.game === "bura"
+      ? `<div class="roundsel" style="justify-content:center"><span class="lbl">${esc(t("penalty_limit"))}</span>${[6, 8, 12].map((n) => `<button class="${s.penalty_limit === n ? "on" : ""}" data-act="opt" data-k="penalty_limit" data-v="${n}">${n}</button>`).join("")}</div>
+         ${check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint"))}`
+      : check("passing", s.passing, t("passing"), t("passing_hint"));
+    return `<h2>${esc(t("quick_game"))} · ${esc(gameName(S.game))}</h2>
+      <div class="lbl muted small center">${esc(t("players"))}</div>
+      <div class="pcards" style="justify-content:center">${[2, 3, 4].map((n) => playerCard(n, s.players === n)).join("")}</div>
+      ${opts}
+      <button class="btn green big" data-act="create">${esc(t("play"))}</button>`;
   }
 
   function codeSheet() {
@@ -1187,7 +1440,8 @@
       const g = buraView(tbl);
       const st = (g && g.standings) || [];
       const mine = st.find((x) => x.seats.includes(tbl.you));
-      hero = mine ? (mine.place === 1 ? t("you_won") : t("you_place", { n: mine.place })) : t("result_title");
+      hero = mine ? (mine.place === 1 ? t("won_title") : t("you_place", { n: mine.place })) : t("result_title");
+      S.resultWin = !!mine && mine.place === 1;
       list = st.map((x) => x.seats.map((i) => `<div class="st ${i === tbl.you ? "me" : ""}"><span class="pl">${x.place}</span>
         <span class="grow">${esc(seatName(tbl, i))}</span><span class="badge">${g.penalties[i]}/${tbl.penalty_limit}</span></div>`).join("")).join("");
     } else {
@@ -1205,7 +1459,7 @@
     if (tbl.stake && tbl.you != null) {
       const d = tbl.result ? tbl.result[tbl.you] : undefined;
       coins = d == null ? `<div class="center muted small">${esc(t(tbl.result ? "result_none" : "result_pending"))}</div>`
-        : `<div class="center delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div>`;
+        : `<div class="result-coins"><div class="delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div></div>`;
     }
     if (tbl.tour) {
       const won = tbl.tour.walkover && tbl.you != null && tbl.seats[tbl.you];
@@ -1219,7 +1473,9 @@
     const ready = humans.filter((s) => s.ready).length;
     const meReady = tbl.you != null && tbl.seats[tbl.you] && tbl.seats[tbl.you].ready;
     const poor = tbl.stake > balance() && !meReady;
-    return `<div class="result-hero">${esc(hero)}</div>${coins}
+    const win = tbl.game === "bura" ? S.resultWin : (durakView(tbl) || {}).loser !== tbl.you;
+    coins = xpBar(S.lastXp) + coins;
+    return `<div class="result-hero ${win ? "" : "lose"}"><span class="suits">♦<span class="k">♣</span></span>${esc(hero)}<span class="suits">♥<span class="k">♠</span></span></div>${coins}
       ${list ? `<div class="standings">${list}</div>` : ""}
       ${poor ? `<div class="center small" style="color:var(--red)">${esc(t("e_funds"))}</div>` : ""}
       ${humans.length > 1 ? `<div class="center muted small">${esc(t("ready_n", { n: ready, m: humans.length }))}</div>` : ""}
@@ -1236,7 +1492,7 @@
           <span class="delta ${e.amount > 0 ? "up" : "down"}">${e.amount > 0 ? "+" : ""}${coin(e.amount)}</span></div>`).join("");
     return `<h2>${esc(t("wallet"))}</h2>
       <div class="center result-hero">${w ? coin(w.balance) : "—"}</div>
-      ${w ? (w.daily_ready ? `<button class="btn green" data-act="daily">${esc(t("daily_ready", { n: fmt(w.daily_amount) }))}</button>`
+      ${w ? (w.daily_ready ? `<button class="btn green" data-act="daily">${I("gift")}${esc(t("calendar"))}: +${fmt(w.daily_amount)}</button>`
         : `<div class="center muted small">${esc(t("daily_wait", { time: dailyLeft() }))}</div>`) : ""}
       <div class="lbl muted small">${esc(t("history"))}</div>
       <div class="standings hist">${rows}</div>
@@ -1261,6 +1517,7 @@
   function onBack() {
     if (S.modal && S.modal.kind !== "result") { S.modal = null; render(); return; }
     if (S.table) { S.modal = { kind: "leave" }; render(); return; }
+    if (S.screen === "create") { handlers["open-list"](); return; }
     S.screen = "home";
     render();
   }
@@ -1269,17 +1526,21 @@
   const handlers = {
     lang(v) { lang = v; store.set("lang", v); render(); },
     game(v) { S.game = v; store.set("game", v); haptic("select"); render(); },
-    setup(v) { S.modal = { kind: "setup", mode: v }; render(); },
+    setup(v) {
+      if (v === "bot") S.modal = { kind: "setup", mode: "bot" };
+      else { S.modal = null; S.screen = "create"; }
+      render();
+    },
     opt(v, el) {
       const k = el.dataset.k;
-      S.setup[k] = k === "players" || k === "penalty_limit" || k === "stake" ? parseInt(v, 10) : k === "mode" ? v : v === "1";
-      if (k === "mode" && S.modal && S.modal.mode === "public") S.modal.mode = "friends";
+      if (k === "friends") S.setup.mode = v === "1" ? "friends" : "public";
+      else S.setup[k] = k === "players" || k === "penalty_limit" || k === "stake" ? parseInt(v, 10) : k === "mode" ? v : v === "1";
       store.set("setup", S.setup);
       haptic("select");
       render();
     },
     create() {
-      const mode = S.modal.mode === "bot" ? "bot" : S.modal.mode === "public" ? "public" : S.setup.mode;
+      const mode = S.modal && S.modal.mode === "bot" ? "bot" : S.setup.mode === "friends" ? "friends" : "public";
       const s = S.setup;
       const msg = { type: "create_table", game: S.game, mode, players: s.players };
       if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards });
@@ -1287,10 +1548,22 @@
       if (mode !== "bot" && s.stake && s.stake <= balance()) msg.stake = s.stake;
       S.modal = null;
       S.leftCode = null;
+      if (S.screen === "create") S.screen = "open";
       if (!send(msg)) toast(t("offline"), true);
       render();
     },
-    "open-list"() { S.screen = "open"; S.openList = null; send({ type: "open_tables" }); render(); },
+    "open-list"() {
+      S.screen = "open"; S.lobbyTab = "tables"; S.openList = null;
+      send({ type: "open_tables" });
+      if (!S.league || S.league.game !== S.leagueGame) send({ type: "league", game: S.leagueGame });
+      render();
+    },
+    "lobby-tables"() { handlers["open-list"](); },
+    "lobby-tours"() { S.lobbyTab = "tours"; send({ type: "tours" }); render(); },
+    "lobby-lg-bura"() { S.leagueGame = "bura"; send({ type: "league", game: "bura" }); render(); },
+    "lobby-lg-durak"() { S.leagueGame = "durak"; send({ type: "league", game: "durak" }); render(); },
+    sound() { soundOn = !soundOn; store.set("sound", soundOn); if (soundOn) sfx("coin"); render(); },
+    "lang-next"() { handlers.lang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]); },
     home() { S.screen = "home"; render(); },
     code() { S.modal = { kind: "code" }; render(); },
     "code-join"() {
@@ -1394,7 +1667,27 @@
       openTour(v);
     },
     wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
-    daily() { send({ type: "claim_daily" }); haptic("light"); if (S.modal && S.modal.kind === "wallet") send({ type: "history" }); },
+    daily() { S.modal = { kind: "calendar" }; render(); },
+    "daily-claim"() { send({ type: "claim_daily" }); haptic("light"); },
+    shop() { S.screen = "shop"; send({ type: "shop" }); render(); },
+    "shop-tab"(v) { S.shopTab = v; render(); },
+    buy(v) {
+      const it = (S.shop || []).find((x) => x.id === v);
+      if (!it || !it.price) return;
+      if (it.price > balance()) { toast(t("e_funds"), true); return; }
+      if (confirm(`${ART.itemName(v)}: ${fmt(it.price)}?`)) send({ type: "buy", item: v });
+    },
+    equip(v) { send({ type: "equip", item: v }); haptic("select"); },
+    "chat-open"() { S.chatOpen = !S.chatOpen; render(); },
+    "chat-say"(v) { sayChat(v); },
+    "chat-send"() {
+      const inp = $app.querySelector("[data-chat-input]");
+      const v = inp ? inp.value.trim() : "";
+      if (v) sayChat(v);
+    },
+    "chat-off"() { S.chatOff = !S.chatOff; store.set("chatOff", S.chatOff); if (S.chatOff) S.chatOpen = false; render(); },
+    "chat-ban"(v) { send({ type: "admin_chat_ban", player: parseInt(v, 10), banned: true }); toast(t("chat_ban_done")); },
+    "chat-unban"(v) { send({ type: "admin_chat_ban", player: parseInt(v, 10), banned: false }); toast(t("chat_ban_done")); },
     close() { S.modal = null; render(); },
     backdrop(v, el, ev) { if (ev.target === el) { S.modal = null; render(); } },
     leave() {
@@ -1448,6 +1741,7 @@
   function onCard(c) {
     const tbl = S.table;
     if (!tbl || S.busy) return;
+    if (S.dimFn && S.dimFn(c) && !S.sel.includes(c)) { oops(S.oopsMsg); return; }
     haptic("select");
     const i = S.sel.indexOf(c);
     if (i >= 0) { S.sel.splice(i, 1); render(); return; }
@@ -1486,7 +1780,105 @@
     try { await navigator.clipboard.writeText(text); toast(t("copied")); } catch { prompt("", text); }
   }
 
+  // Xato yurish izohi: stol markazida qisqa qizil yozuv.
+  function oops(text) {
+    haptic("error");
+    sfx("error");
+    const g = $app.querySelector(".game");
+    if (!g) { toast(text, true); return; }
+    const old = g.querySelector(".oops");
+    if (old) old.remove();
+    const d = document.createElement("div");
+    d.className = "oops";
+    d.textContent = text;
+    g.appendChild(d);
+    setTimeout(() => d.remove(), 1700);
+  }
+
+  // Kartani stolga sudrab tashlash (bosish ham ishlaydi).
+  let drag = null;
+  let noClickUntil = 0;
+  function dropCard(c, x, y) {
+    const tbl = S.table;
+    if (!tbl || S.busy) return;
+    if (!isMyTurn(tbl)) { oops(t("oops_wait")); return; }
+    const v = durakView(tbl);
+    if (v) {
+      const o = durakOptions(tbl, v);
+      if (o.role === "defend" && o.targetsFor) {
+        const under = document.elementFromPoint(x, y);
+        const pair = under && under.closest(".pair");
+        const targets = o.targetsFor(c);
+        const tgt = pair && targets.includes(pair.dataset.attack) ? pair.dataset.attack : targets.length === 1 ? targets[0] : null;
+        if (tgt) { beat(c, tgt); return; }
+        if (o.canTransfer && o.canTransfer([c])) { act({ game: "durak", action: { transfer: [c] } }); S.sel = []; return; }
+        if (targets.length > 1) { S.sel = [c]; render(); toast(t("d_pick_target")); return; }
+        oops(t("oops_beat"));
+        return;
+      }
+      if (!o.canAttack) { oops(t("oops_wait")); return; }
+      const sel = S.sel.includes(c) ? S.sel.slice() : o.lead && S.sel.length && rank(S.sel[0]) !== rank(c) ? [c] : S.sel.concat(c);
+      if (o.canAttack(sel)) { act({ game: "durak", action: { attack: sel } }); S.sel = []; return; }
+      oops(o.lead ? t("oops_lead") : t("oops_throw"));
+      return;
+    }
+    const b = buraView(tbl);
+    if (!b) return;
+    if (!S.sel.includes(c)) onCard(c);
+    const trick = b.deal.trick;
+    if (!trick || S.sel.length === trick.plays[0].count) handlers["bura-play"]();
+  }
+  function endDrag(ok, ev) {
+    const d = drag;
+    drag = null;
+    if (!d || !d.moved) return;
+    noClickUntil = Date.now() + 350;
+    d.ghost.remove();
+    d.el.style.visibility = "";
+    for (const p of $app.querySelectorAll(".pair.drop")) p.classList.remove("drop");
+    const hand = $app.querySelector("[data-hand]");
+    if (!ok || !hand) return;
+    if (ev.clientY > hand.getBoundingClientRect().top + 10) return;
+    dropCard(d.c, ev.clientX, ev.clientY);
+  }
+  document.addEventListener("pointerdown", (ev) => {
+    const el = ev.target.closest(".hand .card");
+    if (!el || !S.table || S.busy || drag) return;
+    drag = { el, c: el.dataset.v, x: ev.clientX, y: ev.clientY, id: ev.pointerId, moved: false };
+  });
+  document.addEventListener("pointermove", (ev) => {
+    const d = drag;
+    if (!d || ev.pointerId !== d.id) return;
+    const dx = ev.clientX - d.x;
+    const dy = ev.clientY - d.y;
+    if (!d.moved) {
+      if (dy > -10 || Math.hypot(dx, dy) < 16) return;
+      if (!document.body.contains(d.el)) { drag = null; return; }
+      d.moved = true;
+      const r = d.el.getBoundingClientRect();
+      d.ox = d.x - r.left;
+      d.oy = d.y - r.top;
+      d.ghost = d.el.cloneNode(true);
+      d.ghost.classList.add("drag");
+      d.ghost.classList.remove("sel", "enter");
+      d.ghost.style.width = r.width + "px";
+      d.ghost.style.height = r.height + "px";
+      document.body.appendChild(d.ghost);
+      d.el.style.visibility = "hidden";
+      haptic("light");
+    }
+    d.ghost.style.left = ev.clientX - d.ox + "px";
+    d.ghost.style.top = ev.clientY - d.oy + "px";
+    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+    const pair = under && under.closest(".pair");
+    for (const p of $app.querySelectorAll(".pair.drop")) if (p !== pair) p.classList.remove("drop");
+    if (pair) pair.classList.add("drop");
+  });
+  document.addEventListener("pointerup", (ev) => { if (drag && ev.pointerId === drag.id) endDrag(true, ev); });
+  document.addEventListener("pointercancel", (ev) => { if (drag && ev.pointerId === drag.id) endDrag(false, ev); });
+
   document.addEventListener("click", (ev) => {
+    if (Date.now() < noClickUntil) return;
     const el = ev.target.closest("[data-act]");
     if (!el || el.disabled) return;
     const fn = handlers[el.dataset.act];
@@ -1547,6 +1939,7 @@
 
   // ---------- ishga tushirish ----------
   function boot() {
+    if (window.ART) ART.apply("firuza", "girih");
     if (tg) {
       try {
         tg.ready();
@@ -1564,5 +1957,7 @@
     render();
     if (initData()) connect();
   }
+  // Faqat mahalliy sinov (?dev=...) uchun: skrinshot skriptlari holatni ko'ra oladi.
+  if (query.get("dev")) window.KX_DEBUG = { S, render };
   boot();
 })();

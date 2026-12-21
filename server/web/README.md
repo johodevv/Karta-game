@@ -8,10 +8,12 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 |---|---|
 | `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
 | `app.css` | Uslub: dizayn prototipidagi ranglar (qora-jigarrang, oltin hoshiya, Georgia), tik va yotiq ekran |
+| `art.js` | Logo, maskotlar, stollar, karta orqalari va belgilar (SVG). Stol va karta orqasi CSS o‘zgaruvchilariga yoziladi |
+| `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va 6 krit stoli |
 | `assets/cards/*.webp` | 36 karta, 240×349. Manba: Byron Knoll, Vector-Playing-Cards (public domain), prototipdagi SVG’lardan |
-| `assets/table.webp`, `assets/wood.webp` | Stol va fon rasmlari, prototipdan |
+| `assets/wood.webp` | Fon rasmi, prototipdan. Stol endi `art.js` da chiziladi (`assets/table.webp` ishlatilmaydi) |
 
 ## Ekranlar
 
@@ -54,6 +56,6 @@ Fayl o‘zgarganda `index.html` dagi `?v=` raqamini oshiring: Telegram sahifani 
 
 ## Hozircha yo‘q
 
-- Stars ekranlari va yangi dizayn (keyingi bosqichlar).
-- Kartalarni sudrab tashlash: hozir bosib tanlanadi.
-- Ovoz.
+- Yangi dizayn qisman: qolgani `docs/PROGRESS.md` da.
+- Do‘kon, daraja, chat, 30 kunlik kalendar (server ishi kerak).
+- Ovoz va animatsiyalar.

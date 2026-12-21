@@ -234,6 +234,34 @@ async fn handle(
         crate::tour::normalize_id(raw).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "turnir topilmadi"))
     };
     match msg {
+        ClientMsg::Shop => {
+            app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            conn.send(&ServerMsg::Shop { items: app.bank.shop(pid).await?, profile: app.bank.profile(pid).await? });
+            Ok(())
+        }
+        ClientMsg::Buy { item } => {
+            let balance = app.bank.buy(pid, &item).await?;
+            conn.send(&ServerMsg::Balance { balance });
+            conn.send(&ServerMsg::Shop { items: app.bank.shop(pid).await?, profile: app.bank.profile(pid).await? });
+            Ok(())
+        }
+        ClientMsg::Equip { item } => {
+            conn.send(&ServerMsg::Profile { profile: app.bank.equip(pid, &item).await? });
+            Ok(())
+        }
+        ClientMsg::Chat { code, text } => {
+            if app.bank.chat_banned(pid).await? {
+                return Err(ApiError::new(ErrorCode::Forbidden, "chat yopilgan"));
+            }
+            let Some(text) = crate::progress::clean_chat(&text) else { return Ok(()) };
+            let tx = table(joined, &code)?;
+            tx.send(TableCmd::Chat { player_id: pid, text }).await.map_err(|_| closed())
+        }
+        ClientMsg::AdminChatBan { player, banned } => {
+            need_role(app, pid, false).await?;
+            app.bank.set_chat_ban(player, banned).await?;
+            Ok(())
+        }
         ClientMsg::Tours => {
             conn.send(&ServerMsg::Tours { tours: app.tours.list(pid).await? });
             Ok(())

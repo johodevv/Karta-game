@@ -97,7 +97,12 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `type` | Maydonlar | Ma’nosi |
 |---|---|---|
 | `create_table` | `game`: `bura`/`durak`, `players` 2–4, `mode`: `bot`/`friends`/`public`, `penalty_limit` 6/8/12, `closed_discards`, `passing`, `stake`: 0/100/500/1000/5000/10000 | Stol ochish. Ochgan o‘yinchi darhol o‘tiradi. Bot stolida tikish yo‘q |
-| `claim_daily` | — | Kunlik sovg‘a (500, UTC kuni bo‘yicha bir marta). `wallet` qaytadi |
+| `claim_daily` | — | 30 kunlik kalendar: navbatdagi kun mukofoti (UTC kuni bo‘yicha bir marta). Kun o‘tkazib yuborilsa hisob to‘xtab turadi, 30-kuni `back:tun` bezagi ham beriladi. `wallet` qaytadi (`daily_day`, `calendar`) |
+| `shop` | — | Bezaklar ro‘yxati (`items`: `id`, `kind`, `price`, `owned`) va `profile` (`xp`, `level`, `level_xp`, `next_xp`, `table`, `back`) |
+| `buy` | `item` | Bezak sotib olish (bir marta yechiladi). `balance` va yangi `shop` qaytadi |
+| `equip` | `item` | O‘yinchida bor bezakni tanlash. `profile` qaytadi |
+| `chat` | `code`, `text` | Stoldagi chat: `p:0`–`p:7` tayyor iboralar, smaylik yoki 100 belgigacha matn. Soniyasiga bitta, so‘kinishlar yulduzcha. Stolga `chat` (`code`, `seat`, `name`, `text`) |
+| `admin_chat_ban` | `player`, `banned` | Admin: chat taqiqi |
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
 | `tasks` | — | Obuna vazifalari (faol kanal va guruhlar) |
@@ -147,7 +152,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
 | `history` | `entries`: `kind` (`welcome`/`daily`/`stake`/`refund`/`win`), `amount`, `balance`, `table`, `at` |
 | `league` | `game`, `season`, `ends_in_s`, `leagues`, `me`, `top` |
-| `rating` | Tikishli o‘yindan keyin reyting o‘zgarishi: `change` (`old`, `new`, `league`) |
+| `rating` | O‘yin tugagach `xp` (`gain`: `gained`, `profile`, yangi darajada `level_up` va `balance`). Tikishli o‘yindan keyin reyting o‘zgarishi: `change` (`old`, `new`, `league`) |
 | `tours` | `tours`: turnirlar ro‘yxati |
 | `tour` | `tour`: turnir holati. Qatnashchilarga har o‘zgarishda o‘zi keladi |
 | `tour_match` | Navbatdagi turnir o‘yiningiz tayyor: `tour`, `name`, `round`, `rounds`, `code` (stol), `opponent`, `join_in_s` |
