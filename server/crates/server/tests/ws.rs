@@ -30,6 +30,8 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             bot_delay: Duration::from_millis(5),
             turn_timeout,
             next_deal_pause: Duration::from_millis(10),
+            trick_pause: Duration::from_millis(5),
+            claim_window: Duration::from_millis(5),
             afk_takeover: 2,
             tour_join: Duration::from_millis(1500),
         },

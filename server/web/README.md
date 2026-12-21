@@ -35,8 +35,8 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 
 Tugmalar:
 
-- Bura: 1–4 ta bir mastli karta tanlab «Yurish». Javobda kerakli sondagi karta tanlanadi, tugmada «yopadi» yoki «tashlaydi» ko‘rinadi (mijoz serverdagi qoida bilan bir xil hisoblaydi). Kombinatsiya bo‘lsa navbatsiz yurish haqida eslatma chiqadi. Oxirgi olingan yurish keyingisi boshlanguncha xira ko‘rinadi.
-- Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz (Bura yurishida shu mastdagi hamma kartalar birdan tanlanadi), tanlangan kartani bossangiz faqat o‘sha bekor bo‘ladi. Yurish: kartani stolga surish yoki o‘ng pastdagi bitta tugma (u tanlov tayyor bo‘lganda chiqadi). Bo‘sh stolni bossangiz tanlov olinadi.
+- Bura: 1–4 ta bir mastli karta tanlab «Yurish». Javobda kerakli sondagi karta tanlanadi, tugmada «yopadi» yoki «tashlaydi» ko‘rinadi (mijoz serverdagi qoida bilan bir xil hisoblaydi). Kombinatsiya bo‘lsa navbatsiz yurish haqida eslatma chiqadi. Qo‘l yopilgach (kesildi yoki yopildi) kartalar to‘liq kattalikda ~1,5 soniya ko‘rinib turadi (server ham botlarni 1,8 soniya to‘xtatadi), keyin g‘olib tomonga olib ketiladi va stol bo‘shaydi.
+- Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz (Bura yurishida shu mastdagi hamma kartalar birdan tanlanadi), tanlangan kartani bossangiz faqat o‘sha bekor bo‘ladi. Yurish: kartani stolga surish yoki o‘ng pastdagi bitta tugma (u tanlov tayyor bo‘lganda chiqadi). Tanlov tayyor bo‘lsa stol o‘rtasini bosish ham yurish (Bura va Durak); chala bo‘lsa nima yetishmasligi aytiladi; navbatingiz bo‘lmasa tanlov olinadi.
 - Bura: yurish markazda; kesgan javob ustiga biroz siljib tushadi, kesolmagan (yopgan) javob tagiga kiradi, yopiq tashlashda orqasi bilan.
 - Durak: yopadigan kartani tanlab «Yopish» tugmasi yoki surish (bir nechta nishon bo‘lsa stoldagisini bosing). Asosiy tugma bitta: «Olaman» yoki «Bito»/«Tamom». Ishlatib bo‘lmaydigan kartalar xiralashadi.
 
@@ -90,3 +90,11 @@ Hamma rasmlar bepul va erkin foydalaniladi. Boshqa o‘yinlarning (masalan, Burk
 | Orqa `atlas` | Baxmal ikat, Buxoro, 1875/1900 | 185618 |
 | Orqa `suzani` | Suzani, O‘zbekiston, 1825/75 | 76338 |
 | Orqa `olmos` | Ikat devoriy parda, ehtimol Samarqand, 1850/75 | 185615 |
+
+## Kombinatsiyalar (Bura)
+
+Qoidadagi to‘rtta kombinatsiya chiqqanda stol ustida katta e‘lon chiqadi (ovoz va titrash bilan, bosishni to‘smaydi): **Bura** (to‘rtta kozir), **Molodka** (kozir bo‘lmagan bir mastdan to‘rt karta), **Moskva** (kozir tuzi bilan uchta tuz), **tuz va o‘nliklar**. Raqib navbatsiz yursa «Malika navbatsiz yurdi», o‘zingizda bo‘lsa «Sizda kombinatsiya!». Odamda kombinatsiya bo‘lsa, bot yurishni boshlashdan oldin 5 soniya kutadi.
+
+## Vaqt
+
+Bot bilan mashqda vaqt cheklanmaydi: o‘ylab turganingizda o‘yin o‘zi yurmaydi. Onlayn stolda navbat 30 soniya (boshqa o‘yinchilar kutib qolmasin), ketma-ket ikki marta vaqt tugasa o‘rinni avtopilot boshqaradi.

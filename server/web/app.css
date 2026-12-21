@@ -20,7 +20,7 @@
   --table-bg: none; --back-bg: none;
   /* qo'ldagi va stoldagi karta o'lchami (yotiq ekranda pastda qayta hisoblanadi) */
   --ch: min(35vw, 26svh, 175px); --cw: calc(var(--ch) / 1.454);
-  --th: min(25vw, 18svh, 130px); --tw: calc(var(--th) / 1.454);
+  --th: min(29vw, 20svh, 150px); --tw: calc(var(--th) / 1.454);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
@@ -402,9 +402,8 @@ svg { display: block; }
 .stack .lay { position: absolute; left: 0; top: 0; display: flex; gap: 6px;
   transform: translate(calc(var(--tw) * .22 * var(--l)), calc(var(--th) * .16 * var(--l))) rotate(calc(var(--l) * 4deg)); transition: transform .25s ease; }
 .stack .lay .tcard { box-shadow: 0 4px 12px #0008; }
-.stack .lay.under .tcard { filter: brightness(.88); }
+.stack .lay.under .tcard { filter: brightness(.96); }
 .stack .lay.win .tcard { box-shadow: 0 0 0 2px var(--gold), 0 0 18px #ffd36bb3; }
-.stack.past { filter: brightness(.8) saturate(.8); transform: scale(.88); }
 .play { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .play .cards { display: flex; }
 .play .cards .tcard + .tcard { margin-left: calc(var(--tw) * -.42); }
@@ -561,7 +560,7 @@ svg { display: block; }
 
 /* ---------- yotiq ekran (telefon yon tomonga) ---------- */
 @media (orientation: landscape) {
-  :root { --ch: min(46svh, 21vw, 210px); --th: min(31svh, 15vw, 150px); }
+  :root { --ch: min(46svh, 21vw, 210px); --th: min(35svh, 17vw, 170px); }
   .home .brand { width: min(62vw, 560px, calc((100svh - 236px) * 4)); }
   .home .main { margin: 6px 0; gap: 12px; }
   .home .gamesw { position: absolute; top: calc(10px + var(--safe-t)); left: 50%; transform: translateX(-50%); }
@@ -720,8 +719,8 @@ svg { display: block; }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(16px) scale(.94); } }
 /* Bura: qo'l tugaganda g'olib kartalari porlaydi, keyin olib ketiladi */
 .stack.past { transition: opacity .45s ease; }
-html[data-sweep="show"] .stack.past { filter: none; transform: none; }
-html[data-sweep="hide"] .stack.past { opacity: 0; transition: none; }
+/* Olingan qo'l to'liq ko'rinib turadi, keyin g'olib tomonga olib ketiladi va stol bo'shaydi. */
+html:not([data-sweep="show"]) .stack.past { opacity: 0; transition: none; }
 .stack .lay.win .tcard { animation: winGlow 1.2s ease-in-out infinite; }
 html:not([data-sweep="show"]) .stack.past .lay.win .tcard { animation: none; box-shadow: 0 4px 12px #0008; }
 @keyframes winGlow { 50% { box-shadow: 0 0 0 3px #fff3c4, 0 0 30px #ffd36bf2; } }
@@ -765,3 +764,16 @@ html:not([data-sweep="show"]) .stack.past .lay.win .tcard { animation: none; box
 }
 .lobby .foot .btn.lbl { width: auto; flex: none; gap: 6px; }
 @media (max-width: 520px) { .lobby .foot .btn.lbl span { display: none; } }
+/* Bura kombinatsiyasi e'loni: stol ustida katta oltin yozuv */
+.combo-banner { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: radial-gradient(closest-side, #0009, #0000 80%); animation: cbFade 2.6s ease both; }
+.combo-banner .cb-in { text-align: center; padding: 14px 30px 16px; border-radius: 22px; background: linear-gradient(160deg, #2a1660ee, #120a33ee); border: 2px solid #ffd36b; box-shadow: 0 0 0 4px #ffd36b33, 0 12px 40px #000a, 0 0 60px #ffd36b66; animation: cbPop .55s cubic-bezier(.2,1.6,.4,1) both; max-width: 86vw; }
+.combo-banner.mine .cb-in { border-color: #7be05a; box-shadow: 0 0 0 4px #7be05a33, 0 12px 40px #000a, 0 0 60px #7be05a66; }
+.combo-banner .cb-star { color: #ffd36b; font-size: 22px; line-height: 1; animation: cbSpin 1.2s ease-in-out infinite; }
+.combo-banner .cb-name { font-family: var(--serif); font-weight: 800; font-size: clamp(34px, 9vw, 60px); line-height: 1.05; letter-spacing: .02em; text-transform: uppercase;
+  background: linear-gradient(#fff6d6, #ffd36b 55%, #d99a2b); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 #7a4a0a) drop-shadow(0 0 14px #ffd36b88); }
+.combo-banner .cb-what { color: #fff3d0; font-size: 15px; margin-top: 2px; }
+.combo-banner .cb-sub { color: #fff; font-weight: 700; font-size: 14px; margin-top: 8px; background: #ffffff1f; border-radius: 12px; padding: 4px 12px; display: inline-block; }
+@keyframes cbPop { from { transform: scale(.3) rotate(-6deg); opacity: 0; } }
+@keyframes cbFade { 0% { opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cbSpin { 50% { transform: scale(1.3) rotate(20deg); } }
+@media (prefers-reduced-motion: reduce) { .combo-banner, .combo-banner .cb-in, .combo-banner .cb-star { animation-duration: .01s; } .combo-banner { animation: none; } }

@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use kartaxona_core::bot;
-use kartaxona_core::bura::{BuraConfig, Deal, DealView, PlayView, Series, SeriesStatus, TrickView};
+use kartaxona_core::bura::{BuraConfig, Deal, DealView, Event as BuraEvent, PlayView, Series, SeriesStatus, TrickView};
 use kartaxona_core::card::deck36;
 use kartaxona_core::durak::{Durak, DurakAction, DurakConfig};
 use kartaxona_core::Card;
@@ -31,6 +31,12 @@ pub struct Timing {
     pub turn_timeout: Duration,
     /// Bura'da tarqatish natijasini ko'rsatish uchun pauza.
     pub next_deal_pause: Duration,
+    /// Bura'da qo'l yopilgach (kesildi yoki yopildi) stolni ko'rsatib turish:
+    /// hamma kim nima bilan kesganini ko'rib olsin, keyin bot yuradi.
+    pub trick_pause: Duration,
+    /// Odamda kombinatsiya bo'lsa, bot yurishni boshlashdan oldin shuncha kutadi:
+    /// odam navbatsiz yurishga ulgursin.
+    pub claim_window: Duration,
     /// Ketma-ket shuncha marta vaqt tugasa o'rinni bot boshqaradi.
     pub afk_takeover: u32,
     /// Turnir o'yiniga kelish uchun vaqt; kelmagan texnik mag'lub bo'ladi.
@@ -43,6 +49,8 @@ impl Default for Timing {
             bot_delay: Duration::from_millis(900),
             turn_timeout: Duration::from_secs(30),
             next_deal_pause: Duration::from_millis(2500),
+            trick_pause: Duration::from_millis(1800),
+            claim_window: Duration::from_secs(5),
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
         }
@@ -168,6 +176,8 @@ pub struct TableState {
     game: Option<Game>,
     rng: StdRng,
     bot_at: Option<Instant>,
+    /// Qo'l yopilgandan keyingi ko'rsatish pauzasi tugaydigan vaqt.
+    hold_until: Option<Instant>,
     deadline: Option<Instant>,
     /// `deadline` qaysi kutish uchun qo'yilgan.
     deadline_for: Vec<usize>,
@@ -246,6 +256,7 @@ impl TableState {
             game: None,
             rng,
             bot_at: None,
+            hold_until: None,
             deadline: None,
             deadline_for: Vec::new(),
         })
@@ -527,7 +538,8 @@ impl TableState {
         if rev != self.rev {
             return Err(ApiError::new(ErrorCode::Stale, "holat yangilangan, qaytadan urinib ko'ring"));
         }
-        self.play(seat, mv)?;
+        let closed = self.play(seat, mv)?;
+        self.hold_after(closed, now);
         let s = self.seats[seat].as_mut().expect("o'rin bor");
         s.last_req = req;
         s.timeouts = 0;
@@ -539,7 +551,8 @@ impl TableState {
     }
 
     /// Yurishni o'yinga qo'llash (o'rin stol raqamida).
-    fn play(&mut self, seat: usize, mv: GameMove) -> Result<(), ApiError> {
+    /// Bura'da shu yurish qo'lni yopgan bo'lsa (hamma javob berdi), `true`.
+    fn play(&mut self, seat: usize, mv: GameMove) -> Result<bool, ApiError> {
         match (self.game.as_mut(), mv) {
             (Some(Game::Bura(g)), GameMove::Bura { cards }) => {
                 let d = g
@@ -547,9 +560,10 @@ impl TableState {
                     .iter()
                     .position(|&s| s == seat)
                     .ok_or_else(|| ApiError::new(ErrorCode::Illegal, "siz bu tarqatishda qatnashmaysiz"))?;
-                g.deal.play(d, &cards).map(drop).map_err(illegal)
+                let events = g.deal.play(d, &cards).map_err(illegal)?;
+                Ok(events.iter().any(|e| matches!(e, BuraEvent::TrickTaken { .. })))
             }
-            (Some(Game::Durak(g)), GameMove::Durak { action }) => g.act(seat, action).map(drop).map_err(illegal),
+            (Some(Game::Durak(g)), GameMove::Durak { action }) => g.act(seat, action).map(|_| false).map_err(illegal),
             _ => Err(ApiError::new(ErrorCode::BadRequest, "yurish bu o'yinga mos emas")),
         }
     }
@@ -657,14 +671,32 @@ impl TableState {
         }
         let pending = self.pending();
         let any_bot = (0..self.seats.len()).any(|s| self.server_drives(s) && self.bot_move(s).is_some());
-        self.bot_at = any_bot.then(|| now + self.timing.bot_delay);
+        let mut hold = self.hold_until.filter(|&t| t > now);
+        if let Some(Game::Bura(g)) = &self.game {
+            let claimant = g.deal.combination_claimant().map(|(d, _)| g.deal_seats[d]);
+            if claimant.is_some_and(|s| !self.server_drives(s)) && pending.iter().any(|&s| self.server_drives(s)) {
+                // Bot yurishi kerak, lekin odamda kombinatsiya bor: unga vaqt beramiz.
+                let until = self.hold_until.unwrap_or(now).max(now) + self.timing.claim_window;
+                hold = Some(hold.map_or(until, |h| h.max(until)));
+            }
+        }
+        self.bot_at = any_bot.then(|| (now + self.timing.bot_delay).max(hold.unwrap_or(now)));
         let humans: Vec<usize> = pending.iter().copied().filter(|&s| !self.server_drives(s)).collect();
-        if humans.is_empty() {
+        // Bot bilan mashqda hech kim kutmaydi: odamning vaqti cheklanmaydi va
+        // server uning o'rniga o'zi yurmaydi.
+        if humans.is_empty() || self.settings.mode == TableMode::Bot {
             self.deadline = None;
             self.deadline_for.clear();
         } else if self.deadline.is_none() || self.deadline_for != humans {
-            self.deadline = Some(now + self.timing.turn_timeout);
+            self.deadline = Some(hold.unwrap_or(now) + self.timing.turn_timeout);
             self.deadline_for = humans;
+        }
+    }
+
+    /// Qo'l yopilgan bo'lsa, ko'rsatish pauzasini boshlaydi.
+    fn hold_after(&mut self, closed: bool, now: Instant) {
+        if closed {
+            self.hold_until = Some(now + self.timing.trick_pause);
         }
     }
 
@@ -764,7 +796,8 @@ impl TableState {
                     continue;
                 }
                 if let Some(mv) = self.bot_move(seat) {
-                    if self.play(seat, mv).is_ok() {
+                    if let Ok(closed) = self.play(seat, mv) {
+                        self.hold_after(closed, now);
                         self.after_change(now);
                         return true;
                     }
@@ -789,7 +822,8 @@ impl TableState {
                     }
                 }
                 if let Some(mv) = self.timeout_move(seat) {
-                    if self.play(seat, mv).is_ok() {
+                    if let Ok(closed) = self.play(seat, mv) {
+                        self.hold_after(closed, now);
                         changed = true;
                         self.after_change(now);
                     }
@@ -916,6 +950,8 @@ mod tests {
             bot_delay: Duration::from_millis(10),
             turn_timeout: Duration::from_secs(5),
             next_deal_pause: Duration::from_millis(20),
+            trick_pause: Duration::from_millis(15),
+            claim_window: Duration::from_millis(15),
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
         }
@@ -1182,12 +1218,51 @@ mod tests {
         let mut t =
             TableState::new("I".into(), settings(GameKind::Durak, 2, TableMode::Bot), &ali, fast(), Some(8)).unwrap();
         t.join(&ali, now).unwrap();
+        // Bot stolida odamni hech kim shoshirmaydi: muddat yo'q, server uning o'rniga yurmaydi.
+        run_until_human(&mut t, &mut now);
+        if t.stage() == Stage::Playing {
+            assert!(t.view(None, now).deadline_ms.is_none(), "bot stolida vaqt cheklovi yo'q");
+            let rev = t.rev();
+            now += Duration::from_secs(600);
+            t.tick(now);
+            assert_eq!(t.rev(), rev, "o'yinchi o'ylayotganda server o'zi yurmaydi");
+        }
+        // Chiqib ketsa o'rni bot boshqaruviga o'tadi va o'yin tugaydi.
         t.leave(1, now).unwrap();
-        t.join(&ali, now).unwrap();
         run_to_end(&mut t, &mut now);
         assert_eq!(t.stage(), Stage::Finished);
+        t.join(&ali, now).unwrap();
         t.ready(1, now).unwrap();
         assert_eq!(t.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn bura_trick_stays_visible_before_bot_moves() {
+        let mut now = Instant::now();
+        let ali = p(1, "Ali");
+        let mut timing = fast();
+        timing.trick_pause = Duration::from_millis(1800);
+        let mut t =
+            TableState::new("H".into(), settings(GameKind::Bura, 2, TableMode::Bot), &ali, timing, Some(3)).unwrap();
+        t.join(&ali, now).unwrap();
+        // Ali qo'lni yopadigan javob berguncha o'ynaymiz, keyin bot pauzani kutishini tekshiramiz.
+        for _ in 0..200 {
+            run_until_human(&mut t, &mut now);
+            if t.stage() != Stage::Playing {
+                break;
+            }
+            let Some(GameView::Bura(b)) = t.view(Some(1), now).play else { unreachable!() };
+            let closes = b.deal.trick.is_some();
+            let mv = t.bot_move(0).expect("Ali yura oladi");
+            let rev = t.rev();
+            t.apply(1, rev, rev + 1000, mv, now).unwrap();
+            if closes && t.server_drives(1) && t.pending() == vec![1] {
+                let wake = t.bot_at.expect("bot yurishi rejalashtirilgan");
+                assert!(wake >= now + Duration::from_millis(1800), "qo'l yopilgach bot darhol yurmaydi");
+                return;
+            }
+        }
+        panic!("bot keyingi yurishni boshlaydigan holat topilmadi");
     }
 
     /// Hamma o'rinda odam, har biri bot mantig'i bilan yuradi. `leaver`

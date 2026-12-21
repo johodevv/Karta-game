@@ -207,7 +207,7 @@
         }
         html.dataset.sweep = "hide";
         sweepTimer = setTimeout(() => { delete html.dataset.sweep; }, 560);
-      }, flew ? 820 : 600);
+      }, flew ? 1500 : 1300); // hamma kim nima bilan kesganini ko'rib olsin (server ham shuncha kutadi)
     }
   }
 

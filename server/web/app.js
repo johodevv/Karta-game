@@ -57,6 +57,7 @@
     else if (kind === "coin") { tone(988, 0.08, "square", 0.04); tone(1319, 0.14, "square", 0.04, 0.07); }
     else if (kind === "chat") tone(740, 0.08, "sine", 0.05);
     else if (kind === "error") tone(150, 0.18, "sawtooth", 0.05);
+    else if (kind === "combo") [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.18, "square", 0.045, i * 0.09));
   }
 
   // ---------- tillar ----------
@@ -711,10 +712,63 @@
       if (be && bal != null && S.shownBal != null && S.shownBal !== bal) FX.countTo(be, S.shownBal, bal, fmt);
       if (bal != null) S.shownBal = bal;
     }
+    if (S.table) comboAnnounce(S.table);
     S.lastScr = scr;
     renderModal();
     syncTelegram();
     tick();
+  }
+
+  // Bura kombinatsiyalari (server qoidasi bilan bir xil, core/bura/deal.rs Combination::of):
+  // Bura — to'rtta kozir, Molodka — kozir bo'lmagan bir mastdan to'rt karta,
+  // Moskva — kozir tuzi bor uch tuz, tuz va o'nliklar — to'rttalasi A yoki 10.
+  function comboOf(hand, trumpSuit) {
+    if (!hand || hand.length !== 4) return null;
+    if (hand.every((c) => suit(c) === trumpSuit)) return "four_trumps";
+    if (hand.every((c) => suit(c) === suit(hand[0]))) return "molodka";
+    const aces = hand.filter((c) => rank(c) === "A");
+    if (aces.length >= 3 && aces.some((c) => suit(c) === trumpSuit)) return "three_aces";
+    if (hand.every((c) => rank(c) === "A" || rank(c) === "10")) return "aces_and_tens";
+    return null;
+  }
+
+  // Kombinatsiya chiqqanda stol ustida katta e'lon: raqib yurganda ham, o'zimizda bo'lganda ham.
+  // Har bir holat bir marta ko'rsatiladi.
+  function comboAnnounce(tbl) {
+    const g = buraView(tbl);
+    if (!g || tbl.stage !== "playing") return;
+    const d = g.deal;
+    if (d.finished) return;
+    const trick = d.trick;
+    const lead = trick && trick.plays[0];
+    if (lead && trick.combination && lead.seat !== tbl.you) {
+      const key = `${tbl.code}:${g.deal_no}:t:${lead.seat}:${(lead.cards || []).join("")}`;
+      if (S.comboKey !== key) {
+        S.comboKey = key;
+        comboBanner(trick.combination, t("combo_by", { name: seatName(tbl, lead.seat) }));
+      }
+      return;
+    }
+    const mineCombo = !trick && tbl.you != null && (d.turn === tbl.you || d.combination_claimant === tbl.you) ? comboOf(d.hand, suit(d.trump_card)) : null;
+    if (mineCombo) {
+      const key = `${tbl.code}:${g.deal_no}:h:${d.hand.slice().sort().join("")}`;
+      if (S.comboKey !== key) {
+        S.comboKey = key;
+        comboBanner(mineCombo, t(d.turn === tbl.you ? "combo_you_turn" : "combo_you"), true);
+      }
+    }
+  }
+
+  function comboBanner(combo, sub, mine) {
+    document.querySelectorAll(".combo-banner").forEach((x) => x.remove());
+    const el = document.createElement("div");
+    el.className = "combo-banner" + (mine ? " mine" : "");
+    el.innerHTML = `<div class="cb-in"><div class="cb-star">★</div><div class="cb-name">${esc(t(combo))}</div>
+      <div class="cb-what">${esc(t(combo + "_d"))}</div><div class="cb-sub">${esc(sub)}</div></div>`;
+    document.body.appendChild(el);
+    sfx("combo");
+    haptic("success");
+    setTimeout(() => el.remove(), 2600);
   }
 
   // Effektlar uchun: kim qo'lni oldi (Bura), qaysi o'yin.
@@ -1794,7 +1848,16 @@
     },
     "close-app"() { try { tg.close(); } catch { /* */ } },
     card(v) { onCard(v); },
-    unsel() { if (S.sel.length) { S.sel = []; render(); } },
+    // Stol o'rtasini bosish: tanlov tayyor bo'lsa yuradi (Bura ham, Durak ham), chala bo'lsa
+    // nima yetishmasligini aytadi; navbat bo'lmasa tanlov olinadi.
+    unsel() {
+      if (!S.sel.length) return;
+      const chip = !S.busy && document.querySelector(".game .side .pchip[data-act]");
+      if (chip && handlers[chip.dataset.act]) { haptic("light"); handlers[chip.dataset.act](); return; }
+      const hint = document.querySelector(".game .side .hint");
+      if (S.table && isMyTurn(S.table) && hint && hint.textContent.trim()) { toast(hint.textContent.trim()); return; }
+      S.sel = []; render();
+    },
     target(v) { beat(S.sel[0], v); },
     "bura-play"() { if (S.sel.length) { act({ game: "bura", cards: S.sel.slice() }); S.sel = []; } },
     "d-attack"() { if (S.sel.length) { act({ game: "durak", action: { attack: S.sel.slice() } }); S.sel = []; } },
