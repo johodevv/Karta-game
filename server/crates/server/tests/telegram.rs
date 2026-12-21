@@ -211,7 +211,7 @@ async fn setup_webhook_and_start_reply() {
     assert_eq!(kb[1][0]["url"], "https://t.me/KartaXonaTestBot?start=help");
     assert!(http(addr, "POST", "/telegram/webhook", &header, &join(202, "Hasan")).await.starts_with("HTTP/1.1 200"));
     for _ in 0..50 {
-        if calls.lock().unwrap().iter().any(|(m, b)| m == "deleteMessage" && b["message_id"].as_i64() > Some(1000)) {
+        if calls.lock().unwrap().iter().any(|(m, b)| m == "deleteMessage" && b["message_id"] == 252) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -225,7 +225,7 @@ async fn setup_webhook_and_start_reply() {
         .filter_map(|(_, b)| b["message_id"].as_i64())
         .collect();
     assert!(deleted.contains(&251) && deleted.contains(&252), "«qo'shildi» yozuvlari o'chdi: {deleted:?}");
-    assert_eq!(deleted.iter().filter(|&&id| id > 1000).count(), 1, "birinchi kutib olish xabari o'chdi");
+    assert_eq!(deleted.iter().filter(|&&id| id > 1000).count(), 0, "har kimning kutib olishi o'z joyida qoladi");
 
     // Buzilgan JSON ham 200: Telegram qayta-qayta yubormasin.
     let junk = http(addr, "POST", "/telegram/webhook", &header, "{oops").await;

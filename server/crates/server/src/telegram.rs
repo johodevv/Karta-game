@@ -168,29 +168,30 @@ pub fn service_message(update: &Update) -> Option<(i64, i64)> {
     (group && service && msg.message_id > 0).then_some((msg.chat.id, msg.message_id))
 }
 
-pub fn welcome_for(update: &Update) -> Option<Welcome> {
-    let msg = update.message.as_ref()?;
+/// Bir xabarda ko'p odam qo'shilsa ham ko'pi bilan shuncha kutib olish (guruh to'lib ketmasin).
+const MAX_WELCOMES: usize = 10;
+/// Kutib olish xabari shuncha vaqt turadi; keyingi odam kelganda eskirganlari o'chiriladi.
+const WELCOME_KEEP: Duration = Duration::from_secs(10 * 60);
+
+/// Har yangi kelgan odamga alohida kutib olish (botlar hisobga olinmaydi).
+pub fn welcome_for(update: &Update) -> Vec<Welcome> {
+    let Some(msg) = update.message.as_ref() else { return Vec::new() };
     if !matches!(msg.chat.kind.as_str(), "group" | "supergroup") {
-        return None;
+        return Vec::new();
     }
-    let people: Vec<&User> = msg.new_chat_members.iter().filter(|u| !u.is_bot).collect();
-    let first = people.first()?;
-    let lang = Lang::from_code(first.language_code.as_deref());
-    let mut names: Vec<String> = people
-        .iter()
-        .take(3)
-        .map(|u| u.first_name.trim().chars().take(32).collect::<String>())
-        .filter(|n| !n.is_empty())
-        .collect();
-    let more = people.len().saturating_sub(3);
-    if more > 0 {
-        names.push(match lang {
-            Lang::Uz => format!("yana {more} kishi"),
-            Lang::Ru => format!("ещё {more}"),
-            Lang::En => format!("{more} more"),
-        });
-    }
-    let who = names.join(", ");
+    msg.new_chat_members.iter().filter(|u| !u.is_bot).take(MAX_WELCOMES).map(|u| welcome_one(msg.chat.id, u)).collect()
+}
+
+/// Eskirgan kutib olish xabarlarini ajratish: qolganlari ro'yxatda qoladi.
+fn expired(list: &mut Vec<(i64, std::time::Instant)>, now: std::time::Instant) -> Vec<i64> {
+    let (old, keep): (Vec<_>, Vec<_>) = list.drain(..).partition(|(_, at)| now.duration_since(*at) >= WELCOME_KEEP);
+    *list = keep;
+    old.into_iter().map(|(id, _)| id).collect()
+}
+
+fn welcome_one(chat_id: i64, user: &User) -> Welcome {
+    let lang = Lang::from_code(user.language_code.as_deref());
+    let who: String = user.first_name.trim().chars().take(32).collect();
     let bonus = thousands(crate::bank::WELCOME_BONUS);
     let text = match lang {
         Lang::Uz => format!(
@@ -238,7 +239,7 @@ pub fn welcome_for(update: &Update) -> Option<Welcome> {
         Lang::Ru => ("🃏 Играть", "📜 Правила"),
         Lang::En => ("🃏 Play", "📜 Rules"),
     };
-    Some(Welcome { chat_id: msg.chat.id, text, play: play.into(), rules: rules.into() })
+    Welcome { chat_id, text, play: play.into(), rules: rules.into() }
 }
 
 /// Kelgan xabarga javob. Shaxsiy chatda har xabarga, guruhda faqat botga
@@ -408,7 +409,7 @@ pub struct Telegram {
     username: RwLock<Option<String>>,
     /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
     /// guruh bir xil xabarlar bilan to'lib ketmasin.
-    welcomes: Mutex<HashMap<i64, i64>>,
+    welcomes: Mutex<HashMap<i64, Vec<(i64, std::time::Instant)>>>,
 }
 
 impl Telegram {
@@ -612,8 +613,11 @@ impl Telegram {
             // Bot admin bo'lmasa o'chira olmaydi: yozuv qoladi, xato emas.
             let _ = self.call("deleteMessage", json!({"chat_id": chat, "message_id": id})).await;
         }
-        if let Some(w) = welcome_for(&update) {
-            self.welcome(bot.as_deref(), w).await;
+        let welcomes = welcome_for(&update);
+        if !welcomes.is_empty() {
+            for w in welcomes {
+                self.welcome(bot.as_deref(), w).await;
+            }
             return;
         }
         let Some(reply) = reply_for(&update, bot.as_deref()) else { return };
@@ -693,11 +697,16 @@ impl Telegram {
                 return;
             }
         };
-        let old = match sent {
-            Some(id) => self.welcomes.lock().expect("qulf").insert(w.chat_id, id),
-            None => None,
+        let Some(id) = sent else { return };
+        let old = {
+            let now = std::time::Instant::now();
+            let mut all = self.welcomes.lock().expect("qulf");
+            let list = all.entry(w.chat_id).or_default();
+            let old = expired(list, now);
+            list.push((id, now));
+            old
         };
-        if let Some(old) = old {
+        for old in old {
             // Bot admin bo'lmasa o'chira olmaydi: unda eski xabar qoladi, xato emas.
             let _ = self.call("deleteMessage", json!({"chat_id": w.chat_id, "message_id": old})).await;
         }
@@ -873,28 +882,27 @@ mod tests {
 
     #[test]
     fn newcomers_are_welcomed_in_their_language() {
-        let w = welcome_for(&joined(
-            "supergroup",
-            json!([{"id": 5, "is_bot": false, "first_name": "Ali", "language_code": "uz"}]),
-        ))
-        .unwrap();
-        assert_eq!(w.chat_id, -100);
-        assert!(w.text.starts_with("👋 Xush kelibsiz, Ali!"), "{}", w.text);
-        assert!(w.text.contains("Bura") && w.text.contains("Durak") && w.text.contains("5 000 tanga"));
-        assert_eq!((w.play.as_str(), w.rules.as_str()), ("🃏 O‘ynash", "📜 Qoidalar"));
-        let w = welcome_for(&joined("group", json!([{"id": 6, "first_name": "Ivan", "language_code": "ru"}]))).unwrap();
-        assert!(w.text.starts_with("👋 Добро пожаловать, Ivan!"));
-        let many = json!([
-            {"id": 1, "first_name": "A"}, {"id": 2, "first_name": "B"}, {"id": 3, "first_name": "C"},
-            {"id": 4, "first_name": "D"}, {"id": 5, "first_name": "E", "is_bot": true}
-        ]);
-        assert!(welcome_for(&joined("group", many))
-            .unwrap()
-            .text
-            .starts_with("👋 Xush kelibsiz, A, B, C, yana 1 kishi!"));
-        assert_eq!(welcome_for(&joined("group", json!([{"id": 7, "is_bot": true, "first_name": "Bot"}]))), None);
-        assert_eq!(welcome_for(&joined("private", json!([{"id": 8, "first_name": "X"}]))), None);
-        assert_eq!(welcome_for(&update("group", Some("uz"), "salom")), None);
+        let one = |v: Value| welcome_for(&joined("supergroup", v));
+        let w = one(json!([{"id": 5, "is_bot": false, "first_name": "Ali", "language_code": "uz"}]));
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].chat_id, -100);
+        assert!(w[0].text.starts_with("👋 Xush kelibsiz, Ali!"), "{}", w[0].text);
+        assert!(w[0].text.contains("Bura") && w[0].text.contains("Durak") && w[0].text.contains("5 000 tanga"));
+        assert_eq!((w[0].play.as_str(), w[0].rules.as_str()), ("🃏 O‘ynash", "📜 Qoidalar"));
+        let w = one(json!([{"id": 6, "first_name": "Ivan", "language_code": "ru"}]));
+        assert!(w[0].text.starts_with("👋 Добро пожаловать, Ivan!"));
+        // Har odamga alohida, o'z tilida; bot hisobga olinmaydi.
+        let w = one(json!([
+            {"id": 1, "first_name": "Aziz"}, {"id": 2, "first_name": "Bobur", "language_code": "ru"},
+            {"id": 3, "first_name": "Bot", "is_bot": true}, {"id": 4, "first_name": "Dilnoza", "language_code": "en"}
+        ]));
+        let starts: Vec<&str> = w.iter().map(|w| w.text.lines().next().unwrap()).collect();
+        assert_eq!(starts, ["👋 Xush kelibsiz, Aziz!", "👋 Добро пожаловать, Bobur!", "👋 Welcome, Dilnoza!"]);
+        let crowd: Vec<Value> = (0..30).map(|i| json!({"id": i, "first_name": format!("P{i}")})).collect();
+        assert_eq!(one(Value::Array(crowd)).len(), MAX_WELCOMES);
+        assert!(one(json!([{"id": 7, "is_bot": true, "first_name": "Bot"}])).is_empty());
+        assert!(welcome_for(&joined("private", json!([{"id": 8, "first_name": "X"}]))).is_empty());
+        assert!(welcome_for(&update("group", Some("uz"), "salom")).is_empty());
         assert_eq!(thousands(5000), "5 000");
         assert_eq!(thousands(1234567), "1 234 567");
         assert_eq!(thousands(999), "999");
@@ -913,6 +921,15 @@ mod tests {
         assert_eq!(service_message(&left), Some((-100, 11)));
         assert_eq!(service_message(&update("group", Some("uz"), "salom")), None);
         assert_eq!(service_message(&joined("private", json!([{"id": 5, "first_name": "Ali"}]))), None);
+    }
+
+    #[test]
+    fn old_welcomes_expire_new_ones_stay() {
+        let now = std::time::Instant::now();
+        let mut list =
+            vec![(1, now - WELCOME_KEEP - Duration::from_secs(1)), (2, now - Duration::from_secs(30)), (3, now)];
+        assert_eq!(expired(&mut list, now), [1]);
+        assert_eq!(list.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3]);
     }
 
     #[test]
