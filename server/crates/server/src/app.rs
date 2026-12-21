@@ -10,7 +10,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use tower_http::services::ServeDir;
-use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::auth::AuthConfig;
@@ -109,10 +108,29 @@ pub fn router(app: Arc<AppState>, config: &Config) -> Router {
         Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
         None => router = router.route("/", get(|| async { "KartaXona server ishlayapti. Holat: /health" })),
     }
-    // Telegram ichidagi brauzer sahifani uzoq keshlaydi: har ochilganda server bilan
-    // tekshirib olsin (o'zgarmagan fayl 304 bilan tez keladi), shunda yangi versiya darhol ko'rinadi.
-    router
-        .with_state(app)
-        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-cache")))
-        .layer(TraceLayer::new_for_http())
+    router.with_state(app).layer(axum::middleware::from_fn(cache_policy)).layer(TraceLayer::new_for_http())
+}
+
+/// Kesh siyosati. Telegram ichidagi brauzer sahifani uzoq keshlaydi, shuning uchun
+/// `index.html` va API har safar tekshiriladi (yangi versiya darhol ko'rinadi). Versiyali
+/// fayllar (`?v=...`) esa o'zgarmaydi: bir yil keshda turadi va qayta so'ralmaydi
+/// (har ochilishda ~50 ta so'rov uzoq serverga bormaydi). Versiyasiz rasm va shriftlar
+/// bir kun keshda turadi, keyin fonda yangilanadi.
+async fn cache_policy(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let path = req.uri().path().to_owned();
+    let versioned = req.uri().query().is_some_and(|q| q.split('&').any(|kv| kv.starts_with("v=")));
+    let mut res = next.run(req).await;
+    if res.headers().contains_key(header::CACHE_CONTROL) {
+        return res;
+    }
+    let ok = res.status().is_success();
+    let value = if ok && versioned && !path.ends_with(".html") && path != "/" {
+        "public, max-age=31536000, immutable"
+    } else if ok && (path.starts_with("/assets/") || path.starts_with("/fonts/")) {
+        "public, max-age=86400, stale-while-revalidate=604800"
+    } else {
+        "no-cache"
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    res
 }

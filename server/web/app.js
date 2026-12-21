@@ -95,7 +95,10 @@
   // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
   const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
   // Hamma karta rasmlarini oldindan yuklab qo'yamiz (o'yin boshlanguncha keshda bo'lsin).
+  // Karta rasmlari bosh sahifa chiqqandan keyin (yoki stolga kirganda) fonda yuklanadi:
+  // birinchi ekran ular bilan raqobatlashmasin. Bir marta.
   function preloadCards() {
+    if (window.__kxCards) return;
     const keep = (window.__kxCards = []);
     for (const r of RANKS) for (const su of "SHDC") { const im = new Image(); im.decoding = "async"; im.src = cardSrc(r + su); keep.push(im); }
   }
@@ -599,6 +602,7 @@
     }
     S.table = tbl;
     S.tableAt = Date.now();
+    preloadCards();
     store.set("table", tbl.code);
     if (S.busy && (tbl.rev > S.busy.rev || tbl.your_req >= S.busy.req)) S.busy = null;
     S.lastReq = Math.max(S.lastReq, tbl.your_req || 0);
@@ -2302,7 +2306,8 @@
     }).catch(() => {});
     render();
     if (initData()) connect();
-    setTimeout(preloadCards, 300);
+    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preloadCards), 1200);
+    if (document.readyState === "complete") later(); else addEventListener("load", later, { once: true });
   }
   // Faqat mahalliy sinov (?dev=...) uchun: skrinshot skriptlari holatni ko'ra oladi.
   if (query.get("dev")) window.KX_DEBUG = { S, render };

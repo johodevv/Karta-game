@@ -52,6 +52,8 @@ Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil i
 | `POST /telegram/webhook` | Telegram yangilanishlari. `X-Telegram-Bot-Api-Secret-Token` sarlavhasi tekshiriladi, noto‘g‘ri bo‘lsa 401. Bot o‘chiq bo‘lsa 404 |
 | `GET /` | `STATIC_DIR` bo‘lsa Mini App, bo‘lmasa qisqa matn |
 
+Kesh: sahifa (`/`, `*.html`) va API har safar tekshiriladi (`no-cache`), versiyali fayllar (`?v=...`) bir yil keshlanadi (`immutable`), versiyasiz `/assets/` va `/fonts/` bir kun. Shuning uchun fayl mazmuni o‘zgarsa uning `?v=` raqami oshirilishi kerak (`index.html`, `CARD_V`, `ART_V`).
+
 ## Telegram bot
 
 Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozlaydi, 5 martagacha qayta urinadi:
