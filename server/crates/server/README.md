@@ -65,6 +65,8 @@ Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozl
 
 Shaxsiy chatda bot har xabarga javob beradi. Guruhda (bot qo‘shilgan bo‘lsa) faqat unga qaratilgan xabarga: `/start`, `/play`, `/help` (boshqa botga atalmagan), `@bot` deb chaqirish yoki matnda «kartaxona» so‘zi («start kartaxona bot»). Guruhdagi javob o‘sha xabarga bog‘lanadi, tugma esa havola: `t.me/<bot>/<MINI_APP>` (guruhda `web_app` tugmasi ishlamaydi). Botga guruhdagi oddiy xabarlar kelishi uchun u guruhda admin bo‘lishi yoki BotFather’da Privacy o‘chiq bo‘lishi kerak; buyruq va `@bot` chaqiruvi har holda keladi.
 
+Guruhga yangi odam qo‘shilsa (`new_chat_members`, botlar hisobga olinmaydi) bot uni kutib oladi: o‘yin haqida qisqa tanishtiruv, Bura va Durakning qisqa qoidalari, boshlang‘ich sovg‘a (`WELCOME_BONUS`) va kundalik bonus, ikki tugma: «🃏 O‘ynash» (`t.me/<bot>/<MINI_APP>`) va «📜 Qoidalar» (`t.me/<bot>?start=help`, shaxsiy chatda to‘liq qoidalar). Til yangi kelganning `language_code` i bo‘yicha. Bir guruhda faqat oxirgi kutib olish xabari qoladi: yangisi chiqqach eskisi o‘chiriladi (bot admin bo‘lsa).
+
 Shaxsiy chatdagi javoblar:
 
 | Xabar | Javob |
@@ -72,6 +74,7 @@ Shaxsiy chatdagi javoblar:
 | `/start` | Salomlashish va «🃏 O‘ynash» tugmasi (Mini App) |
 | `/start join_AB23CD` | «Sizni AB23CD stoliga taklif qilishdi» va «Stolga qo‘shilish» tugmasi. Tugma Mini App’ni `?join=AB23CD` bilan ochadi |
 | `/help` | Qisqa yordam va tugma |
+| `/rules`, `/start help` | Bura va Durakning to‘liq qoidalari (Mini App’dagi matn) |
 | Boshqa matn | «Tugmani bosing» degan eslatma |
 
 Til Telegram’dagi `language_code` bo‘yicha: `ru` → rus, `uz` yoki noma’lum → o‘zbek, qolgani → ingliz. Xatolar jurnalga tokensiz yoziladi.

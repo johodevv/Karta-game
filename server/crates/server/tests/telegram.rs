@@ -48,6 +48,7 @@ async fn fake_telegram(calls: Calls) -> String {
                 json!({"status": status, "user": {"id": user}})
             }
             "savePreparedInlineMessage" => json!({"id": "prep1", "expiration_date": 1}),
+            "sendMessage" => json!({"message_id": 1000 + calls.lock().unwrap().len()}),
             _ => json!(true),
         };
         Json(json!({"ok": true, "result": result}))
@@ -175,6 +176,56 @@ async fn setup_webhook_and_start_reply() {
     assert_eq!(msg["reply_parameters"]["message_id"], 41);
     assert!(msg["text"].as_str().unwrap().starts_with("Salom, Vali!"));
     assert_eq!(msg["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+
+    // Guruhga yangi kelgan: kutib olish xabari, ikki tugma; keyingisida eskisi o'chiriladi.
+    let join = |id: i64, name: &str| {
+        json!({
+            "update_id": 10 + id,
+            "message": {"message_id": 50 + id, "chat": {"id": -100555, "type": "supergroup"},
+                        "from": {"id": id, "first_name": name},
+                        "new_chat_members": [{"id": id, "is_bot": false, "first_name": name, "language_code": "uz"}]}
+        })
+        .to_string()
+    };
+    let welcomes = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, b)| m == "sendMessage" && b["text"].as_str().is_some_and(|t| t.starts_with("👋")))
+            .map(|(_, b)| b.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &join(201, "Gani")).await.starts_with("HTTP/1.1 200"));
+    for _ in 0..50 {
+        if !welcomes().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let w = welcomes();
+    assert_eq!(w.len(), 1);
+    assert!(w[0]["text"].as_str().unwrap().starts_with("👋 Xush kelibsiz, Gani!"));
+    let kb = &w[0]["reply_markup"]["inline_keyboard"];
+    assert_eq!(kb[0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+    assert_eq!(kb[1][0]["url"], "https://t.me/KartaXonaTestBot?start=help");
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &join(202, "Hasan")).await.starts_with("HTTP/1.1 200"));
+    for _ in 0..50 {
+        if calls.lock().unwrap().iter().any(|(m, _)| m == "deleteMessage") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(welcomes().len(), 2);
+    let del = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(m, _)| m == "deleteMessage")
+        .map(|(_, b)| b.clone())
+        .expect("eskisi o'chdi");
+    assert_eq!(del["chat_id"], -100555);
+    assert!(del["message_id"].as_i64().unwrap() > 1000);
 
     // Buzilgan JSON ham 200: Telegram qayta-qayta yubormasin.
     let junk = http(addr, "POST", "/telegram/webhook", &header, "{oops").await;

@@ -5,7 +5,8 @@
 //! yuboradi. Shu sababli bir vaqtda ikki nusxa ishlasa ham ziddiyat yo'q.
 //! Token hech qachon jurnalga yozilmaydi.
 
-use std::sync::{Arc, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -70,6 +71,9 @@ pub struct Message {
     pub chat: Chat,
     pub from: Option<User>,
     pub text: Option<String>,
+    /// Guruhga yangi qo'shilganlar (xizmat xabari).
+    #[serde(default)]
+    pub new_chat_members: Vec<User>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +85,10 @@ pub struct Chat {
 
 #[derive(Debug, Deserialize)]
 pub struct User {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub is_bot: bool,
     #[serde(default)]
     pub first_name: String,
     pub language_code: Option<String>,
@@ -127,6 +135,101 @@ fn addressed_in_group(text: &str, bot: Option<&str>) -> bool {
     mention || squeezed.contains("kartaxona") || squeezed.contains("картахона")
 }
 
+/// Guruhga yangi qo'shilganlarni kutib olish: qisqa tanishtiruv, qoidalar,
+/// boshlang'ich sovg'a va ikki tugma («O'ynash», «Qoidalar»).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Welcome {
+    pub chat_id: i64,
+    pub text: String,
+    pub play: String,
+    pub rules: String,
+}
+
+fn thousands(n: i64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn welcome_for(update: &Update) -> Option<Welcome> {
+    let msg = update.message.as_ref()?;
+    if !matches!(msg.chat.kind.as_str(), "group" | "supergroup") {
+        return None;
+    }
+    let people: Vec<&User> = msg.new_chat_members.iter().filter(|u| !u.is_bot).collect();
+    let first = people.first()?;
+    let lang = Lang::from_code(first.language_code.as_deref());
+    let mut names: Vec<String> = people
+        .iter()
+        .take(3)
+        .map(|u| u.first_name.trim().chars().take(32).collect::<String>())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let more = people.len().saturating_sub(3);
+    if more > 0 {
+        names.push(match lang {
+            Lang::Uz => format!("yana {more} kishi"),
+            Lang::Ru => format!("ещё {more}"),
+            Lang::En => format!("{more} more"),
+        });
+    }
+    let who = names.join(", ");
+    let bonus = thousands(crate::bank::WELCOME_BONUS);
+    let text = match lang {
+        Lang::Uz => format!(
+            "👋 Xush kelibsiz{}!\n\n\
+             🃏 Bu yerda KartaXona: Bura va Durak to‘g‘ridan-to‘g‘ri Telegram ichida, hech narsa o‘rnatish shart emas.\n\n\
+             📜 Qisqacha qoidalar\n\
+             • Bura: 36 karta, har kimga 4 tadan. Bir mastdan 1–4 karta yuriladi, hammasini yopgan yurishni oladi. \
+             Ochko: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Kam ochko olgan jarima oladi, jarima chegarasiga yetgan chiqadi.\n\
+             • Durak: har kimga 6 tadan. Hujumga kelgan kartani kattarog‘i yoki kozir bilan yopasiz, yopolmasangiz olasiz. \
+             Oxirida kartasi qolgan — durak.\n\n\
+             🎁 Birinchi kirishda {bonus} tanga sovg‘a, har kuni bonus va vazifalar uchun qo‘shimcha tanga.\n\
+             👥 Bot bilan mashq qiling yoki do‘stlaringiz bilan stol oching.\n\n\
+             👇 Boshlash uchun tugmani bosing:",
+            comma(&who)
+        ),
+        Lang::Ru => format!(
+            "👋 Добро пожаловать{}!\n\n\
+             🃏 Здесь KartaXona: Бура и Дурак прямо в Telegram, ничего устанавливать не нужно.\n\n\
+             📜 Коротко о правилах\n\
+             • Бура: 36 карт, каждому по 4. Ходят 1–4 картами одной масти, кто побил все — забирает ход. \
+             Очки: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Мало очков — штраф, дошёл до лимита — выбыл.\n\
+             • Дурак: каждому по 6. Бейте карту старшей той же масти или козырем, не можете — забираете. \
+             Последний с картами — дурак.\n\n\
+             🎁 При первом входе {bonus} монет в подарок, каждый день бонус и монеты за задания.\n\
+             👥 Тренируйтесь с ботом или откройте стол с друзьями.\n\n\
+             👇 Нажмите кнопку, чтобы начать:",
+            comma(&who)
+        ),
+        Lang::En => format!(
+            "👋 Welcome{}!\n\n\
+             🃏 This is KartaXona: Bura and Durak right inside Telegram, nothing to install.\n\n\
+             📜 Rules in short\n\
+             • Bura: 36 cards, 4 each. Play 1–4 cards of one suit; whoever beats them all takes the lead. \
+             Points: A 11, 10 10, K 4, Q 3, J 2. Few points give penalties; reach the limit and you are out.\n\
+             • Durak: 6 cards each. Beat a card with a higher one of its suit or a trump, otherwise take it. \
+             The last one holding cards is the fool.\n\n\
+             🎁 {bonus} coins on your first visit, a daily bonus and coins for tasks.\n\
+             👥 Practise with a bot or open a table with friends.\n\n\
+             👇 Tap the button to start:",
+            comma(&who)
+        ),
+    };
+    let (play, rules) = match lang {
+        Lang::Uz => ("🃏 O‘ynash", "📜 Qoidalar"),
+        Lang::Ru => ("🃏 Играть", "📜 Правила"),
+        Lang::En => ("🃏 Play", "📜 Rules"),
+    };
+    Some(Welcome { chat_id: msg.chat.id, text, play: play.into(), rules: rules.into() })
+}
+
 /// Kelgan xabarga javob. Shaxsiy chatda har xabarga, guruhda faqat botga
 /// qaratilgan xabarga ([`addressed_in_group`]). `bot` — botning `@` siz nomi.
 pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
@@ -144,6 +247,8 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
     let name: String = msg.from.as_ref().map(|u| u.first_name.trim()).unwrap_or("").chars().take(32).collect();
     let (cmd, arg) = first_word(text);
     let cmd = cmd.split('@').next().unwrap_or("").to_lowercase();
+    // Kutib olish xabaridagi «Qoidalar» tugmasi botni `/start help` bilan ochadi: to'liq qoidalar.
+    let cmd = if cmd == "/start" && arg.eq_ignore_ascii_case("help") { "/rules".to_string() } else { cmd };
     // Guruhda «/help» dan boshqa har qanday chaqiruvga salom va «O'ynash» tugmasi.
     let cmd = if group && cmd != "/help" { "/start" } else { cmd.as_str() };
     let arg = if group && !text.trim_start().starts_with('/') { "" } else { arg };
@@ -186,6 +291,7 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
                 None,
             ),
         },
+        "/rules" => (rules_text(lang), play, None),
         "/help" => (
             match lang {
                 Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki Durakni tanlang.\n3. «Bot bilan» — darhol mashq. «Do‘stlar bilan» — stol ochib, havolani do‘stingizga yuboring.\n\nKartani bosib tanlaysiz va stolga surasiz (yoki o‘ng pastdagi tugmani bosasiz).",
@@ -226,6 +332,16 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
     };
     let reply_to = group.then_some(msg.message_id).filter(|&id| id > 0);
     Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), join, tour, reply_to })
+}
+
+/// To'liq qoidalar (Mini App'dagi «Qoidalar» bilan bir xil matn).
+fn rules_text(lang: Lang) -> String {
+    match lang {
+        Lang::Uz => "📜 Bura\n\n36 karta, har kimga 4 tadan. Kozir — ochilgan karta, u dastaning ostida turadi.\n\nYuruvchi 1–4 ta bir mastli karta tashlaydi. Qolganlar shuncha karta bilan javob beradi: hammasini yopsa yurish ularniki, yopolmasa kartalarni yopiq yoki ochiq tashlaydi.\n\nKartalar kuchi: 6, 7, 8, 9, J, Q, K, 10, A. Ochko: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Jami 120.\n\nTarqatish oxirida kam ochko jarima beradi. 2 kishida: 0 ochko — 6, 1–30 — 4, 31–59 — 2 jarima. 3–4 kishida chegaralar 20 va 39. 60:60 durangda jarima yo‘q, keyingi yutqazganga +4. Jarima chegaraga yetgan o‘yinchi chiqadi, oxirgi qolgan g‘olib.\n\nKombinatsiyalar bilan navbatsiz yurish mumkin: Bura (to‘rtta kozir), Molodka (kozir bo‘lmagan bir mastdan to‘rt karta), Moskva (kozir tuzi bilan uchta tuz), tuz va o‘nliklar (to‘rttalasi A yoki 10). Kombinatsiya chiqqanda hamma ogohlantiriladi va kartalar 2 soniyadan keyin o‘zi yuriladi.\n\n📜 Durak\n\n36 karta, har kimga 6 tadan. Kozir — dastaning ostidagi ochiq karta.\n\nHujumchi bir yoki bir xil qiymatli bir nechta karta qo‘yadi. Himoyachi har birini o‘sha mastdagi kattaroq karta yoki kozir bilan yopadi, yopolmasa hammasini oladi.\n\nBoshqalar stolda bor qiymatdagi kartalarni qo‘shishi mumkin. Birinchi hujumda 5 tagacha, keyin 6 tagacha.\n\nHamma yopilsa «Bito»: kartalar chiqadi va himoyachi hujum qiladi. Dasta tugagach kartasi tugagan o‘yinchi chiqadi. Oxirida kartasi qolgan — durak.",
+        Lang::Ru => "📜 Бура\n\n36 карт, каждому по 4. Козырь — открытая карта под колодой.\n\nХодящий кладёт 1–4 карты одной масти. Остальные отвечают тем же числом карт: побил все — ход его, не побил — сбрасывает.\n\nСтаршинство: 6, 7, 8, 9, J (валет), Q (дама), K (король), 10, A (туз). Очки: A — 11, 10 — 10, K — 4, Q — 3, J — 2. Всего 120.\n\nВ конце раздачи малое число очков даёт штраф. Вдвоём: 0 очков — 6, 1–30 — 4, 31–59 — 2. Втроём и вчетвером границы 20 и 39. При 60:60 штрафа нет, следующему проигравшему +4. Достигший лимита выбывает, последний оставшийся побеждает.\n\nС комбинацией можно ходить вне очереди: Бура (четыре козыря), Молодка (четыре карты одной некозырной масти), Москва (три туза с козырным), тузы и десятки (все четыре — A или 10). Всех предупреждают, и через 2 секунды карты ходят сами.\n\n📜 Дурак\n\n36 карт, каждому по 6. Козырь — открытая карта под колодой.\n\nАтакующий кладёт карту или несколько одного достоинства. Защитник бьёт каждую старшей картой той же масти или козырем, иначе забирает все.\n\nОстальные подкидывают карты достоинств, что есть на столе. В первом ходе до 5, потом до 6.\n\nЕсли всё побито — «Бито», и защитник атакует. Когда колода кончилась, вышедший без карт выбывает. Последний с картами — дурак.",
+        Lang::En => "📜 Bura\n\n36 cards, 4 each. Trump is the face-up card under the deck.\n\nThe leader plays 1–4 cards of one suit. Others answer with as many cards: beat them all and the trick is yours, otherwise discard.\n\nRank: 6, 7, 8, 9, J, Q, K, 10, A. Points: A 11, 10 10, K 4, Q 3, J 2. 120 in total.\n\nLow points at the end of a deal give penalties. Two players: 0 points — 6, 1–30 — 4, 31–59 — 2. With 3–4 players the bounds are 20 and 39. A 60:60 draw gives no penalty but adds 4 to the next loser. Reaching the limit knocks you out; the last player left wins.\n\nWith a combination you may lead out of turn: Bura (four trumps), Molodka (four cards of one non-trump suit), Moskva (three aces with the trump ace), aces and tens (all four are A or 10). Everyone is warned and the cards are played automatically after 2 seconds.\n\n📜 Durak\n\n36 cards, 6 each. Trump is the face-up card under the deck.\n\nThe attacker plays one card or several of the same rank. The defender beats each with a higher card of the suit or a trump, otherwise takes them all.\n\nOthers may throw in ranks already on the table: up to 5 in the first attack, then up to 6.\n\nWhen everything is beaten it is «Done» and the defender attacks next. Once the deck is gone, players without cards are out. The last one holding cards is the durak.",
+    }
+    .to_string()
 }
 
 fn comma(name: &str) -> String {
@@ -279,12 +395,21 @@ pub struct Telegram {
     http: reqwest::Client,
     secret: String,
     username: RwLock<Option<String>>,
+    /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
+    /// guruh bir xil xabarlar bilan to'lib ketmasin.
+    welcomes: Mutex<HashMap<i64, i64>>,
 }
 
 impl Telegram {
     pub fn new(config: TelegramConfig) -> Arc<Telegram> {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("HTTP mijoz");
-        Arc::new(Telegram { secret: webhook_secret(&config.token), config, http, username: RwLock::new(None) })
+        Arc::new(Telegram {
+            secret: webhook_secret(&config.token),
+            config,
+            http,
+            username: RwLock::new(None),
+            welcomes: Mutex::default(),
+        })
     }
 
     pub fn secret(&self) -> &str {
@@ -472,6 +597,10 @@ impl Telegram {
 
     pub async fn handle(&self, update: Update) {
         let bot = self.username();
+        if let Some(w) = welcome_for(&update) {
+            self.welcome(bot.as_deref(), w).await;
+            return;
+        }
         let Some(reply) = reply_for(&update, bot.as_deref()) else { return };
         let button = match reply.reply_to {
             // Guruhda Mini App faqat havola orqali ochiladi: t.me/<bot>/<app>.
@@ -525,6 +654,38 @@ impl Telegram {
             )
             .await?;
         result.get("id").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "javobda id yo'q".to_string())
+    }
+
+    async fn welcome(&self, bot: Option<&str>, w: Welcome) {
+        let Some(bot) = bot else { return };
+        let play = match self.config.mini_app.as_deref() {
+            Some(app) => format!("https://t.me/{bot}/{app}"),
+            None => format!("https://t.me/{bot}?start=play"),
+        };
+        let body = json!({
+            "chat_id": w.chat_id,
+            "text": w.text,
+            "link_preview_options": {"is_disabled": true},
+            "reply_markup": {"inline_keyboard": [
+                [{"text": w.play, "url": play}],
+                [{"text": w.rules, "url": format!("https://t.me/{bot}?start=help")}],
+            ]},
+        });
+        let sent = match self.call("sendMessage", body).await {
+            Ok(m) => m.get("message_id").and_then(Value::as_i64),
+            Err(e) => {
+                tracing::warn!(error = %e, "kutib olish xabari yuborilmadi");
+                return;
+            }
+        };
+        let old = match sent {
+            Some(id) => self.welcomes.lock().expect("qulf").insert(w.chat_id, id),
+            None => None,
+        };
+        if let Some(old) = old {
+            // Bot admin bo'lmasa o'chira olmaydi: unda eski xabar qoladi, xato emas.
+            let _ = self.call("deleteMessage", json!({"chat_id": w.chat_id, "message_id": old})).await;
+        }
     }
 
     /// Guruh uchun tugma havolasi: Mini App qisqa nomi bo'lsa ilovaning o'zi
@@ -684,6 +845,53 @@ mod tests {
             b["result"]["reply_markup"]["inline_keyboard"][0][0]["url"],
             "https://t.me/b/play?startapp=join_AB23CD"
         );
+    }
+
+    fn joined(chat: &str, members: Value) -> Update {
+        serde_json::from_value(json!({
+            "update_id": 2,
+            "message": {"message_id": 9, "chat": {"id": -100, "type": chat},
+                        "from": {"id": 1, "first_name": "Admin"}, "new_chat_members": members}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn newcomers_are_welcomed_in_their_language() {
+        let w = welcome_for(&joined(
+            "supergroup",
+            json!([{"id": 5, "is_bot": false, "first_name": "Ali", "language_code": "uz"}]),
+        ))
+        .unwrap();
+        assert_eq!(w.chat_id, -100);
+        assert!(w.text.starts_with("👋 Xush kelibsiz, Ali!"), "{}", w.text);
+        assert!(w.text.contains("Bura") && w.text.contains("Durak") && w.text.contains("5 000 tanga"));
+        assert_eq!((w.play.as_str(), w.rules.as_str()), ("🃏 O‘ynash", "📜 Qoidalar"));
+        let w = welcome_for(&joined("group", json!([{"id": 6, "first_name": "Ivan", "language_code": "ru"}]))).unwrap();
+        assert!(w.text.starts_with("👋 Добро пожаловать, Ivan!"));
+        let many = json!([
+            {"id": 1, "first_name": "A"}, {"id": 2, "first_name": "B"}, {"id": 3, "first_name": "C"},
+            {"id": 4, "first_name": "D"}, {"id": 5, "first_name": "E", "is_bot": true}
+        ]);
+        assert!(welcome_for(&joined("group", many))
+            .unwrap()
+            .text
+            .starts_with("👋 Xush kelibsiz, A, B, C, yana 1 kishi!"));
+        assert_eq!(welcome_for(&joined("group", json!([{"id": 7, "is_bot": true, "first_name": "Bot"}]))), None);
+        assert_eq!(welcome_for(&joined("private", json!([{"id": 8, "first_name": "X"}]))), None);
+        assert_eq!(welcome_for(&update("group", Some("uz"), "salom")), None);
+        assert_eq!(thousands(5000), "5 000");
+        assert_eq!(thousands(1234567), "1 234 567");
+        assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn start_help_opens_rules() {
+        let r = reply_for(&update("private", Some("uz"), "/start help"), None).unwrap();
+        assert!(r.text.starts_with("📜 Bura"), "{}", r.text);
+        assert!(r.text.contains("Molodka") && r.text.contains("durak"));
+        let r = reply_for(&update("private", Some("ru"), "/rules"), None).unwrap();
+        assert!(r.text.starts_with("📜 Бура"));
     }
 
     #[test]
