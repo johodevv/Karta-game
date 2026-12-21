@@ -686,7 +686,13 @@ impl TableState {
                 hold = Some(hold.map_or(until, |h| h.max(until)));
             }
         }
-        self.bot_at = any_bot.then(|| (now + self.timing.bot_delay).max(hold.unwrap_or(now)));
+        // Bot «o'ylaydi»: har yurishda biroz boshqa vaqt (jonli o'yinchidek), testlarda (qisqa vaqt) yo'q.
+        let think = if self.timing.bot_delay >= Duration::from_millis(300) {
+            self.timing.bot_delay + Duration::from_millis(rand::rng().random_range(0..700))
+        } else {
+            self.timing.bot_delay
+        };
+        self.bot_at = any_bot.then(|| (now + think).max(hold.unwrap_or(now)));
         let humans: Vec<usize> = pending.iter().copied().filter(|&s| !self.server_drives(s)).collect();
         // Bot bilan mashqda hech kim kutmaydi: odamning vaqti cheklanmaydi va
         // server uning o'rniga o'zi yurmaydi.

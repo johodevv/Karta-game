@@ -593,7 +593,9 @@ svg { display: block; }
 .two { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---------- yotiq ekran (telefon yon tomonga) ---------- */
-html.land { --ch: min(calc(38 * var(--vh)), calc(16 * var(--vw)), 190px); --th: min(calc(28 * var(--vh)), calc(13 * var(--vw)), 150px); }
+html.land { --ch: min(calc(39 * var(--vh)), calc(16.5 * var(--vw)), 190px); --th: min(calc(30 * var(--vh)), calc(13.5 * var(--vw)), 155px); }
+  /* qo'l: chapdagi o'yinchi yozuvi va o'ngdagi tugmalar orasida, ularning ustiga chiqmaydi */
+  html.land .hand { left: calc(var(--safe-l) + 118px); right: calc(min(calc(22 * var(--vw)), 190px) + 18px + var(--safe-r)); width: auto; max-width: none; transform: none; }
   html.land .home .brand { width: min(calc(62 * var(--vw)), 560px, calc((calc(100 * var(--vh)) - 236px) * 4)); }
   html.land .home .main { margin: 6px 0; gap: 12px; }
   html.land .home .gamesw { position: absolute; top: calc(10px + var(--sys-t) - var(--safe-t)); /* .home-top ga nisbatan: Telegram tugmalari surgan joyni qaytaradi */ left: 50%; transform: translateX(-50%); }
@@ -743,7 +745,6 @@ html.land .admin .stats { grid-template-columns: repeat(4, 1fr); }
 .sheet { animation: sheetIn .3s cubic-bezier(.2,.9,.3,1.2) both; }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(16px) scale(.94); } }
 /* Bura: qo'l tugaganda g'olib kartalari porlaydi, keyin olib ketiladi */
-.stack.past { transition: opacity .45s ease; }
 /* Olingan qo'l to'liq ko'rinib turadi, keyin g'olib tomonga olib ketiladi va stol bo'shaydi. */
 html:not([data-sweep="show"]) .stack.past { opacity: 0; transition: none; }
 .stack .lay.win .tcard { animation: winGlow 1.2s ease-in-out infinite; }
@@ -861,9 +862,15 @@ html.narrow .lobby .foot .btn.lbl span { display: none; }
 html.port .home .icons .it { width: 54px; font-size: 9.5px; line-height: 1.1; text-align: center; }
   html.port .home .icons .grp { gap: 4px; justify-content: center; }
 /* Karta qalinroq ko'rinsin: pastki qirra (karton qalinligi) va aniq soya. */
-.card:not(.back) { border: 1px solid #00000026; box-shadow: 0 2px 0 #cfc6b4, 0 3px 0 #a89f8c, 0 8px 18px #0008; }
-.hand .card.sel { box-shadow: 0 0 0 3px #ffc93c, 0 0 22px #ffc93ccc, 0 3px 0 #a89f8c; }
-.fx-throw > .card { box-shadow: 0 2px 0 #cfc6b4, 0 3px 0 #a89f8c; }
+.card:not(.back) { border: 1px solid #0000002e; box-shadow: 0 1px 0 #e4ddcf, 0 1px 3px #0007, 0 7px 16px #0008; }
+/* yupqa yaltiroq qatlam: karta qog'ozdek, tekis rasm emas */
+.card:not(.back)::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(135deg, #ffffff38 0%, #ffffff00 38%, #ffffff00 70%, #0000000d 100%); box-shadow: inset 0 0 0 1px #ffffff80; }
+.hand .card.sel { box-shadow: 0 0 0 3px #ffc93c, 0 0 22px #ffc93ccc, 0 7px 16px #0008; }
+.fx-throw .flip3d { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
+.fx-throw .flip3d > .fc, .fx-throw .flip3d > .bc { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.fx-throw .flip3d > .bc { transform: rotateY(180deg); }
+.fx-throw > .card { box-shadow: 0 1px 0 #e4ddcf, 0 1px 3px #0007; }
 
 /* ---------- doim yotiq: telefon tik bo'lsa ilova 90° burib chiziladi (screen.js) ---------- */
 html.rot { --safe-t: var(--sx-t, 0px); --safe-b: var(--sx-b, 0px); --safe-l: var(--sx-l, 0px); --safe-r: var(--sx-r, 0px);

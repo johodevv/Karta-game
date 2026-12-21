@@ -85,14 +85,21 @@
     const key = el.dataset.c;
     const now = performance.now();
     const cur = key && thrown.get(key);
-    if (cur && cur.end > now) { hideUntil(el, cur.end - now); return; }
+    if (cur && cur.end > now) {
+      // Qayta chizildi: yangi element ham uchish tugaguncha yashirin, tagiga kirishi ham davom etadi.
+      if (cur.off) { hideUntil(el, cur.slideAt - now); slideIn(el, cur.off, Math.max(0, cur.slideAt - now)); }
+      else hideUntil(el, cur.end - now);
+      return;
+    }
     const to = rectOf(el);
     if (!visible(from) || !visible(to)) return;
     const dur = opts.dur || 460, delay = opts.delay || 0;
     const box = document.createElement("div");
     box.className = "fx-card fx-throw";
-    box.innerHTML = el.outerHTML;
-    const c = box.firstElementChild;
+    // Raqib kartasi yopiq holda uchadi va havoda ochiladi (yopiq tashlashda ochilmaydi).
+    const flip = !!opts.flip && !el.classList.contains("back");
+    box.innerHTML = flip ? `<div class="flip3d"><div class="fc">${el.outerHTML}</div><div class="bc"><div class="card back"></div></div></div>` : el.outerHTML;
+    const c = flip ? box.querySelector(".fc > .card") : box.firstElementChild;
     c.classList.remove("enter", "target", "drop", "a", "d");
     c.removeAttribute("data-c");
     // Yakuniy burilish: kartaning o'zi (Durak «d») va Bura qatlami (.lay) burilishi.
@@ -104,22 +111,44 @@
     const b = center(to), a = center(from);
     Object.assign(box.style, { left: b.x - w / 2 + "px", top: b.y - h / 2 + "px", width: w + "px", height: h + "px" });
     c.style.cssText = "width:100%;height:100%;margin:0";
+    if (flip) box.querySelector(".bc > .card").style.cssText = "width:100%;height:100%;margin:0";
     fxLayer().appendChild(box);
     const s0 = Math.max(0.35, Math.min(1.6, from.width / w));
     const spin = opts.rot ?? (a.x < b.x ? -10 : 10);
     const mx = (a.x - b.x) * 0.35, my = (a.y - b.y) * 0.35 - h * 0.35;
-    const end = now + dur + delay;
-    if (key) thrown.set(key, { end, box });
+    // Tagiga kiradigan karta (Burada yopgan javob): yonginaga tushadi, keyin ustki kartalar tagiga suriladi.
+    // Shunda u hech qachon ustki kartalar ustida ko'rinmaydi.
+    const off = opts.under ? { x: -w * 0.55, y: -h * 0.3 } : null;
+    const ox = off ? off.x : 0, oy = off ? off.y : 0;
+    const end = now + dur + delay + (off ? SLIDE : 0);
+    if (key) thrown.set(key, { end, box, off, slideAt: now + dur + delay });
     hideUntil(el, dur + delay);
+    if (off) slideIn(el, off, dur + delay);
     const anim = box.animate([
       { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s0}) rotate(0deg)`, opacity: opts.fade ? 0 : 1, filter: "drop-shadow(0 6px 8px #0008)" },
       { offset: 0.45, transform: `translate(${mx}px, ${my}px) scale(1.18) rotate(${spin}deg)`, opacity: 1, filter: "drop-shadow(0 22px 18px #0007)" },
-      { offset: 0.85, transform: `translate(0, 0) scale(.97) rotate(${endRot}deg)`, filter: "drop-shadow(0 4px 6px #0009)" },
-      { transform: `translate(0, 0) scale(1) rotate(${endRot}deg)`, opacity: 1, filter: "drop-shadow(0 4px 8px #0008)" },
+      { offset: 0.85, transform: `translate(${ox}px, ${oy}px) scale(.97) rotate(${endRot - (off ? 6 : 0)}deg)`, filter: "drop-shadow(0 4px 6px #0009)" },
+      { transform: `translate(${ox}px, ${oy}px) scale(1) rotate(${endRot - (off ? 6 : 0)}deg)`, opacity: 1, filter: "drop-shadow(0 4px 8px #0008)" },
     ], { duration: dur, delay, easing: "cubic-bezier(.25,.7,.3,1)", fill: "both" });
+    if (flip) {
+      box.firstElementChild.animate([
+        { transform: "perspective(800px) rotateY(180deg)" },
+        { offset: 0.2, transform: "perspective(800px) rotateY(180deg)" },
+        { offset: 0.6, transform: "perspective(800px) rotateY(0deg)" },
+        { transform: "perspective(800px) rotateY(0deg)" },
+      ], { duration: dur, delay, easing: "ease-in-out", fill: "both" });
+    }
     const done = () => { box.remove(); if (key && thrown.get(key)?.box === box) thrown.delete(key); };
     anim.onfinish = done;
     setTimeout(done, dur + delay + 300);
+  }
+  // Tagiga surilish: karta yonidan ustki kartalar ostiga kiradi (stol qatlamida, shuning uchun ular ostida).
+  const SLIDE = 340;
+  function slideIn(el, off, delay) {
+    el.animate([
+      { transform: `translate(${off.x}px, ${off.y}px) rotate(-6deg)` },
+      { transform: "none" },
+    ], { duration: SLIDE, delay, easing: "cubic-bezier(.3,.6,.2,1)", fill: "backwards" });
   }
   // Haqiqiy kartani uchish tugaguncha yashirish (render DOM ni almashtirsa ham, yangisi ham yashirinadi).
   function hideUntil(el, ms) {
@@ -235,7 +264,8 @@
       drops.delete(key);
       const seat = el.closest("[data-seat-of]")?.dataset.seatOf ?? lost.find((k) => k !== String(ctx.you));
       const from = fromHand || (seat != null ? seatRect(seat) : null);
-      if (from) { throwIn(el, from, { delay: flew * 60, fade: !fromHand }); flew++; }
+      const under = !!el.closest(".lay.under");
+      if (from) { throwIn(el, from, { delay: flew * 60, fade: !fromHand, flip: !fromHand, under }); flew++; }
     }
 
     // 2. Stoldan yo'qolgan kartalar: olgan o'yinchiga yoki chiqindiga (Durakda «Bito»).
