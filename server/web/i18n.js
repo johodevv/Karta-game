@@ -1,6 +1,7 @@
 // KartaXona Mini App matnlari. Kalit topilmasa inglizcha, u ham bo'lmasa kalitning o'zi chiqadi.
 window.I18N = {
   uz: {
+    online: "Onlayn", lobby_tables: "Stollar", lobby_rating: "Reyting", create_title: "Stol ochish", only_friends: "Faqat do‘stlar", only_friends_hint: "Stolga faqat havola bilan kiriladi", quick_game: "Tez o‘yin", play: "O‘ynash", rotate_tip: "Telefonni yotqizing: stol kattaroq ko‘rinadi", pause_title: "Menyu", to_menu: "Menyuga", cancel: "Bekor", oops_beat: "Bu karta bilan yopib bo‘lmaydi", oops_throw: "Bu kartani qo‘shib bo‘lmaydi", oops_lead: "Bir xil qiymatdagi kartalar bilan yuring", oops_wait: "Hozir navbat sizda emas", waiting_players: "O‘yinchilar kutilmoqda", won_title: "G‘alaba sizda!", lang_btn: "Til", players_n: "{n} kishi", pairs: "2×2", drag_hint: "Kartani stolga suring yoki bosing",
     league: "Liga",
     tours: "Turnirlar", tour_new: "Turnir ochish", tour_official: "Rasmiy", tour_private: "Yopiq",
     tours_empty: "Hozircha turnir yo‘q. O‘zingiz oching va do‘stlaringizni chaqiring!",
@@ -182,6 +183,7 @@ window.I18N = {
     rules_durak: "36 karta, har kimga 6 tadan. Kozir — dastaning ostidagi ochiq karta.\n\nHujumchi bir yoki bir xil qiymatli bir nechta karta qo‘yadi. Himoyachi har birini o‘sha mastdagi kattaroq karta yoki kozir bilan yopadi, yopolmasa hammasini oladi.\n\nBoshqalar stolda bor qiymatdagi kartalarni qo‘shishi mumkin. Birinchi hujumda 5 tagacha, keyin 6 tagacha.\n\nHamma yopilsa «Bito»: kartalar chiqadi va himoyachi hujum qiladi. Dasta tugagach kartasi tugagan o‘yinchi chiqadi. Oxirida kartasi qolgan — durak."
   },
   ru: {
+    online: "Онлайн", lobby_tables: "Столы", lobby_rating: "Рейтинг", create_title: "Создать стол", only_friends: "Только друзья", only_friends_hint: "Вход только по ссылке", quick_game: "Быстрая игра", play: "Играть", rotate_tip: "Поверните телефон: стол будет крупнее", pause_title: "Меню", to_menu: "В меню", cancel: "Отмена", oops_beat: "Этой картой не покрыть", oops_throw: "Эту карту нельзя подкинуть", oops_lead: "Ходите картами одного достоинства", oops_wait: "Сейчас не ваш ход", waiting_players: "Поиск игроков", won_title: "Победа за вами!", lang_btn: "Язык", players_n: "{n} игрока", pairs: "2×2", drag_hint: "Перетащите карту на стол или нажмите",
     league: "Лига",
     tours: "Турниры", tour_new: "Создать турнир", tour_official: "Официальный", tour_private: "Закрытый",
     tours_empty: "Турниров пока нет. Создайте свой и позовите друзей!",
@@ -363,6 +365,7 @@ window.I18N = {
     rules_durak: "36 карт, каждому по 6. Козырь — открытая карта под колодой.\n\nАтакующий кладёт карту или несколько одного достоинства. Защитник бьёт каждую старшей картой той же масти или козырем, иначе забирает все.\n\nОстальные подкидывают карты достоинств, что есть на столе. В первом ходе до 5, потом до 6.\n\nЕсли всё побито — «Бито», и защитник атакует. Когда колода кончилась, вышедший без карт выбывает. Последний с картами — дурак."
   },
   en: {
+    online: "Online", lobby_tables: "Tables", lobby_rating: "Rating", create_title: "Create table", only_friends: "Friends only", only_friends_hint: "Join by link only", quick_game: "Quick game", play: "Play", rotate_tip: "Turn your phone: the table gets bigger", pause_title: "Menu", to_menu: "To menu", cancel: "Cancel", oops_beat: "This card can't beat it", oops_throw: "You can't add this card", oops_lead: "Lead with cards of one rank", oops_wait: "It's not your turn", waiting_players: "Waiting for players", won_title: "You won!", lang_btn: "Language", players_n: "{n} players", pairs: "2×2", drag_hint: "Drag a card to the table or tap it",
     league: "League",
     tours: "Tournaments", tour_new: "Create a tournament", tour_official: "Official", tour_private: "Private",
     tours_empty: "No tournaments yet. Create one and invite your friends!",

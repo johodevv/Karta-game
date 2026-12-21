@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KartaXona: dizayn asoslari</title>
+  <link rel="stylesheet" href="app.css?v=6">
+  <style>
+    body { overflow: auto; }
+    .ds { max-width: 1100px; margin: 0 auto; padding: 24px 18px 60px; display: flex; flex-direction: column; gap: 22px; }
+    .ds h1 { font-size: 26px; } .ds h2 { font-size: 20px; margin-bottom: 8px; }
+    .ds .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+    .ds .item { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
+    .ds .item small { color: var(--muted); }
+    .ds .logo-box { background: url("assets/wood.webp") center/cover; border-radius: 14px; padding: 14px; width: 100%; }
+    .ds .logo-box svg { width: 100%; height: auto; display: block; }
+    .ds .tbl { width: 100%; aspect-ratio: 16/8; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 4px 12px #0008; }
+    .ds .back { width: 96px; aspect-ratio: 240/349; border-radius: 8px; background-size: cover; box-shadow: 0 3px 8px #0009; }
+    .ds .row-i { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .ds .mas { width: 110px; height: 110px; border-radius: 50%; background: #2a1a0c; border: 4px solid #c58d2c; padding: 8px; }
+    .ds .mas svg { width: 100%; height: 100%; }
+    .ds .badge-box svg { width: 220px; height: 220px; }
+    .ds .sw { width: 64px; height: 44px; border-radius: 8px; border: 1px solid #0006; }
+  </style>
+</head>
+<body>
+  <div class="ds" id="ds"></div>
+  <script src="art.js?v=6"></script>
+  <script>
+    const A = window.ART;
+    A.apply();
+    const names = { tulki: "1. Tulki", lochin: "2. Lochin", minor: "3. Kalta minor", qalqon: "4. Qalqon (bot logosidan)" };
+    const icons = Object.keys(A.ICONS).map((k) => `<div class="item"><span class="rbtn">${A.icon(k)}</span><small>${k}</small></div>`).join("");
+    document.getElementById("ds").innerHTML = `
+      <h1>KartaXona: dizayn asoslari</h1>
+      <section class="frame pad"><h2>Logo variantlari</h2><div class="grid">
+        ${Object.keys(names).map((k) => `<div class="item"><div class="logo-box">${A.logo(k)}</div><small>${names[k]}</small></div>`).join("")}
+      </div></section>
+      <section class="frame pad"><h2>Maskotlar va dumaloq nishon</h2><div class="row-i">
+        ${Object.keys(names).map((k) => `<div class="item"><div class="mas">${A.mascot(k)}</div><small>${names[k]}</small></div>`).join("")}
+        <div class="item badge-box">${A.logoBadge("qalqon")}<small>Nishon: qalqon</small></div>
+        <div class="item badge-box">${A.logoBadge("tulki")}<small>Nishon: tulki</small></div>
+      </div></section>
+      <section class="frame pad"><h2>Stollar (1-si standart va tekin, qolganlari do‘kon uchun)</h2><div class="grid">
+        ${A.TABLES.map((t, i) => `<div class="item"><div class="tbl" style="background-image:${A.tableUrl(t.id)}"></div><small>${i + 1}. ${t.id}${i ? "" : " — standart"}</small></div>`).join("")}
+      </div></section>
+      <section class="frame pad"><h2>Karta orqa tomonlari</h2><div class="row-i">
+        ${A.BACKS.map((b, i) => `<div class="item"><div class="back" style="background-image:${A.backUrl(b.id)}"></div><small>${i + 1}. ${b.id}${i ? "" : " — standart"}</small></div>`).join("")}
+      </div></section>
+      <section class="frame pad"><h2>Tugmalar</h2><div class="row-i">
+        <button class="pill">Bot bilan o‘ynash</button><button class="btn green">Stol ochish</button><button class="btn gold">Yurish</button>
+        <button class="btn red">Olaman</button><button class="btn ghost">Ortga</button>
+        <span class="chip">${'<i class="coin"></i>'} 12 500</span>
+      </div><div class="row-i" style="margin-top:12px">${icons}</div></section>
+      <section class="frame pad"><h2>Ranglar</h2><div class="row-i">
+        ${["#160e08", "#2a1a0c", "#f1ce79", "#c58d2c", "#3f8a2a", "#2b6f70", "#c0563f", "#f0e0b5"].map((c) => `<div class="item"><div class="sw" style="background:${c}"></div><small>${c}</small></div>`).join("")}
+      </div></section>`;
+  </script>
+</body>
+</html>
