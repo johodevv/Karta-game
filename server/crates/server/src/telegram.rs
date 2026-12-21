@@ -74,6 +74,8 @@ pub struct Message {
     /// Guruhga yangi qo'shilganlar (xizmat xabari).
     #[serde(default)]
     pub new_chat_members: Vec<User>,
+    /// Guruhdan chiqib ketgan yoki chiqarilgan (xizmat xabari).
+    pub left_chat_member: Option<User>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,6 +157,15 @@ fn thousands(n: i64) -> String {
         out.push(c);
     }
     out
+}
+
+/// Guruhdagi «X qo'shildi / X chiqib ketdi» xizmat yozuvi: bot uni o'chiradi,
+/// guruh yozishmasi toza tursin. `(chat, xabar)` raqamlari.
+pub fn service_message(update: &Update) -> Option<(i64, i64)> {
+    let msg = update.message.as_ref()?;
+    let group = matches!(msg.chat.kind.as_str(), "group" | "supergroup");
+    let service = !msg.new_chat_members.is_empty() || msg.left_chat_member.is_some();
+    (group && service && msg.message_id > 0).then_some((msg.chat.id, msg.message_id))
 }
 
 pub fn welcome_for(update: &Update) -> Option<Welcome> {
@@ -597,6 +608,10 @@ impl Telegram {
 
     pub async fn handle(&self, update: Update) {
         let bot = self.username();
+        if let Some((chat, id)) = service_message(&update) {
+            // Bot admin bo'lmasa o'chira olmaydi: yozuv qoladi, xato emas.
+            let _ = self.call("deleteMessage", json!({"chat_id": chat, "message_id": id})).await;
+        }
         if let Some(w) = welcome_for(&update) {
             self.welcome(bot.as_deref(), w).await;
             return;
@@ -883,6 +898,21 @@ mod tests {
         assert_eq!(thousands(5000), "5 000");
         assert_eq!(thousands(1234567), "1 234 567");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn join_and_leave_notes_are_cleaned_up() {
+        assert_eq!(service_message(&joined("supergroup", json!([{"id": 5, "first_name": "Ali"}]))), Some((-100, 9)));
+        assert_eq!(
+            service_message(&joined("supergroup", json!([{"id": 5, "is_bot": true, "first_name": "B"}]))),
+            Some((-100, 9))
+        );
+        let left: Update = serde_json::from_value(json!({"update_id": 3, "message": {
+            "message_id": 11, "chat": {"id": -100, "type": "group"}, "left_chat_member": {"id": 5, "first_name": "Ali"}}}))
+        .unwrap();
+        assert_eq!(service_message(&left), Some((-100, 11)));
+        assert_eq!(service_message(&update("group", Some("uz"), "salom")), None);
+        assert_eq!(service_message(&joined("private", json!([{"id": 5, "first_name": "Ali"}]))), None);
     }
 
     #[test]
