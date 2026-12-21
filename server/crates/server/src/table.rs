@@ -204,7 +204,7 @@ pub fn validate_settings(s: &TableSettings) -> Result<(), ApiError> {
         return Err(bad("bot bilan mashq tikishsiz".into()));
     }
     if s.stake != 0 && !STAKES.contains(&s.stake) {
-        return Err(bad("tikish 100, 500, 1000, 5000 yoki 10000 tanga bo'lishi kerak".into()));
+        return Err(bad("tikish ro'yxatdagi qiymatlardan biri bo'lishi kerak (100 dan 100 000 000 gacha)".into()));
     }
     Ok(())
 }

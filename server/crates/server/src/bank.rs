@@ -34,7 +34,21 @@ pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
 pub const MINTED: [&str; 6] = ["welcome", "daily", "task", "season", "prize", "level"];
-pub const STAKES: [u32; 5] = [100, 500, 1_000, 5_000, 10_000];
+pub const STAKES: [u32; 13] = [
+    100,
+    500,
+    1_000,
+    5_000,
+    10_000,
+    50_000,
+    100_000,
+    500_000,
+    1_000_000,
+    5_000_000,
+    10_000_000,
+    50_000_000,
+    100_000_000,
+];
 const DAY: u64 = 86_400;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");

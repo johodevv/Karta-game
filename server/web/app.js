@@ -167,9 +167,10 @@
   }
 
   // ---------- tangalar ----------
-  const STAKES = [0, 100, 500, 1000, 5000, 10000];
+  // Onlayn stol faqat tikish bilan (bot bilan mashq tekin). Server ham shu ro'yxatni tekshiradi (bank.rs STAKES).
+  const STAKES = [100, 500, 1000, 5000, 10000, 50000, 100000, 500000, 1000000, 5000000, 10000000, 50000000, 100000000];
   const fmt = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
-  const short = (n) => (n >= 1000 ? n / 1000 + "K" : String(n));
+  const short = (n) => (n >= 1e6 ? n / 1e6 + "M" : n >= 1000 ? n / 1000 + "K" : String(n));
   const coin = (n, cls) => `<span class="coins ${cls || ""}"><i class="coin"></i>${n < 0 ? "−" : ""}${fmt(n)}</span>`;
   function setWallet(w) {
     S.wallet = w ? Object.assign({}, w, { at: Date.now() }) : null;
@@ -815,7 +816,7 @@
         <button class="who" data-act="shop" aria-label="${esc(t("profile"))}"><div class="ava" style="width:34px;height:34px;font-size:15px">${initial(S.me.name)}</div>
           <span><b>${esc(S.me.name)}</b>${S.profile ? `<small class="lvl">${esc(t("level"))} ${S.profile.level}</small>` : ""}</span></button>
         <div class="gamesw" role="group">${game("bura", t("bura"))}${game("durak", t("durak"))}</div>
-        <div class="tr"><button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+        <div class="tr"><button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus" data-act="tasks" role="button" aria-label="${esc(t("tasks"))}">+</span></button>
           <button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="brand">${ART.logo(LOGO)}</div>
@@ -868,7 +869,7 @@
       <div class="topbar">
         <button class="rbtn" data-act="home" aria-label="${esc(t("back"))}">${ART.icon("back")}</button>
         <h2>${esc(t("online"))} · ${esc(gameName(S.game))}</h2>
-        <button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus">+</span></button>
+        <button class="chip" data-bal data-act="wallet" aria-label="${esc(t("wallet"))}">${S.wallet ? coin(S.wallet.balance) : "—"}<span class="plus" data-act="tasks" role="button" aria-label="${esc(t("tasks"))}">+</span></button>
       </div>
       <div class="cols">
         <div class="frame col tb">
@@ -903,12 +904,14 @@
     const bal = balance();
     const idx = Math.max(0, STAKES.indexOf(current));
     const pct = (idx / (STAKES.length - 1)) * 100;
-    return `<div class="slider"><div class="sl-h">${esc(t("stake"))}</div><div class="ticks">${STAKES.map((v) => `<span class="${v === current ? "on" : v > bal ? "off" : ""}">${v ? short(v) : esc(t("stake_free"))}</span>`).join("")}</div>
-      <div class="track"><span class="fill" style="width:calc(${pct}% * .94 + 13px)"></span>${STAKES.map((v) => `<button class="${v === current ? "on" : ""}" data-act="opt" data-k="stake" data-v="${v}" ${v > bal ? "disabled" : ""} aria-label="${v ? fmt(v) : esc(t("stake_free"))}"></button>`).join("")}</div></div>`;
+    return `<div class="slider"><div class="sl-h">${esc(t("stake"))}: <b>${coin(current || STAKES[0])}</b></div><div class="ticks">${STAKES.map((v) => `<span class="${v === current ? "on" : v > bal ? "off" : ""}">${short(v)}</span>`).join("")}</div>
+      <div class="track"><span class="fill" style="width:calc(${pct}% * .94 + 13px)"></span>${STAKES.map((v) => `<button class="${v === current ? "on" : ""}" data-act="opt" data-k="stake" data-v="${v}" ${v > bal ? "disabled" : ""} aria-label="${fmt(v)}"></button>`).join("")}</div></div>`;
   }
   function createScreen() {
     const s = S.setup;
-    const stake = s.stake > balance() ? 0 : s.stake || 0;
+    // Tanlangan tikish hamyondan katta bo'lsa, qurbi yetadigan eng kattasi olinadi.
+    const affordable = STAKES.filter((v) => v <= balance());
+    const stake = affordable.includes(s.stake) ? s.stake : affordable.length ? affordable.filter((v) => v <= (s.stake || 0)).pop() || affordable[0] : 0;
     const opts = [];
     if (S.game === "bura") opts.push(check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint")));
     else opts.push(check("passing", s.passing, t("passing"), t("passing_hint")));
@@ -922,7 +925,7 @@
         ${stakeSlider(stake)}
         <div class="pcards">${[2, 3, 4].map((n) => playerCard(n, s.players === n)).join("")}</div>
         <div class="checks">${opts.join("")}</div>
-        <div class="bottom">${limit}<button class="btn green big" data-act="create">${esc(t("create"))}${stake ? ` · ${short(stake)}` : ""}</button></div>
+        <div class="bottom">${limit}${stake ? `<button class="btn green big" data-act="create">${esc(t("create"))} · ${short(stake)}</button>` : `<button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button>`}</div>
       </div>
       <div class="muted small center">${esc(t("stake_hint"))}</div>
     </div>`;
@@ -1676,7 +1679,13 @@
       const msg = { type: "create_table", game: S.game, mode, players: s.players };
       if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards });
       else msg.passing = s.passing;
-      if (mode !== "bot" && s.stake && s.stake <= balance()) msg.stake = s.stake;
+      if (mode !== "bot") {
+        // Onlayn stol tekin bo'lmaydi: ekranda ko'ringan tikish yuboriladi.
+        const affordable = STAKES.filter((v) => v <= balance());
+        const stake = affordable.includes(s.stake) ? s.stake : affordable.filter((v) => v <= (s.stake || 0)).pop() || affordable[0];
+        if (!stake) { S.screen = "tasks"; S.tasks = null; send({ type: "tasks" }); render(); return; }
+        msg.stake = stake;
+      }
       S.modal = null;
       S.leftCode = null;
       if (S.screen === "create") S.screen = "open";

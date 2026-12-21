@@ -114,7 +114,8 @@ async fn friends_play_durak_over_websocket() {
     let mut ali = login(addr, 1, "Ali").await;
     let mut vali = login(addr, 2, "Vali").await;
 
-    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public"})).await;
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public", "stake": 100}))
+        .await;
     let s = recv_until(&mut ali, "stol holati", is_state).await;
     let code = s["table"]["code"].as_str().unwrap().to_string();
     assert_eq!(s["table"]["stage"], "waiting");
@@ -208,7 +209,8 @@ async fn bot_table_plays_itself_to_the_end_with_timeouts() {
 async fn reconnect_returns_to_same_seat() {
     let addr = start().await;
     let mut ali = login(addr, 5, "Ali").await;
-    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "friends"})).await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "friends", "stake": 100}))
+        .await;
     let s = recv_until(&mut ali, "stol", is_state).await;
     let code = s["table"]["code"].as_str().unwrap().to_string();
     drop(ali);
@@ -280,6 +282,24 @@ async fn coins_bonus_hold_and_release() {
     send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "bot", "stake": 100})).await;
     let e = recv_until(&mut ali, "bot tikishsiz", |v| v["type"] == "error").await;
     assert_eq!(e["code"], "bad_request");
+    // Onlayn stol tekin ochilmaydi (do'stlar ham, ochiq ham).
+    for mode in ["friends", "public"] {
+        send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": mode})).await;
+        let e = recv_until(&mut ali, "tekin onlayn yo'q", |v| v["type"] == "error").await;
+        assert_eq!(e["code"], "bad_request");
+    }
+    // Tikish 100 000 000 gacha; ro'yxatda yo'q qiymat rad etiladi.
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public", "stake": 777}))
+        .await;
+    let e = recv_until(&mut ali, "noto'g'ri tikish", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "bad_request");
+    send(
+        &mut ali,
+        json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public", "stake": 100_000_000}),
+    )
+    .await;
+    let e = recv_until(&mut ali, "100 mln uchun tanga yetmaydi", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "funds");
 
     // Qo'shilmoqchi bo'lganda ham tekshiriladi.
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
@@ -540,7 +560,10 @@ async fn shop_equip_chat_and_xp() {
 
     // Stoldagi chat: hamma ko'radi, so'kinish yopiladi, soniyasiga bittadan ortig'i tashlanadi.
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
-    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "friends"})).await;
+    // Onlayn stol faqat tikish bilan: Ali hamma tangasini sarfladi, unga 100 tanga beramiz.
+    bank.grant("test:ali", "prize", -1, 100, None).await.unwrap();
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "friends", "stake": 100}))
+        .await;
     let st = recv_until(&mut ali, "stol", is_state).await;
     let code = st["table"]["code"].as_str().unwrap().to_string();
     send(&mut vali, json!({"type": "join_table", "code": code})).await;

@@ -15,7 +15,7 @@ use crate::actor::{Conn, TableCmd};
 use crate::admin::Stats;
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
-use crate::protocol::{ApiError, ClientMsg, ErrorCode, Role, ServerMsg};
+use crate::protocol::{ApiError, ClientMsg, ErrorCode, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
 
 pub const MAX_MESSAGE: usize = 16 * 1024;
@@ -413,6 +413,11 @@ async fn handle(
             Ok(())
         }
         ClientMsg::CreateTable { settings } => {
+            // Egasining qarori: onlayn stol (do'stlar yoki ochiq) faqat tikish bilan ochiladi,
+            // bot bilan mashq tekin.
+            if settings.mode != TableMode::Bot && settings.stake == 0 {
+                return Err(ApiError::new(ErrorCode::BadRequest, "onlayn stol tikish bilan ochiladi"));
+            }
             if joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
