@@ -313,6 +313,7 @@ fn match_settings(game: GameKind) -> TableSettings {
         penalty_limit: 6,
         closed_discards: false,
         passing: false,
+        teams: false,
         stake: 0,
     }
 }

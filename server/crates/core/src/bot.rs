@@ -57,6 +57,23 @@ pub fn bura_move(view: &DealView) -> Option<Vec<Card>> {
                 .and_then(|p| p.cards.clone())
                 .expect("eng kuchli to'plam doim ochiq");
             let on_table: u32 = trick.plays.iter().filter_map(|p| p.cards.as_ref()).map(|c| bura::sum_points(c)).sum();
+            // Sheriklikda: yurishni sherik olayotgan bo'lsa, uni urmaymiz.
+            // Bizdan keyin hech kim javob bermasa, ochkoli kozir bo'lmagan
+            // kartalarni sherikka beramiz; aks holda eng arzonini tashlaymiz.
+            let n = view.hand_counts.len();
+            if view.teams && n == 4 && trick.best_seat == (me + 2) % 4 {
+                let last = trick.plays.len() + 1 == n;
+                let mut hand = view.hand.clone();
+                if last {
+                    hand.sort_by_key(|c| {
+                        let (t, p, s) = cheapness(*c, trump);
+                        (t, std::cmp::Reverse(p), s)
+                    });
+                } else {
+                    hand.sort_by_key(|c| cheapness(*c, trump));
+                }
+                return Some(hand[..k].to_vec());
+            }
             let cost = |set: &Vec<Card>| -> u32 {
                 set.iter().map(|c| bura::points(c.rank) + if c.suit == trump { 15 } else { 0 }).sum()
             };

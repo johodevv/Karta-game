@@ -30,7 +30,7 @@ fn deck_with(hands: &[[&str; 4]], trump: &str) -> Vec<Card> {
 }
 
 fn two(closed: bool) -> BuraConfig {
-    BuraConfig { players: 2, penalty_limit: 12, closed_discards: closed }
+    BuraConfig { players: 2, penalty_limit: 12, closed_discards: closed, teams: false }
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn failed_response_loses_cards_to_leader() {
 #[test]
 fn closed_discards_hide_losing_cards_from_others() {
     let deck = deck_with(&[["AH", "6C", "7C", "8C"], ["KD", "9D", "10D", "9H"], ["6H", "7H", "8H", "JD"]], "6S");
-    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: true };
+    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: true, teams: false };
     let mut deal = Deal::new(config, deck, Some(0)).unwrap();
     deal.play(0, &cs(&["AH"])).unwrap();
     deal.play(1, &cs(&["10D"])).unwrap();
@@ -169,7 +169,7 @@ fn view_never_leaks_other_hands() {
 #[test]
 fn three_player_trick_must_beat_current_best() {
     let deck = deck_with(&[["9H", "6C", "7C", "8C"], ["KH", "9D", "10D", "JD"], ["QH", "7H", "8H", "AD"]], "6S");
-    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: false };
+    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: false, teams: false };
     let mut deal = Deal::new(config, deck, Some(0)).unwrap();
     deal.play(0, &cs(&["9H"])).unwrap();
     deal.play(1, &cs(&["KH"])).unwrap();
@@ -218,7 +218,7 @@ fn combination_holder_leads_out_of_turn() {
 #[test]
 fn closest_claimant_wins_tie() {
     let deck = deck_with(&[["6C", "7C", "8C", "9D"], ["10H", "AH", "AC", "10C"], ["6H", "7H", "8H", "9H"]], "AS");
-    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: false };
+    let config = BuraConfig { players: 3, penalty_limit: 12, closed_discards: false, teams: false };
     let deal = Deal::new(config, deck, Some(0)).unwrap();
     assert_eq!(deal.combination_claimant(), Some((1, Combination::AcesAndTens)));
     assert!(!deal.can_act(2));
@@ -247,7 +247,7 @@ fn penalty_tables() {
 
 #[test]
 fn two_player_series_with_draw_debt() {
-    let mut s = Series::new(BuraConfig { players: 2, penalty_limit: 6, closed_discards: false }).unwrap();
+    let mut s = Series::new(BuraConfig { players: 2, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     assert_eq!(s.record_deal(&[60, 60], 1).unwrap(), vec![0, 0]);
     assert_eq!(s.draw_debt(), 4);
     assert_eq!(s.next_first_leader(), Some(1));
@@ -261,7 +261,8 @@ fn two_player_series_with_draw_debt() {
 
 #[test]
 fn consecutive_draws_accumulate_debt() {
-    let mut s = Series::new(BuraConfig { players: 2, penalty_limit: 12, closed_discards: false }).unwrap();
+    let mut s =
+        Series::new(BuraConfig { players: 2, penalty_limit: 12, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[60, 60], 0).unwrap();
     s.record_deal(&[60, 60], 0).unwrap();
     assert_eq!(s.draw_debt(), 8);
@@ -270,7 +271,7 @@ fn consecutive_draws_accumulate_debt() {
 
 #[test]
 fn four_player_series_eliminates_and_continues() {
-    let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false }).unwrap();
+    let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[0, 40, 40, 40], 1).unwrap();
     assert_eq!(s.penalties(), &[6, 0, 0, 0]);
     assert_eq!(s.active_seats(), &[1, 2, 3]);
@@ -288,7 +289,7 @@ fn four_player_series_eliminates_and_continues() {
 
 #[test]
 fn simultaneous_limit_ranks_by_penalty_then_points() {
-    let mut s = Series::new(BuraConfig { players: 3, penalty_limit: 6, closed_discards: false }).unwrap();
+    let mut s = Series::new(BuraConfig { players: 3, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[25, 25, 70], 0).unwrap(); // 2, 2, 0
     s.record_deal(&[10, 15, 95], 0).unwrap(); // 4, 4, 0 -> 0 va 1 bir vaqtda 6 jarimada
     assert_eq!(s.status(), &SeriesStatus::Finished { winner: 2 });
@@ -299,7 +300,7 @@ fn simultaneous_limit_ranks_by_penalty_then_points() {
 
 #[test]
 fn full_tie_at_limit_needs_decider() {
-    let mut s = Series::new(BuraConfig { players: 3, penalty_limit: 6, closed_discards: false }).unwrap();
+    let mut s = Series::new(BuraConfig { players: 3, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[40, 40, 40], 0).unwrap(); // hech kimga jarima yo'q
     s.record_deal(&[0, 60, 60], 0).unwrap(); // 6, 0, 0
     assert_eq!(s.active_seats(), &[1, 2]);
@@ -307,7 +308,7 @@ fn full_tie_at_limit_needs_decider() {
     s.record_deal(&[50, 70], 0).unwrap(); // 2, 0 -> 1-o'rin 6
     assert_eq!(s.status(), &SeriesStatus::Finished { winner: 2 });
 
-    let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false }).unwrap();
+    let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[0, 0, 0, 120], 0).unwrap();
     assert_eq!(s.active_seats(), &[3]);
     assert_eq!(s.status(), &SeriesStatus::Finished { winner: 3 });
@@ -365,7 +366,7 @@ fn random_full_games_keep_invariants() {
             let mut rng = Lcg(seed * 7919 + players as u64);
             let mut deck = deck36();
             rng.shuffle(&mut deck);
-            let config = BuraConfig { players, penalty_limit: 12, closed_discards: seed % 2 == 0 };
+            let config = BuraConfig { players, penalty_limit: 12, closed_discards: seed % 2 == 0, teams: false };
             let mut deal = Deal::new(config, deck, None).unwrap();
             let mut steps = 0;
             while !deal.is_finished() {
@@ -392,7 +393,8 @@ fn random_series_finish() {
     for players in 2..=4 {
         for seed in 0..40u64 {
             let mut rng = Lcg(seed + 1000 * players as u64);
-            let mut series = Series::new(BuraConfig { players, penalty_limit: 6, closed_discards: false }).unwrap();
+            let mut series =
+                Series::new(BuraConfig { players, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
             let mut deals = 0;
             while !matches!(series.status(), SeriesStatus::Finished { .. }) {
                 let mut deck = deck36();
@@ -439,4 +441,48 @@ fn bot_leads_whole_combination() {
     let mut want = cs(&["AS", "AH", "AD"]);
     want.sort_by_key(|c| c.to_string());
     assert_eq!(mv, want, "bot Moskvani uch tuz bilan yuradi, tuz va qirol bilan emas");
+}
+
+fn teams(limit: u32) -> BuraConfig {
+    BuraConfig { players: 4, penalty_limit: limit, closed_discards: false, teams: true }
+}
+
+#[test]
+fn teams_only_with_four_players() {
+    assert!(teams(12).validate().is_ok());
+    assert!(BuraConfig { players: 3, ..teams(12) }.validate().is_err());
+    assert!(BuraConfig { players: 2, ..teams(12) }.validate().is_err());
+    assert_eq!(teams(12).partner(0), Some(2));
+    assert_eq!(teams(12).partner(3), Some(1));
+    assert_eq!(BuraConfig { teams: false, ..teams(12) }.partner(0), None);
+}
+
+#[test]
+fn team_series_sums_partner_points_and_uses_two_sided_table() {
+    let mut s = Series::new(teams(12)).unwrap();
+    assert_eq!(s.team_of(2), Some(0));
+    // 0+2 juft 20+30=50, 1+3 juft 40+30=70: 50 ochko uchun 2 jarima ikkala sherikka.
+    assert_eq!(s.record_deal(&[20, 40, 30, 30], 1).unwrap(), vec![2, 0, 2, 0]);
+    assert_eq!(s.penalties(), &[2, 0, 2, 0]);
+    assert_eq!(s.active_seats(), &[0, 1, 2, 3], "sheriklikda hech kim chiqmaydi");
+    assert_eq!(s.next_deal_config().players, 4);
+    assert!(s.next_deal_config().teams);
+    // 60–60: jarima yo'q, keyingi yutqazgan juftga qo'shimcha 4.
+    assert_eq!(s.record_deal(&[30, 30, 30, 30], 2).unwrap(), vec![0, 0, 0, 0]);
+    assert_eq!(s.draw_debt(), 4);
+    // 1+3 juft 25 ochko: 4 + 4 qarz.
+    assert_eq!(s.record_deal(&[50, 10, 45, 15], 0).unwrap(), vec![0, 8, 0, 8]);
+    assert_eq!(s.draw_debt(), 0);
+    assert_eq!(s.status(), &SeriesStatus::InProgress);
+    // 0+2 juft 0 ochko: 6 jarima, jami 8; 1+3 hali 8. Keyin 1+3 yana 4 oladi -> 12, yutqazadi.
+    s.record_deal(&[0, 60, 0, 60], 1).unwrap();
+    assert_eq!(s.penalties(), &[8, 8, 8, 8]);
+    s.record_deal(&[40, 10, 50, 20], 2).unwrap();
+    assert_eq!(s.status(), &SeriesStatus::Finished { winner: 0 });
+    assert_eq!(
+        s.standings(),
+        vec![Standing { place: 1, seats: vec![0, 2] }, Standing { place: 3, seats: vec![1, 3] }],
+        "g'olib juft birinchi o'rinni bo'lishadi"
+    );
+    assert!(s.record_deal(&[30, 30, 30, 30], 0).is_err());
 }

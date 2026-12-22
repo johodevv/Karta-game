@@ -383,6 +383,7 @@ impl Deal {
             combination_claimant: self.combination_claimant().map(|(s, _)| s),
             combination_lead: self.combination_lead(),
             finished: self.finished,
+            teams: self.config.teams,
         }
     }
 }
@@ -431,6 +432,9 @@ pub struct DealView {
     /// tomon ham ogohlantiriladi).
     pub combination_lead: Option<ComboLead>,
     pub finished: bool,
+    /// Sheriklik 2×2: sherik qarama-qarshi o'rinda (`seat + 2`).
+    #[serde(default)]
+    pub teams: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -53,6 +53,9 @@ pub struct TableSettings {
     /// Durak: o'tkazish varianti.
     #[serde(default)]
     pub passing: bool,
+    /// Bura, 4 kishi: sheriklik 2×2 (qarama-qarshi o'tirganlar bir juft).
+    #[serde(default)]
+    pub teams: bool,
     /// Har bir o'yinchining tikishi, tangada. 0 — tikishsiz. Bot stolida faqat 0.
     #[serde(default)]
     pub stake: u32,
@@ -113,6 +116,11 @@ pub enum ClientMsg {
     },
     Leave {
         code: String,
+    },
+    /// Kutish xonasida bo'sh o'ringa o'tish (sheriklikda juftni tanlash).
+    MoveSeat {
+        code: String,
+        seat: usize,
     },
     /// Kunlik sovg'ani olish.
     ClaimDaily,
@@ -524,6 +532,7 @@ mod tests {
                     penalty_limit: 12,
                     closed_discards: false,
                     passing: false,
+                    teams: false,
                     stake: 0
                 }
             }

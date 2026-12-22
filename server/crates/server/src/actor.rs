@@ -50,6 +50,7 @@ pub enum TableCmd {
     Action { conn_id: u64, player_id: i64, rev: u64, req: u64, mv: GameMove },
     Ready { conn_id: u64, player_id: i64 },
     Leave { conn_id: u64, player_id: i64 },
+    MoveSeat { conn_id: u64, player_id: i64, seat: usize },
     Disconnect { conn_id: u64 },
     Chat { player_id: i64, text: String },
 }
@@ -387,6 +388,11 @@ impl Actor {
             TableCmd::Action { conn_id, player_id, rev, req, mv } => {
                 if let Err(e) = self.state.apply(player_id, rev, req, mv, now()) {
                     self.reply_error(conn_id, Some(req), &e);
+                }
+            }
+            TableCmd::MoveSeat { conn_id, player_id, seat } => {
+                if let Err(e) = self.state.move_seat(player_id, seat, now()) {
+                    self.reply_error(conn_id, None, &e);
                 }
             }
             TableCmd::Ready { conn_id, player_id } => {

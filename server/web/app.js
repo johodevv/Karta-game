@@ -526,7 +526,7 @@
       ${joined && tr.status === "registering" ? `<div class="badge green">${esc(t("tour_you_in"))}</div>` : ""}
       <small class="muted">${esc(t("tour_by", { name: tr.creator_name }))}</small></div>`;
     const prizes = tr.payouts && tr.payouts.length
-      ? `<div class="standings">${tr.payouts.map((p, i) => `<div class="st ${p[0] === S.me.id ? "me" : ""}"><span class="pl">${i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span><span class="grow">${esc(tourName(tr, p[0]))}</span>${coin(p[1])}</div>`).join("")}</div>`
+      ? `<div class="standings">${tr.payouts.map((p, i) => `<div class="st ${p[0] === S.me.id ? "self" : ""}"><span class="pl">${i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span><span class="grow">${esc(tourName(tr, p[0]))}</span>${coin(p[1])}</div>`).join("")}</div>`
       : `<div class="muted small center">${esc(t("tour_prize_rule"))}</div>`;
     const body = tr.rounds.length ? `<div class="lbl muted small">${esc(t("tour_bracket"))}</div>${bracketHtml(tr)}`
       : `<div class="lbl muted small">${esc(t("tour_list"))}</div><div class="seats">${tr.players.map((p) => `<div class="seat filled"><div class="ava">${initial(p.name)}</div><div class="grow"><b>${esc(p.name)}${p.id === S.me.id ? ` (${esc(t("you"))})` : ""}</b></div></div>`).join("")}</div>`;
@@ -958,7 +958,7 @@
       body = list.map((x) => `<button class="trow" data-act="join" data-v="${esc(x.code)}">
         <div class="ava">${initial(x.host)}</div>
         <div class="grow"><b>${esc(x.host)}</b>
-        <small><span class="seats-n">${ART.icon("users")} ${x.seated}/${x.players}</span> · ${esc(gameName(x.game))}${x.game === "bura" ? ` · ${esc(t("limit", { n: x.penalty_limit }))}` : x.passing ? ` · ${esc(t("passing"))}` : ""}</small></div>
+        <small><span class="seats-n">${ART.icon("users")} ${x.seated}/${x.players}</span> · ${esc(gameName(x.game))}${x.game === "bura" ? `${x.teams ? ` · <b class="gold">${esc(t("teams_short"))}</b>` : ""} · ${esc(t("limit", { n: x.penalty_limit }))}` : x.passing ? ` · ${esc(t("passing"))}` : ""}</small></div>
         <span class="stake">${x.stake ? coin(x.stake, x.stake > balance() ? "poor" : "") : `<span class="badge green">${esc(t("stake_free"))}</span>`}</span></button>`).join("");
     }
     const L = S.league && S.league.game === S.leagueGame ? S.league : null;
@@ -968,7 +968,7 @@
       lg = `<button class="lg-mini" data-act="league" style="width:100%;text-align:left"><span class="ic">${LEAGUE_ICON[me.league]}</span>
           <span><b>${esc(t("lg_" + me.league))}</b><br><small class="muted">${me.games ? esc(t("lg_rank", { n: me.rank, g: me.games, w: me.wins })) : esc(t("lg_no_games"))}</small></span>
           <span class="r">${me.rating}</span></button>
-        ${L.top.length ? L.top.map((r) => `<div class="lrow ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span><span>${LEAGUE_ICON[r.league]}</span>
+        ${L.top.length ? L.top.map((r) => `<div class="lrow ${r.id === S.me.id ? "self" : ""}"><span class="rk">${r.rank}</span><span>${LEAGUE_ICON[r.league]}</span>
           <span class="nm">${esc(r.name)}</span><span class="pt">${r.rating}</span></div>`).join("") : `<div class="empty">${esc(t("lg_empty"))}</div>`}`;
     }
     const tabBtn = (k, label, act) => `<button class="${k ? "on" : ""}" data-act="${act}">${esc(label)}</button>`;
@@ -1022,6 +1022,7 @@
     const opts = [];
     if (S.game === "bura") opts.push(check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint")));
     else opts.push(check("passing", s.passing, t("passing"), t("passing_hint")));
+    if (S.game === "bura" && s.players === 4) opts.push(check("teams", s.teams, t("teams"), t("teams_hint")));
     opts.push(check("friends", s.mode === "friends", t("only_friends"), t("only_friends_hint")));
     const limit = S.game === "bura" ? `<div class="roundsel"><span class="lbl">${esc(t("penalty_limit"))}</span>${[6, 8, 12].map((n) => `<button class="${s.penalty_limit === n ? "on" : ""}" data-act="opt" data-k="penalty_limit" data-v="${n}">${n}</button>`).join("")}</div>` : `<span></span>`;
     return `<div class="create">
@@ -1101,7 +1102,7 @@
     const season = `<div class="muted small center">${esc(t("lg_season", { n: L.season, d: days }))}</div>`;
     const ladder = `<div class="ladder">${L.leagues.map((x) => `<div class="step ${x.league === me.league ? "on" : ""}"><span>${LEAGUE_ICON[x.league]}</span><b>${esc(t("lg_" + x.league))}</b><small>${x.from || ""}${x.from ? "+" : ""}</small>${x.reward ? coin(x.reward) : `<small class="muted">—</small>`}</div>`).join("")}</div>
       <div class="muted small center">${esc(t("lg_rules"))}</div>`;
-    const top = L.top.length ? `<div class="list board">${L.top.map((r) => `<div class="row ${r.id === S.me.id ? "me" : ""}"><span class="rk">${r.rank}</span>
+    const top = L.top.length ? `<div class="list board">${L.top.map((r) => `<div class="row ${r.id === S.me.id ? "self" : ""}"><span class="rk">${r.rank}</span>
         <div class="grow"><b>${esc(r.name)}</b><small>${LEAGUE_ICON[r.league]} ${esc(t("lg_" + r.league))} · ${esc(t("lg_gw", { g: r.games, w: r.wins }))}</small></div><span class="cnt">${r.rating}</span></div>`).join("")}</div>`
       : `<div class="empty">${esc(t("lg_empty"))}</div>`;
     return `<div class="screen wide">${backBar(t("league"))}${tabs}<div class="two"><div class="list">${card}${season}${ladder}</div>
@@ -1188,18 +1189,27 @@
   }
 
   function waitingRoom(tbl) {
-    const seats = tbl.seats.map((s, i) => s
-      ? `<div class="wseat"><div class="ava ${s.bot ? "bot" : ""}">${initial(s.name)}</div><div class="nm">${esc(i === tbl.you ? t("you") : s.name)}</div>${seatBadges(s)}</div>`
-      : `<div class="wseat empty"><div class="ava">?</div><div class="nm muted">${esc(t("empty_seat"))}<span class="dots"></span></div></div>`).join("");
+    // Sheriklikda bo'sh o'rinni bosib o'sha juftga o'tiladi (sanoq boshlanmaguncha).
+    const canMove = tbl.teams && tbl.you != null && tbl.start_in_ms == null && !tbl.tour;
+    const seat = (s, i) => s
+      ? `<div class="wseat ${i === tbl.you ? "you" : ""}"><div class="ava ${s.bot ? "bot" : ""}">${initial(s.name)}</div><div class="nm">${esc(i === tbl.you ? t("you") : s.name)}</div>${seatBadges(s)}</div>`
+      : canMove
+        ? `<button class="wseat empty move" data-act="move-seat" data-v="${i}"><div class="ava">+</div><div class="nm">${esc(t("move_here"))}</div></button>`
+        : `<div class="wseat empty"><div class="ava">?</div><div class="nm muted">${esc(t("empty_seat"))}<span class="dots"></span></div></div>`;
+    const seats = tbl.teams
+      ? [0, 1].map((k) => `<div class="team ${tbl.you != null && tbl.you % 2 === k ? "mine" : ""}"><div class="tname">${esc(t("team_n", { n: k + 1 }))}</div>
+          <div class="tseats">${seat(tbl.seats[k], k)}${seat(tbl.seats[k + 2], k + 2)}</div></div>`).join(`<div class="vs">VS</div>`)
+      : tbl.seats.map(seat).join("");
     const opts = tbl.game === "bura"
-      ? `${t("limit", { n: tbl.penalty_limit })}${tbl.closed_discards ? " · " + t("closed_discards") : ""}`
+      ? `${tbl.teams ? t("teams") + " · " : ""}${t("limit", { n: tbl.penalty_limit })}${tbl.closed_discards ? " · " + t("closed_discards") : ""}`
       : (tbl.passing ? t("passing") : "");
     return `<div class="waitroom">
       <div class="topbar"><button class="rbtn" data-act="leave" aria-label="${esc(t("leave"))}">${ART.icon("back")}</button>
         <h2><span class="suits">♦<span class="k">♣</span></span> ${esc(t(tbl.start_in_ms != null ? "table_full" : "waiting_players"))} <span class="suits">♥<span class="k">♠</span></span></h2>
         <span style="width:44px"></span></div>
       <div class="muted small">${esc(gameName(tbl.game))} · ${tbl.players} ${esc(t("players").toLowerCase())}${opts ? " · " + esc(opts) : ""}</div>
-      <div class="seats-row">${seats}</div>
+      <div class="seats-row ${tbl.teams ? "teams" : ""}">${seats}</div>
+      ${canMove && tbl.seats.some((x) => !x) ? `<div class="muted small">${esc(t("pick_team_hint"))}</div>` : ""}
       ${tbl.start_in_ms != null ? `<div class="startcount"><small>${esc(t("starts_in"))}</small><b data-start-count class="beat">${Math.max(1, Math.ceil(tbl.start_in_ms / 1000))}</b><small class="muted">${esc(t("starts_in_hint"))}</small></div>` : ""}
       ${tbl.start_in_ms != null ? "" : `<div class="acts">
         <div class="frame codebox"><div class="muted small">${esc(t("table_code"))}</div><div class="big">${esc(tbl.code)}</div></div>
@@ -1242,7 +1252,9 @@
     const k = Math.min(counts, 8);
     const fan = k ? `<div class="ofan ${pos}">${Array.from({ length: k }, () => `<i class="card back"></i>`).join("")}</div>` : "";
     const think = (tbl.pending || []).includes(i) && tbl.stage === "playing" ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
-    return `${fan}<div class="opp ${pos}" data-seat="${i}" data-n="${counts}">${avatar(tbl, i, meta.out ? "gone" : "")}${think}
+    const pm = meta.partner ? `<span class="pmark" title="${esc(t("partner"))}">🤝</span>` : "";
+    const ava = avatar(tbl, i, meta.out ? "gone" : "").replace(/<\/div>$/, pm + "</div>");
+    return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-seat="${i}" data-n="${counts}">${ava}${think}
       <div class="info"><div class="name">${esc(s.name)}</div>
       <div class="meta">${counts > 0 ? `<span class="badge">🂠 ${counts}</span>` : ""}${meta.badges || ""}${seatBadges(s)}</div></div></div>`;
   }
@@ -1257,7 +1269,7 @@
     return `<div class="game ${tbl.game}">
       <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>
         ${tbl.you != null && tbl.players > 1 && tbl.seats.some((x, i) => i !== tbl.you && x && !x.bot) ? `<button class="rbtn" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("chat")}</button>` : ""}
-        ${tbl.stake ? `<div class="g-info">${esc(t("pot"))}: ${coin(tbl.stake * tbl.players, "pot")}</div>` : ""}</div>
+</div>
       <div class="g-corner tr">
         <div class="deckbox"><div class="num">${o.stock}<small>${esc(t("deck"))}</small></div>
           <div class="pile ${o.stock ? "" : "empty"}"><div class="card tc">${cardImg(trump)}</div><i class="card back st"></i></div></div>
@@ -1324,7 +1336,7 @@
     const i = tbl.you;
     if (i == null) return "";
     const s = tbl.seats[i];
-    return `<div class="me" data-seat="${i}" data-n="${myHand(tbl).length}">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b>${right.left || ""}${right.score ? `<br>${right.score}` : ""}</div></div>`;
+    return `<div class="me" data-seat="${i}" data-n="${myHand(tbl).length}">${avatar(tbl, i)}<div class="grow"><b>${esc(s ? s.name : t("you"))}</b>${right.left || ""}${right.score ? `<br>${right.score}` : ""}${tbl.stake ? `<br>${esc(t("pot"))}: <b class="v">${short(tbl.stake * tbl.players)}</b>` : ""}</div></div>`;
   }
 
   function gameScreen(tbl) {
@@ -1347,10 +1359,11 @@
 
     const info = {
       counts: d.hand_counts,
-      line: esc(t("deal_n", { n: g.deal_no })) + " · " + esc(t("limit", { n: tbl.penalty_limit })),
+      line: esc(t("deal_n", { n: g.deal_no })) + " · " + (d.teams ? esc(t("teams_short")) + " · " : "") + esc(t("limit", { n: tbl.penalty_limit })),
       meta: (i) => ({
         out: g.out[i],
-        badges: g.out[i] ? `<span class="badge red">${esc(t("out"))}</span>` : `<span class="badge" title="${esc(t("penalty"))}">${g.penalties[i]}/${tbl.penalty_limit}</span>`,
+        partner: d.teams && you != null && i === (you + 2) % 4,
+        badges: (g.out[i] ? `<span class="badge red">${esc(t("out"))}</span>` : `<span class="badge" title="${esc(t("penalty"))}">${g.penalties[i]}/${tbl.penalty_limit}</span>`),
       }),
     };
 
@@ -1388,7 +1401,7 @@
 
     S.dimFn = null;
     return tableFrame(tbl, {
-      trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, lineText: t("deal_n", { n: g.deal_no }) + " · " + t("limit", { n: tbl.penalty_limit }), meta: info.meta,
+      trump: d.trump_card, stock: d.stock, counts: info.counts, line: info.line, lineText: t("deal_n", { n: g.deal_no }) + " · " + (d.teams ? t("teams_short") + " · " : "") + t("limit", { n: tbl.penalty_limit }), meta: info.meta,
       status: statusPill(tbl), board, caption, hint,
       me: meBar(tbl, { left: `${esc(t("points"))}: <b class="v">${d.my_points}</b>`, score: pen }),
       chip, hand: handHtml(hand, { trump: trumpSuit, wait: !mine }),
@@ -1427,11 +1440,15 @@
 
   function dealSummary(tbl, g) {
     const r = g.last_deal;
-    const rows = r.points.map((p, i) => (p == null || !tbl.seats[i]) ? "" : `<div class="st ${i === tbl.you ? "me" : ""}">
+    const rows = r.points.map((p, i) => (p == null || !tbl.seats[i]) ? "" : `<div class="st ${i === tbl.you ? "self" : ""}">
       <div class="grow">${esc(seatName(tbl, i))}${r.last_trick_winner === i ? " ★" : ""}</div>
       <div>${p} ${esc(t("points").toLowerCase())}</div>
       <div class="badge ${r.penalties_added[i] ? "red" : "green"}">+${r.penalties_added[i] || 0}</div></div>`).join("");
-    return `<div class="panel" style="min-width:min(320px,88vw)"><h3 class="center" style="margin-bottom:8px">${esc(t("deal_over"))}</h3><div class="standings">${rows}</div></div>`;
+    // Sheriklikda: har juftning umumiy ochkosi.
+    const teams = g.deal.teams && r.points.length === 4
+      ? `<div class="teamsum">${[0, 1].map((k) => `<div class="${tbl.you != null && tbl.you % 2 === k ? "self" : ""}">${esc(t("team_total", { names: seatName(tbl, k) + " + " + seatName(tbl, k + 2), n: (r.points[k] || 0) + (r.points[k + 2] || 0) }))}</div>`).join("")}</div>`
+      : "";
+    return `<div class="panel" style="min-width:min(320px,88vw)"><h3 class="center" style="margin-bottom:8px">${esc(t("deal_over"))}</h3>${teams}<div class="standings">${rows}</div></div>`;
   }
 
   // ---------- Durak ----------
@@ -1715,7 +1732,8 @@
     const s = S.setup;
     const opts = S.game === "bura"
       ? `<div class="roundsel" style="justify-content:center"><span class="lbl">${esc(t("penalty_limit"))}</span>${[6, 8, 12].map((n) => `<button class="${s.penalty_limit === n ? "on" : ""}" data-act="opt" data-k="penalty_limit" data-v="${n}">${n}</button>`).join("")}</div>
-         ${check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint"))}`
+         ${check("closed_discards", s.closed_discards, t("closed_discards"), t("closed_hint"))}
+         ${s.players === 4 ? check("teams", s.teams, t("teams"), t("teams_hint")) : ""}`
       : check("passing", s.passing, t("passing"), t("passing_hint"));
     return `<h2>${esc(t("quick_game"))} · ${esc(gameName(S.game))}</h2>
       <div class="lbl muted small center">${esc(t("players"))}</div>
@@ -1740,9 +1758,9 @@
       const g = buraView(tbl);
       const st = (g && g.standings) || [];
       const mine = st.find((x) => x.seats.includes(tbl.you));
-      hero = mine ? (mine.place === 1 ? t("won_title") : t("you_place", { n: mine.place })) : t("result_title");
+      hero = mine ? (mine.place === 1 ? t(tbl.teams ? "team_won" : "won_title") : tbl.teams ? t("team_lost") : t("you_place", { n: mine.place })) : t("result_title");
       S.resultWin = !!mine && mine.place === 1;
-      list = st.map((x) => x.seats.map((i) => `<div class="st ${i === tbl.you ? "me" : ""}"><span class="pl">${x.place}</span>
+      list = st.map((x) => x.seats.map((i) => `<div class="st ${i === tbl.you ? "self" : ""}"><span class="pl">${x.place}</span>
         <span class="grow">${esc(seatName(tbl, i))}</span><span class="badge">${g.penalties[i]}/${tbl.penalty_limit}</span></div>`).join("")).join("");
     } else {
       const v = durakView(tbl);
@@ -1832,6 +1850,11 @@
       else { S.modal = null; S.screen = "create"; }
       render();
     },
+    "move-seat"(v) {
+      if (!S.table) return;
+      haptic("select");
+      send({ type: "move_seat", code: S.table.code, seat: parseInt(v, 10) });
+    },
     opt(v, el) {
       const k = el.dataset.k;
       if (k === "friends") S.setup.mode = v === "1" ? "friends" : "public";
@@ -1844,7 +1867,7 @@
       const mode = S.modal && S.modal.mode === "bot" ? "bot" : S.setup.mode === "friends" ? "friends" : "public";
       const s = S.setup;
       const msg = { type: "create_table", game: S.game, mode, players: s.players };
-      if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards });
+      if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
       else msg.passing = s.passing;
       if (mode !== "bot") {
         // Onlayn stol tekin bo'lmaydi: ekranda ko'ringan tikish yuboriladi.

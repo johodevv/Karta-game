@@ -565,6 +565,10 @@ async fn handle(
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Ready { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
         }
+        ClientMsg::MoveSeat { code, seat } => {
+            let tx = table(joined, &code)?;
+            tx.send(TableCmd::MoveSeat { conn_id: conn.id, player_id: pid, seat }).await.map_err(|_| closed())
+        }
         ClientMsg::Leave { code } => {
             let tx = table(joined, &code)?;
             joined.remove(&code);

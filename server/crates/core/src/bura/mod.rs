@@ -28,11 +28,16 @@ pub struct BuraConfig {
     pub penalty_limit: u32,
     /// Yopiq tashlash: yutmagan javob kartalari boshqalarga orqasi bilan ko'rinadi.
     pub closed_discards: bool,
+    /// Sheriklik 2×2 (faqat 4 kishida). Sheriklar qarama-qarshi o'tiradi:
+    /// 0 va 2 o'rin bir juft, 1 va 3 o'rin ikkinchi juft. Juftning ochkolari
+    /// qo'shiladi va ikki kishilik jarima jadvali ishlaydi (TZ 12-bo'lim).
+    #[serde(default)]
+    pub teams: bool,
 }
 
 impl Default for BuraConfig {
     fn default() -> Self {
-        BuraConfig { players: 2, penalty_limit: 12, closed_discards: false }
+        BuraConfig { players: 2, penalty_limit: 12, closed_discards: false, teams: false }
     }
 }
 
@@ -44,7 +49,15 @@ impl BuraConfig {
         if ![6, 8, 12].contains(&self.penalty_limit) {
             return Err(BuraError::BadConfig("jarima chegarasi 6, 8 yoki 12 bo'lishi kerak"));
         }
+        if self.teams && self.players != 4 {
+            return Err(BuraError::BadConfig("sheriklik faqat 4 kishida"));
+        }
         Ok(())
+    }
+
+    /// Sheriklikda o'yinchining sherigi (qarama-qarshi o'rin).
+    pub fn partner(&self, seat: usize) -> Option<usize> {
+        (self.teams && seat < 4).then_some((seat + 2) % 4)
     }
 }
 

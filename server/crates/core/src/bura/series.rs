@@ -113,6 +113,9 @@ impl Series {
         if let SeriesStatus::Decider(_) = self.status {
             return Ok(self.record_decider(points));
         }
+        if self.config.teams {
+            return Ok(self.record_teams(points));
+        }
 
         let mut added = vec![0; n];
         if n == 2 && points[0] == points[1] {
@@ -179,6 +182,37 @@ impl Series {
         self.active.retain(|s| !removed.contains(s));
     }
 
+    /// Sheriklik 2×2: juft ochkolari qo'shiladi, ikki kishilik jadval
+    /// bo'yicha faqat yutqazgan juftga jarima yoziladi (ikkala sherikka bir
+    /// xil). 60–60 da jarima yo'q, keyingi yutqazgan juftga qo'shimcha 4.
+    /// Juftlardan biri chegaraga yetsa seriya tugaydi, ikkinchi juft yutadi.
+    fn record_teams(&mut self, points: &[u32]) -> Vec<u32> {
+        let team = [points[0] + points[2], points[1] + points[3]];
+        let mut added = vec![0; 4];
+        if team[0] == team[1] {
+            self.draw_debt += 4;
+            return added;
+        }
+        let loser = if team[0] < team[1] { 0 } else { 1 };
+        let penalty = penalty_for(team[loser], 2) + std::mem::take(&mut self.draw_debt);
+        for seat in [loser, loser + 2] {
+            added[seat] = penalty;
+            self.penalties[seat] += penalty;
+        }
+        if self.penalties[loser] >= self.config.penalty_limit {
+            let winner = 1 - loser;
+            self.out_from_bottom.push(vec![loser, loser + 2]);
+            self.active = vec![winner, winner + 2];
+            self.status = SeriesStatus::Finished { winner };
+        }
+        added
+    }
+
+    /// Sheriklikda o'rinning jufti (0 — 0 va 2 o'rinlar, 1 — 1 va 3).
+    pub fn team_of(&self, seat: usize) -> Option<usize> {
+        self.config.teams.then_some(seat % 2)
+    }
+
     fn record_decider(&mut self, points: &[u32]) -> Vec<u32> {
         let max = *points.iter().max().expect("bo'sh emas");
         let leaders: Vec<usize> = (0..points.len()).filter(|&i| points[i] == max).collect();
@@ -200,7 +234,7 @@ impl Series {
     pub fn standings(&self) -> Vec<Standing> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         if let SeriesStatus::Finished { winner } = self.status {
-            groups.push(vec![winner]);
+            groups.push(if self.config.teams { vec![winner, winner + 2] } else { vec![winner] });
         }
         groups.extend(self.out_from_bottom.iter().rev().cloned());
         let mut place = 1;
