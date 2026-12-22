@@ -1774,11 +1774,14 @@
       }
     }
     let coins = "";
+    const bv = tbl.game === "bura" ? buraView(tbl) : null;
+    const mySt = bv && bv.standings ? bv.standings.find((x) => x.seats.includes(tbl.you)) : null;
+    const myPlace = mySt ? mySt.place : 1;
     if (tbl.stake && tbl.you != null) {
       const d = tbl.result ? tbl.result[tbl.you] : undefined;
       coins = d == null ? `<div class="center muted small">${esc(t(tbl.result ? "result_none" : "result_pending"))}</div>`
         : `<div class="result-coins ${d > 0 ? "win" : d < 0 ? "lose" : ""}"><div class="delta ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${coin(d)}</div>
-            <small>${esc(t(d > 0 ? "res_won" : d < 0 ? "res_lost" : "res_back", { pot: fmt(tbl.stake * tbl.players) }))}${S.wallet ? " · " + esc(t("res_balance")) + ": " + fmt(S.wallet.balance) : ""}</small></div>`;
+            <small>${esc(t(d > 0 ? (myPlace > 1 ? "res_share" : "res_won") : d < 0 ? "res_lost" : "res_back", { pot: fmt(tbl.stake * tbl.players), n: myPlace }))}${S.wallet ? " · " + esc(t("res_balance")) + ": " + fmt(S.wallet.balance) : ""}</small></div>`;
     }
     if (tbl.tour) {
       const won = tbl.tour.walkover && tbl.you != null && tbl.seats[tbl.you];

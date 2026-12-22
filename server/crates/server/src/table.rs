@@ -158,6 +158,20 @@ pub struct Settlement {
     pub round: u32,
     /// G'oliblarning o'yinchi raqamlari. Bo'sh bo'lsa durang: tikishlar qaytadi.
     pub winners: Vec<i64>,
+    /// O'rinli taqsimotda har g'olibning ulushi (`winners` tartibida).
+    /// Bo'sh bo'lsa bank teng bo'linadi.
+    pub weights: Vec<u32>,
+}
+
+/// Bura 3–4 kishi: pullik o'rinlar ulushi, o'rinlar soniga qarab
+/// (egasining qarori: 60/40, 4 kishida 50/30/20).
+pub fn place_weights(paid: usize) -> &'static [u32] {
+    match paid {
+        0 => &[],
+        1 => &[100],
+        2 => &[60, 40],
+        _ => &[50, 30, 20],
+    }
 }
 
 /// Turnir o'yini: qaysi turnir, bosqich va juftlik.
@@ -717,6 +731,11 @@ impl TableState {
         }
         let n = self.seats.len();
         let present = |i: usize| self.seats[i].as_ref().is_some_and(|s| !s.is_bot() && !forfeited(s));
+        if let Some(Game::Bura(g)) = &self.game {
+            if n >= 3 && !self.settings.teams {
+                return Some(self.ranked_settlement(g, &present));
+            }
+        }
         let ranked: Vec<Vec<usize>> = match &self.game {
             Some(Game::Bura(g)) => g.series.standings().into_iter().map(|s| s.seats).collect(),
             Some(Game::Durak(g)) => match g.loser() {
@@ -731,7 +750,47 @@ impl TableState {
             .find(|group| !group.is_empty())
             .unwrap_or_default();
         let winners = seats.iter().filter_map(|&s| self.seats[s].as_ref().and_then(Seat::player_id)).collect();
-        Some(Settlement { round: self.round, winners })
+        Some(Settlement { round: self.round, winners, weights: Vec::new() })
+    }
+
+    /// Bura 3–4 kishi: chegaraga yetganlar yutqazadi, qolganlar o'rni
+    /// bo'yicha ulush oladi. Chiqib ketganlar o'rinlardan olib tashlanadi,
+    /// keyingilar bir pog'ona ko'tariladi. Teng o'rinlar ulushni bo'lishadi.
+    /// Hamma chegaraga yetgan bo'lsa birinchi o'rin(lar) bankni oladi.
+    fn ranked_settlement(&self, g: &BuraGame, present: &dyn Fn(usize) -> bool) -> Settlement {
+        let limit = self.settings.penalty_limit;
+        let pens = g.series.penalties();
+        let groups: Vec<Vec<usize>> = g
+            .series
+            .standings()
+            .into_iter()
+            .map(|st| st.seats.into_iter().filter(|&s| present(s)).collect::<Vec<_>>())
+            .filter(|grp| !grp.is_empty())
+            .collect();
+        let safe: Vec<Vec<usize>> = groups
+            .iter()
+            .map(|grp| grp.iter().copied().filter(|&s| pens[s] < limit).collect::<Vec<_>>())
+            .filter(|grp| !grp.is_empty())
+            .collect();
+        let paid_groups = if safe.is_empty() { groups.into_iter().take(1).collect() } else { safe };
+        let paid: usize = paid_groups.iter().map(Vec::len).sum();
+        let table = place_weights(paid);
+        // 6 ga ko'paytiramiz: 1–3 kishilik tenglikda ulush butun son bo'lib bo'linadi.
+        let mut pos = 0;
+        let mut winners = Vec::new();
+        let mut weights = Vec::new();
+        for grp in paid_groups {
+            let k = grp.len();
+            let sum: u32 = (pos..pos + k).map(|i| table.get(i).copied().unwrap_or(0) * 6).sum();
+            pos += k;
+            for s in grp {
+                if let Some(pid) = self.seats[s].as_ref().and_then(Seat::player_id) {
+                    winners.push(pid);
+                    weights.push(sum / k as u32);
+                }
+            }
+        }
+        Settlement { round: self.round, winners, weights }
     }
 
     /// Holat raqamini oshirish va taymerlarni yangilash.
@@ -906,7 +965,7 @@ impl TableState {
         let winner = if seated.len() == 1 { seated[0] } else { self.reserved[0] };
         self.stage = Stage::Finished;
         self.walkover = true;
-        self.settlement = Some(Settlement { round: self.round, winners: vec![winner] });
+        self.settlement = Some(Settlement { round: self.round, winners: vec![winner], weights: Vec::new() });
         self.touch(now);
         true
     }
@@ -1568,6 +1627,23 @@ mod tests {
     /// O'yin natijasidan kutilgan o'rinlar guruhi (chiqib ketganlarsiz).
     fn expected_winners(t: &TableState, leaver: Option<i64>) -> Vec<i64> {
         let v = t.view(None, Instant::now());
+        if let GameView::Bura(b) = v.play.as_ref().unwrap() {
+            if t.seats.len() >= 3 && !t.settings.teams {
+                // Chegaraga yetmaganlar o'rni bo'yicha; hamma yetgan bo'lsa birinchi o'rin.
+                let limit = t.settings.penalty_limit;
+                let order: Vec<Vec<i64>> = b
+                    .standings
+                    .clone()
+                    .unwrap()
+                    .into_iter()
+                    .map(|st| st.seats.into_iter().map(|s| s as i64 + 1).filter(|&id| Some(id) != leaver).collect())
+                    .filter(|g: &Vec<i64>| !g.is_empty())
+                    .collect();
+                let safe: Vec<i64> =
+                    order.iter().flatten().copied().filter(|&id| b.penalties[(id - 1) as usize] < limit).collect();
+                return if safe.is_empty() { order.into_iter().next().unwrap_or_default() } else { safe };
+            }
+        }
         let groups: Vec<Vec<usize>> = match v.play.as_ref().unwrap() {
             GameView::Bura(b) => b.standings.clone().unwrap().into_iter().map(|s| s.seats).collect(),
             GameView::Durak(_) => match &t.game {
@@ -1751,34 +1827,37 @@ mod tests {
     }
 
     #[test]
-    fn eliminated_bura_player_sees_no_cards() {
-        // 3 kishilik Bura: kimdir chiqib ketguncha o'ynaymiz, keyin uning ko'rinishini tekshiramiz.
-        for seed in 0..30 {
-            let mut now = Instant::now();
-            let ali = p(1, "Ali");
-            let mut t =
-                TableState::new("J".into(), settings(GameKind::Bura, 3, TableMode::Bot), &ali, fast(), Some(seed))
-                    .unwrap();
-            t.join(&ali, now).unwrap();
-            t.leave(1, now).unwrap(); // Alini ham bot boshqaradi
-            for _ in 0..20_000 {
-                if t.stage() != Stage::Playing {
-                    break;
+    fn bura_three_and_four_end_at_first_limit_and_pay_by_place() {
+        for seed in 0..10 {
+            for players in 3..=4 {
+                let mut t = play_friends(GameKind::Bura, players, seed, 100, None);
+                let v = t.view(Some(1), Instant::now());
+                let Some(GameView::Bura(b)) = &v.play else { panic!("bura") };
+                let st = b.standings.as_ref().unwrap();
+                assert_eq!(st.iter().map(|x| x.seats.len()).sum::<usize>(), players, "hamma o'rin oladi");
+                let limit = t.settings.penalty_limit;
+                let reached = b.penalties.iter().filter(|&&p| p >= limit).count();
+                assert!(reached >= 1, "seed {seed}: kimdir chegaraga yetgan");
+                assert!(b.out.iter().filter(|&&o| o).count() < players, "seriya o'rtasida hech kim chiqmaydi");
+                let s = t.take_settlement().unwrap();
+                assert_eq!(s.winners.len(), s.weights.len());
+                if reached < players {
+                    // Chegaraga yetmaganlar pul oladi: 60/40 yoki 50/30/20, tenglikda bo'linadi.
+                    assert_eq!(s.winners.len(), players - reached, "seed {seed}");
+                    let total: u32 = s.weights.iter().sum();
+                    assert_eq!(total, 600, "seed {seed} {players}: {:?}", s.weights);
+                    assert!(s.weights.windows(2).all(|w| w[0] >= w[1]), "o'rin pastlagan sari ulush kamayadi");
                 }
-                let v = t.view(Some(1), now);
-                let GameView::Bura(b) = v.play.as_ref().unwrap() else { panic!() };
-                if b.out[0] && b.last_deal.is_none() || b.out[0] && !b.deal.finished {
-                    assert!(b.deal.hand.is_empty());
-                    assert_eq!(b.deal.hand_counts[0], 0);
-                    assert_eq!(b.deal.my_points, 0);
-                    return;
-                }
-                let w = t.next_wake().unwrap();
-                now = now.max(w);
-                t.tick(now);
             }
         }
-        panic!("30 ta seriyada Ali bir marta ham erta chiqmadi");
+    }
+
+    #[test]
+    fn place_weights_by_paid_places() {
+        assert_eq!(place_weights(2), &[60, 40]);
+        assert_eq!(place_weights(3), &[50, 30, 20]);
+        assert_eq!(place_weights(1), &[100]);
+        assert!(place_weights(0).is_empty());
     }
 
     fn teams(players: usize) -> TableSettings {

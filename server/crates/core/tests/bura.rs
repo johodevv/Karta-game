@@ -270,21 +270,24 @@ fn consecutive_draws_accumulate_debt() {
 }
 
 #[test]
-fn four_player_series_eliminates_and_continues() {
+fn four_player_series_ends_when_first_player_reaches_limit() {
     let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
-    s.record_deal(&[0, 40, 40, 40], 1).unwrap();
-    assert_eq!(s.penalties(), &[6, 0, 0, 0]);
-    assert_eq!(s.active_seats(), &[1, 2, 3]);
-    assert_eq!(s.next_deal_config().players, 3);
-    assert_eq!(s.next_first_leader(), Some(0), "1-stol o'rni yangi tarqatishda 0-indeks");
-    s.record_deal(&[0, 60, 60], 2).unwrap();
-    assert_eq!(s.active_seats(), &[2, 3]);
-    s.record_deal(&[100, 20], 0).unwrap(); // 3-o'rin 4 jarima
-    s.record_deal(&[100, 20], 0).unwrap(); // 8 jarima, chiqadi
-    assert_eq!(s.status(), &SeriesStatus::Finished { winner: 2 });
-    let places: Vec<usize> = s.standings().iter().map(|st| st.place).collect();
-    assert_eq!(places, vec![1, 2, 3, 4]);
-    assert_eq!(s.standings()[3].seats, vec![0]);
+    s.record_deal(&[10, 30, 40, 40], 1).unwrap(); // 4, 2, 0, 0
+    assert_eq!(s.status(), &SeriesStatus::InProgress);
+    assert_eq!(s.active_seats(), &[0, 1, 2, 3]);
+    s.record_deal(&[20, 50, 25, 25], 1).unwrap(); // 4, 0, 2, 2 -> 0-o'rin 8 jarima, seriya tugaydi
+    assert_eq!(s.penalties(), &[8, 2, 2, 2]);
+    // 1, 2, 3 o'rinlar 2 jarimada teng: oxirgi tarqatishdagi ochko hal qiladi (50 > 25 = 25).
+    assert_eq!(s.status(), &SeriesStatus::Finished { winner: 1 });
+    assert_eq!(
+        s.standings(),
+        vec![
+            Standing { place: 1, seats: vec![1] },
+            Standing { place: 2, seats: vec![2, 3] },
+            Standing { place: 4, seats: vec![0] },
+        ],
+        "to'liq tenglikda o'rin bo'linadi"
+    );
 }
 
 #[test]
@@ -299,20 +302,28 @@ fn simultaneous_limit_ranks_by_penalty_then_points() {
 }
 
 #[test]
-fn full_tie_at_limit_needs_decider() {
+fn three_player_series_ranks_the_two_who_stay() {
     let mut s = Series::new(BuraConfig { players: 3, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
     s.record_deal(&[40, 40, 40], 0).unwrap(); // hech kimga jarima yo'q
-    s.record_deal(&[0, 60, 60], 0).unwrap(); // 6, 0, 0
-    assert_eq!(s.active_seats(), &[1, 2]);
-    s.record_deal(&[20, 100], 0).unwrap(); // 4, 0
-    s.record_deal(&[50, 70], 0).unwrap(); // 2, 0 -> 1-o'rin 6
+    s.record_deal(&[30, 50, 40], 0).unwrap(); // 2, 0, 0
+    s.record_deal(&[0, 15, 105], 0).unwrap(); // 6, 4, 0 -> 0-o'rin 8, tugaydi
     assert_eq!(s.status(), &SeriesStatus::Finished { winner: 2 });
+    assert_eq!(
+        s.standings(),
+        vec![
+            Standing { place: 1, seats: vec![2] },
+            Standing { place: 2, seats: vec![1] },
+            Standing { place: 3, seats: vec![0] }
+        ]
+    );
+    assert!(s.record_deal(&[40, 40, 40], 0).is_err(), "tugagan seriyaga yozilmaydi");
 
+    // Hamma bir vaqtda chegarada va to'liq teng: birinchi o'rin bo'linadi.
     let mut s = Series::new(BuraConfig { players: 4, penalty_limit: 6, closed_discards: false, teams: false }).unwrap();
-    s.record_deal(&[0, 0, 0, 120], 0).unwrap();
-    assert_eq!(s.active_seats(), &[3]);
+    s.record_deal(&[10, 10, 10, 90], 0).unwrap(); // 4, 4, 4, 0
+    s.record_deal(&[30, 30, 30, 30], 0).unwrap(); // 6, 6, 6, 2
     assert_eq!(s.status(), &SeriesStatus::Finished { winner: 3 });
-    assert_eq!(s.standings()[1], Standing { place: 2, seats: vec![0, 1, 2] }, "to'liq tenglikda o'rin bo'linadi");
+    assert_eq!(s.standings()[1], Standing { place: 2, seats: vec![0, 1, 2] });
 }
 
 /// Oddiy aniq takrorlanadigan tasodifiy son generatori (testlar uchun).

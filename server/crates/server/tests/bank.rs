@@ -167,6 +167,26 @@ async fn scenarios(bank: Bank) {
     assert_eq!(balance(&bank, b).await, 4_000 - 100);
     assert_eq!(balance(&bank, c).await, 5_000 + 42);
 
+    // O'rinli taqsimot (Bura 3 kishi): 300 → 5% = 15, 285 ni 60/40: 171 va 114.
+    let (d, e, f) = (fresh(&bank, &mut ids).await, fresh(&bank, &mut ids).await, fresh(&bank, &mut ids).await);
+    let p6b = pot("places", 1);
+    for id in [d, e, f] {
+        bank.hold(&p6b, id, 100).await.unwrap();
+    }
+    let pay = bank.settle_weighted(&p6b, &[(f, 60), (d, 40)]).await.unwrap();
+    assert_eq!(pay.commission, 15);
+    let mut deltas = pay.deltas.clone();
+    deltas.sort();
+    let mut want = vec![(f, 71), (d, 14), (e, -100)];
+    want.sort();
+    assert_eq!(deltas, want);
+    assert_eq!(
+        (balance(&bank, f).await, balance(&bank, d).await, balance(&bank, e).await),
+        (5_071, 5_014, 4_900),
+        "1-o'rin +71, 2-o'rin +14, yutqazgan -100"
+    );
+    assert!(bank.settle_weighted(&p6b, &[(f, 60), (d, 40)]).await.unwrap().balances.is_empty(), "bir marta");
+
     // Har o'yin alohida: keyingi o'yinning tikishi oldingisiga aralashmaydi.
     let uid = format!("rounds-{:016x}", rand::random::<u64>());
     let r1 = Pot { table_uid: uid.clone(), round: 1, code: "TEST22".into() };

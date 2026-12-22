@@ -47,6 +47,9 @@ pub struct Series {
     out_from_bottom: Vec<Vec<usize>>,
     status: SeriesStatus,
     deals: u32,
+    /// Birinchi o'rin egalari (teng natijada bir nechta, sheriklikda juft).
+    #[serde(default)]
+    winners: Vec<usize>,
 }
 
 impl Series {
@@ -61,6 +64,7 @@ impl Series {
             out_from_bottom: Vec::new(),
             status: SeriesStatus::InProgress,
             deals: 0,
+            winners: Vec::new(),
         })
     }
 
@@ -146,6 +150,20 @@ impl Series {
         let before = self.active.clone();
         let keys: Vec<(u32, std::cmp::Reverse<u32>)> =
             (0..n).map(|i| (self.penalties[before[i]], std::cmp::Reverse(points[i]))).collect();
+        if n >= 3 {
+            // 3–4 kishi: kimdir chegaraga yetishi bilan seriya tugaydi, hamma
+            // jarima (keyin oxirgi tarqatish ochkosi) bo'yicha o'rin oladi.
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by_key(|&i| keys[i]);
+            let best = keys[order[0]];
+            let top: Vec<usize> = order.iter().copied().filter(|&i| keys[i] == best).collect();
+            let rest: Vec<usize> = order.iter().copied().filter(|&i| keys[i] != best).collect();
+            self.eliminate(&before, &rest, &keys);
+            self.winners = top.iter().map(|&i| before[i]).collect();
+            self.active = self.winners.clone();
+            self.status = SeriesStatus::Finished { winner: self.winners[0] };
+            return Ok(added);
+        }
         if reached.len() == n {
             let best = reached.iter().map(|&i| keys[i]).min().expect("bo'sh emas");
             let rest: Vec<usize> = reached.iter().copied().filter(|&i| keys[i] != best).collect();
@@ -203,6 +221,7 @@ impl Series {
             let winner = 1 - loser;
             self.out_from_bottom.push(vec![loser, loser + 2]);
             self.active = vec![winner, winner + 2];
+            self.winners = self.active.clone();
             self.status = SeriesStatus::Finished { winner };
         }
         added
@@ -234,7 +253,7 @@ impl Series {
     pub fn standings(&self) -> Vec<Standing> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         if let SeriesStatus::Finished { winner } = self.status {
-            groups.push(if self.config.teams { vec![winner, winner + 2] } else { vec![winner] });
+            groups.push(if self.winners.is_empty() { vec![winner] } else { self.winners.clone() });
         }
         groups.extend(self.out_from_bottom.iter().rev().cloned());
         let mut place = 1;

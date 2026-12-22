@@ -145,6 +145,20 @@ pub fn split(pot: i64, winners: usize) -> (i64, i64) {
     (share, pot - share * n)
 }
 
+/// Bankni o'rinlar ulushiga qarab bo'lish (masalan 60/40 yoki 50/30/20).
+/// Komissiya avval olinadi, har ulush pastga yaxlitlanadi, qoldiq komissiyaga
+/// qo'shiladi. Qaytadi: (har g'olibga, ulushlar tartibida; komissiya).
+pub fn split_weighted(pot: i64, weights: &[u32]) -> (Vec<i64>, i64) {
+    let sum: i64 = weights.iter().map(|&w| w as i64).sum();
+    if sum == 0 {
+        return (vec![0; weights.len()], 0);
+    }
+    let prize = pot - pot * COMMISSION_PERCENT / 100;
+    let shares: Vec<i64> = weights.iter().map(|&w| prize * w as i64 / sum).collect();
+    let paid: i64 = shares.iter().sum();
+    (shares, pot - paid)
+}
+
 pub(crate) fn day_of(now: u64) -> i64 {
     ((now + DAY_SHIFT) / DAY) as i64
 }
@@ -474,6 +488,13 @@ impl Bank {
     /// tikkanlar orasidan olinadi; ular bo'lmasa (durang) hamma o'z tikishini
     /// qaytarib oladi va komissiya olinmaydi. Ikkinchi chaqiruv hech narsa qilmaydi.
     pub async fn settle(&self, pot: &Pot, winners: &[i64]) -> Result<Payout, BankError> {
+        let even: Vec<(i64, u32)> = winners.iter().map(|&w| (w, 1)).collect();
+        self.settle_weighted(pot, &even).await
+    }
+
+    /// O'rinli taqsimot: har g'olib o'z ulushi (vazni) bo'yicha oladi.
+    /// Teng vaznlar oddiy `settle` bilan bir xil.
+    pub async fn settle_weighted(&self, pot: &Pot, winners: &[(i64, u32)]) -> Result<Payout, BankError> {
         match &self.store {
             Store::Memory(m) => m.lock().expect("qulf").settle(pot, winners),
             Store::Pg(pool) => {
@@ -503,9 +524,9 @@ impl Bank {
                         .execute(&mut *tx)
                         .await?;
                     let mut balances = Vec::new();
-                    for &w in &plan.winners {
+                    for &(w, share) in plan.winners.iter().filter(|w| w.1 > 0) {
                         let key = format!("win:{}:{}:{w}", pot.table_uid, pot.round);
-                        if let Some(b) = pg_credit(&mut tx, &key, "win", Some(w), plan.share, Some(&pot.code)).await? {
+                        if let Some(b) = pg_credit(&mut tx, &key, "win", Some(w), share, Some(&pot.code)).await? {
                             balances.push((w, b));
                         }
                     }
@@ -652,29 +673,34 @@ impl Bank {
 /// Taqsimot rejasi: kim qancha oladi. Ikkala saqlashda ham bir xil.
 struct Plan {
     refund: bool,
-    winners: Vec<i64>,
-    share: i64,
+    /// G'olib va unga tushadigan summa.
+    winners: Vec<(i64, i64)>,
     commission: i64,
     deltas: Vec<(i64, i64)>,
 }
 
-fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[i64]) -> Plan {
+fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u32)]) -> Plan {
     let stakes: Vec<(i64, i64)> = stakes.collect();
     let total: i64 = stakes.iter().map(|s| s.1).sum();
-    let mut eligible: Vec<i64> = winners.iter().copied().filter(|w| stakes.iter().any(|s| s.0 == *w)).collect();
-    eligible.dedup();
+    let mut eligible: Vec<(i64, u32)> = Vec::new();
+    for &(w, weight) in winners {
+        if weight > 0 && stakes.iter().any(|s| s.0 == w) && !eligible.iter().any(|e| e.0 == w) {
+            eligible.push((w, weight));
+        }
+    }
     if eligible.is_empty() {
         return Plan {
             refund: true,
             winners: Vec::new(),
-            share: 0,
             commission: 0,
             deltas: stakes.iter().map(|s| (s.0, 0)).collect(),
         };
     }
-    let (share, commission) = split(total, eligible.len());
-    let deltas = stakes.iter().map(|&(p, amt)| (p, if eligible.contains(&p) { share - amt } else { -amt })).collect();
-    Plan { refund: false, winners: eligible, share, commission, deltas }
+    let weights: Vec<u32> = eligible.iter().map(|e| e.1).collect();
+    let (shares, commission) = split_weighted(total, &weights);
+    let won: Vec<(i64, i64)> = eligible.iter().zip(shares).map(|(e, s)| (e.0, s)).collect();
+    let deltas = stakes.iter().map(|&(p, amt)| (p, won.iter().find(|w| w.0 == p).map_or(0, |w| w.1) - amt)).collect();
+    Plan { refund: false, winners: won, commission, deltas }
 }
 
 async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wallet, BankError> {
@@ -940,7 +966,7 @@ impl Memory {
         Ok(balances)
     }
 
-    fn settle(&mut self, pot: &Pot, winners: &[i64]) -> Result<Payout, BankError> {
+    fn settle(&mut self, pot: &Pot, winners: &[(i64, u32)]) -> Result<Payout, BankError> {
         let ids = self.held(|e| e.table_uid == pot.table_uid && e.round == pot.round);
         let stakes: Vec<(i64, i64)> = ids
             .iter()
@@ -955,9 +981,9 @@ impl Memory {
             self.escrows[(id - 1) as usize].status = Status::Settled;
         }
         let mut balances = Vec::new();
-        for &w in &plan.winners {
+        for &(w, share) in plan.winners.iter().filter(|w| w.1 > 0) {
             let key = format!("win:{}:{}:{w}", pot.table_uid, pot.round);
-            if let Some(b) = self.credit(&key, "win", Some(w), plan.share, Some(&pot.code))? {
+            if let Some(b) = self.credit(&key, "win", Some(w), share, Some(&pot.code))? {
                 balances.push((w, b));
             }
         }
@@ -986,6 +1012,12 @@ mod tests {
         assert_eq!(split(20_000, 1), (19_000, 1_000));
         assert_eq!(split(0, 1), (0, 0));
         assert_eq!(split(100, 0), (0, 0));
+        // 3 kishi 100 dan: 285 bo'linadi, 60/40.
+        assert_eq!(split_weighted(300, &[60, 40]), (vec![171, 114], 15));
+        // 4 kishi 100 dan: 380 bo'linadi, 50/30/20.
+        assert_eq!(split_weighted(400, &[50, 30, 20]), (vec![190, 114, 76], 20));
+        assert_eq!(split_weighted(300, &[1, 1]), (vec![142, 142], 16), "teng vazn = split");
+        assert_eq!(split_weighted(100, &[]), (vec![], 0));
     }
 
     #[test]

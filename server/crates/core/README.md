@@ -19,7 +19,7 @@ Manba — [TZ 12-bo‘lim](../../../outputs/KartaXona-TZ.md) va [Burkozel tahlil
 | Ochiq va yopiq tashlash | `BuraConfig::closed_discards`, `Deal::view` |
 | Jarima jadvali: 2 kishida 0/1–30/31–59/60+ → 6/4/2/0; 3–4 kishida 0/1–20/21–39/40+ → 6/4/2/0 | `bura::penalty_for` |
 | 60–60 durangda keyingi yutqazganga +4, ketma-ket durangda qarz yig‘iladi | `Series::record_deal` |
-| Seriya 6, 8 yoki 12 jarimagacha. Chegaraga yetgan chiqadi, qolganlar davom etadi | `Series` |
+| Seriya 6, 8 yoki 12 jarimagacha. 2 kishida chegaraga yetgan yutqazadi. 3–4 kishida kimdir chegaraga yetishi bilan seriya tugaydi, hamma kam jarima (keyin oxirgi tarqatish ochkosi) bo‘yicha o‘rin oladi, to‘liq tenglikda o‘rin bo‘linadi (egasining qarori, 2026-12-22). Sheriklik 2×2 (4 kishi): 0+2 va 1+3 juft, juft ochkolari qo‘shiladi, ikki kishilik jadval | `Series` |
 | Bir vaqtda chiqqanlar: kamroq jarima, keyin oxirgi tarqatishda ko‘proq ochko ustun. To‘liq tenglikda o‘rin bo‘linadi | `Series::standings` |
 | Har bir o‘yinchiga faqat o‘z qo‘li va o‘z ochkosi yuboriladi | `Deal::view` |
 | Oxirgi olingan yurish keyingisi boshlanguncha ko‘rinadi (yopiq tashlashda yutmagan kartalar yashirin) | `DealView::last_trick` |

@@ -212,7 +212,12 @@ impl Actor {
         }
         let pot = self.pot(s.round);
         let bank = self.bank.clone();
-        let Some(payout) = retry("settle", || bank.settle(&pot, &s.winners)).await else {
+        let shares: Vec<(i64, u32)> = if s.weights.len() == s.winners.len() && !s.weights.is_empty() {
+            s.winners.iter().copied().zip(s.weights.iter().copied()).collect()
+        } else {
+            s.winners.iter().map(|&w| (w, 1)).collect()
+        };
+        let Some(payout) = retry("settle", || bank.settle_weighted(&pot, &shares)).await else {
             // Tikishlar muzlagancha qoladi va stol yopilganda qaytariladi.
             tracing::error!(table = %pot.code, round = pot.round, "bankni taqsimlab bo'lmadi");
             return 0;
@@ -228,9 +233,10 @@ impl Actor {
         for &(pid, balance) in &payout.balances {
             self.send_balance(pid, balance);
         }
-        // Liga reytingi: g'oliblar tikkan boshqa o'yinchilarga qarshi.
-        let winners: Vec<i64> = payout.deltas.iter().filter(|d| s.winners.contains(&d.0)).map(|d| d.0).collect();
-        let losers: Vec<i64> = payout.deltas.iter().filter(|d| !s.winners.contains(&d.0)).map(|d| d.0).collect();
+        // Liga reytingi: foyda ko'rganlar (masalan 2-o'rin ham) tikkan boshqa o'yinchilarga qarshi.
+        let winners: Vec<i64> =
+            payout.deltas.iter().filter(|d| s.winners.contains(&d.0) && d.1 > 0).map(|d| d.0).collect();
+        let losers: Vec<i64> = payout.deltas.iter().filter(|d| !winners.contains(&d.0)).map(|d| d.0).collect();
         if payout.commission > 0 || payout.deltas.iter().any(|d| d.1 < 0) {
             let game = serde_json::to_value(self.state.settings().game).ok();
             let game = game.as_ref().and_then(|v| v.as_str()).unwrap_or("?");
