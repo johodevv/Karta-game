@@ -64,7 +64,7 @@ html.narrow .game.durak { --fan: 1; } html.narrow .durak .ofan.top .card + .card
 .ofan.left .card, .ofan.right .card { width: calc(var(--th) * .8); height: calc(var(--tw) * .8); background-image: var(--back-bg-h); }
 .ofan.left .card + .card, .ofan.right .card + .card { margin-top: calc(var(--tw) * -.5); }
 .opp { position: absolute; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 9px; width: 96px; }
-.opp .name { --room: 84px; --fs: 12px; max-width: 100%; padding: 2px 6px 3px; border-radius: 9px; background: #1e1510c4; font-weight: 600; line-height: 1.25; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opp .name { --room: 84px; --fs: 12px; max-width: 100%; padding: 2px 6px 3px; border-radius: 9px; background: #1e1510c4; font-weight: 600; line-height: calc(1.25 * var(--fs)); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opp.partner .name { background: #14532dd9; }
 .opp.top { top: calc(5px + var(--sys-t)); right: calc(50% + var(--tw) * var(--fan) + 2px); }
 .opp.left, .opp.right { top: max(25%, calc(56px + var(--safe-t))); }

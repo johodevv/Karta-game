@@ -1238,6 +1238,11 @@
     }
     return ` style="--em:${ems.get(name)}"`;
   };
+  // Ro'yxat qatoridagi ism: kichik ekranda faqat birinchi so'z, baribir sig'masa harfi kichrayadi.
+  const rowName = (name, max) => {
+    const n = nick(name, KXV.w() < 700 ? 12 : max);
+    return `<i${sized(n)}>${esc(n)}</i>`;
+  };
   // Birinchi belgi: emoji bilan boshlangan ism ham buzilmaydi.
   const initial = (name) => esc(([...String(name || "").trim()][0] || "?").toUpperCase());
   const gameName = (g) => t(g === "durak" ? "durak" : "bura");
@@ -1548,7 +1553,7 @@
       const n = Math.max(1, Math.min(4, Math.floor((KXV.h() / KXV.V.z - 200 - (S.ref ? 62 : 0)) / 44)));
       const me = list.findIndex((x) => x.me), all = list.map((x, i) => [x, i]);
       const show = me < n ? all.slice(0, n) : all.slice(0, n - 1).concat([all[me]]);
-      body = `<div class="sec">${esc(t("fr_week"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc"><i${sized(x.me ? t("you") : nick(x.name))}>${esc(x.me ? t("you") : nick(x.name))}</i></b><span class="val">${x.points}</span></button>`).join("");
+      body = `<div class="sec">${esc(t("fr_week"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc">${rowName(x.me ? t("you") : x.name, 12)}</b><span class="val">${x.points}</span></button>`).join("");
     } else body = `<div class="pitch">${S.ref && KXV.h() < 400 ? "" : `<i class="art">${ART.big("gift")}</i>`}<span>${esc(t("fr_both"))}</span>${coin(refReward())}</div>`;
     return `<div class="panel side-fr">${S.ref ? refBox() : ""}${body}<button class="btn gold" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div>`;
   }
@@ -1568,7 +1573,7 @@
     // Mukofoti hali olinmagan do'st: o'z qatorida nechta o'yin qolgani ko'rinadi.
     const wait = (x) => { const p = f.pending.find((y) => y.id === x.id); return p ? `<span class="tw">${pips(p.games, f.goal)}${coinShort(f.reward)}</span>` : ""; };
     const list = f.list.length > 1 ? f.list.map((x, i) => `<div class="row frow ${x.me ? "self" : ""}" data-key="f${x.id}">${rankMark(i + 1)}${face(x, "", "", x.online && !x.me)}
-        <div class="grow"><b class="cut">${esc(x.me ? t("you") : nick(x.name, 18))}</b><small>${esc(t("lvl", { n: x.level }))}${x.me || !(x.wins + x.losses) ? "" : `<span class="vs-n">${ART.icon("sword")}${x.wins}:${x.losses}</span>`}${wait(x)}</small></div>
+        <div class="grow"><b class="cut fitc">${rowName(x.me ? t("you") : x.name, 18)}</b><small>${esc(t("lvl", { n: x.level }))}${x.me || !(x.wins + x.losses) ? "" : `<span class="vs-n">${ART.icon("sword")}${x.wins}:${x.losses}</span>`}${wait(x)}</small></div>
         <span class="val">${x.points}</span>${x.me ? "" : `<button class="btn slim call ${x.online ? "green" : ""}" data-act="call" data-v="${x.id}" aria-label="${esc(t("call"))}">${I("sword")}<span>${esc(t("call"))}</span></button>`}</div>`).join("")
       : `<div class="empty"><i class="art">${ART.big("crown")}</i>${esc(t("fr_empty"))}</div>`;
     return `<div class="page">${head(t("friends"))}
@@ -1586,11 +1591,11 @@
     // Faqat odatdagidan farq qiladigan shartlar yoziladi.
     const what = [gameName(x.game), x.teams && t("teams_short"), x.game === "bura" && x.penalty_limit !== 12 && t("limit", { n: x.penalty_limit }), x.closed_discards && t("closed_discards"), x.passing && t("passing")].filter(Boolean).join(" · ");
     return `<button class="row trow" data-key="${esc(x.code)}" data-act="join" data-v="${esc(x.code)}">${face({ name: x.host, photo: x.photo })}
-      <div class="grow"><b class="cut">${esc(x.host)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${esc(what)}</span></div>
+      <div class="grow"><b class="cut fitc">${rowName(x.host, 26)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${esc(what)}</span></div>
       ${x.stake ? coinShort(x.stake, poor ? "poor" : "") : ""}<span class="go">${ART.icon("play")}</span></button>`;
   }
   function boardRows(L, max) {
-    return L.top.map((r) => `<div class="row lr ${r.id === S.me.id ? "self" : ""}" data-key="b${r.id}">${rankMark(r.rank)}${face(r, "xs")}<b class="grow cut">${esc(r.id === S.me.id ? t("you") : nick(r.name, max))}</b>${lgIcon(r.league)}<span class="val">${r.rating}</span></div>`).join("");
+    return L.top.map((r) => `<div class="row lr ${r.id === S.me.id ? "self" : ""}" data-key="b${r.id}">${rankMark(r.rank)}${face(r, "xs")}<b class="grow cut fitc">${rowName(r.id === S.me.id ? t("you") : r.name, max)}</b>${lgIcon(r.league)}<span class="val">${r.rating}</span></div>`).join("");
   }
   function lobbyScreen() {
     const tab = S.lobbyTab === "tours" ? "tours" : "tables";

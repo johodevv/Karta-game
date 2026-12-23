@@ -63,7 +63,7 @@ svg { display: block; }
 .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cut2, .row .cut2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* Uzun ism kesilmasin: joy (--room, qatorlarda butun ustun) ismning eniga (--em) bo'linadi, harf shunga qarab biroz kichrayadi. */
-.opp .name, .wseat .nm, .fcall .cut { font-size: clamp(9px, calc(var(--room) / var(--em, 1)), var(--fs)); }
+.opp .name, .wseat .nm, .fcall .cut { font-size: clamp(9px, calc(var(--room) / var(--em, 1)), var(--fs)); line-height: calc(1.3 * var(--fs)); }
 .fitc { container-type: inline-size; }
 .fitc i { font-style: normal; font-size: clamp(8.5px, calc(100cqi / var(--em, 1)), 1em); }
 .num, .coins, .chip, .code-input { font-family: var(--mono); font-variant-numeric: tabular-nums; }
@@ -109,7 +109,7 @@ svg { display: block; }
   padding: calc(6px + var(--safe-t)) calc(12px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l)); }
 html.tgtop .page { padding-top: calc(3px + var(--sys-t)); }
 .head { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 var(--tg-r) 0 var(--tg-l); }
-.head h2 { flex: 1; min-width: 0; text-align: center; font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #0009; }
+.head h2 { flex: 1; min-width: 0; text-align: center; font-size: 21px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px #0009; }
 .head h2 small { font: 600 12px/1 var(--sans); color: var(--muted); margin-left: 6px; }
 .cols { flex: 1; min-height: 0; display: flex; gap: 10px; }
 .col { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -571,7 +571,7 @@ html.big.tgtop .home, html.big.tgtop .page { --tg-l: calc(104px / var(--z)); --t
 /* kichik telefon: foydali eni 660px dan kam */
 html.slim .create .toggle small, html.slim .step .coin { display: none; }
 html.slim .lobby .lr .lg, html.slim .ladder .st > span:not(.coins):not(.medal), html.slim .ladder .st .coin, html.slim .call span { display: none; }
-html.slim .lr { gap: 7px; padding: 5px 8px; }
+html.slim .lr { gap: 7px; padding: 5px 8px; } html.slim .lobby .lr { gap: 5px; padding: 5px 7px; } html.slim .lobby .lr .ava { width: 29px; height: 29px; font-size: 13px; }
 html.slim .call { width: 44px; padding: 0; } html.slim .call .ico { display: block; }
 html.slim .both .faces { grid-row: 1; } html.slim .both .coins { grid-area: 1 / 2; align-self: center; } html.slim .both small { grid-area: 2 / 1 / 3 / 3; margin-top: 5px; }
 html.slim .limit .tabs { width: 138px; } html.slim .limit .tabs button { padding: 3px 6px; }
@@ -581,18 +581,21 @@ html.slim .standings .st { gap: 5px; } html.slim .standings .ava { width: 28px; 
 html.land .wait .col:not(.w2) .wseat { --room: 88px; }
 html.slim .col .btn.big { font-size: 15.5px; padding: 4px 10px; }
 html.slim .mode b { font-size: 17.5px; } html.slim .tabs button { padding: 3px 6px; } html.slim .sheet .btns .btn { font-size: 13.5px; padding: 4px 6px; }
-html.slim .col-foot .btns { gap: 4px; } html.slim .col-foot .btns .btn { flex: 1 1 auto; font-size: 12px; padding: 2px 3px; }
+html.slim .col-foot .btns { gap: 4px; } html.slim .col-foot .btns .btn { flex: 1 1 auto; width: auto; font-size: 12px; padding: 2px 3px; white-space: nowrap; }
+html.slim .callrow { gap: 6px; } html.slim .fcall { --room: 60px; min-width: 65px; }
 /* juda past ekran (340px gacha): izohlar yashirinadi, hammasi bir qarashda sig'adi */
 html.low .sheet .toggle small, html.low .pick .mode small { display: none; }
 html.low .btn.big { min-height: 44px; font-size: 16px; } html.low .create .btn.big { white-space: nowrap; }
 html.low .head h2 { font-size: 18px; }
 html.low .col.w2 { flex-grow: 1.25; }
 html.low .scroll { padding: 8px; gap: 6px; } html.low .sheet .scroll { padding: 0; }
-html.low .step { padding: 4px 2px; gap: 1px; } html.low .step .gift-i { height: 23px; } html.low .step .coins { font-size: 13px; }
+html.low .step { padding: 4px 2px; gap: 1px; } html.low .step.got::after { right: -4px; width: 16px; height: 16px; font-size: 11px; line-height: 16px; } html.low .step .gift-i { height: 23px; } html.low .step .gift-i i.bk { width: 15px; height: 21px; } html.low .step .gift-i i.tb { width: 36px; height: 20px; } html.low .step .gift-i svg { width: 23px; height: 23px; } html.low .step .coins { font-size: 13px; }
 html.low .both { padding: 5px 9px; } html.low .both .ava { width: 32px; height: 32px; } html.low .both small { margin-top: 2px; font-size: 11.5px; } html.low .both .coins { font-size: 17px; }
 html.low .pcard { min-height: 50px; }
-html.low .col-foot { padding: 7px 8px 8px; gap: 6px; }
+html.low .col-foot { padding: 6px 8px 7px; gap: 5px; } html.low .col-foot .btns .btn { min-height: 36px; }
 html.low .tabs button { min-height: 31px; } html.low .field { gap: 3px; } html.low .sheet .body { gap: 6px; }
+html.low .sheet .two .tabs button { min-height: 30px; } html.low .sheet .two .field { gap: 2px; } html.low .sheet .two .body { gap: 4px; }
+html.low .ladder .st { padding: 4px 1px; } html.low .t-money > div { padding: 4px 10px; }
 html.low .pick .mode .fan { transform: scale(.8); transform-origin: 100% 0; }
 html.low .facts { gap: 5px; } html.low .fact { height: 26px; padding: 0 8px 0 6px; font-size: 12px; } html.low .standings .st { min-height: 36px; padding: 3px 8px 3px 6px; }
 
