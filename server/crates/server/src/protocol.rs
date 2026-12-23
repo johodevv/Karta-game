@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
+use crate::friends::{FriendsView, GameStats, Person, PlayerCard, RefProgress, RefStep};
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
 use crate::quests::Quest;
 
@@ -81,6 +82,10 @@ pub enum ClientMsg {
     /// Birinchi xabar: Telegram `initData` yoki ishlab chiqishda `dev:7:Ism`.
     Hello {
         init_data: String,
+        /// Sahifa manzilidagi havola qiymati (`ref_15`): bot tugmasi orqali ochilganda
+        /// Telegram `start_param` bermaydi.
+        #[serde(default)]
+        start: Option<String>,
     },
     CreateTable {
         #[serde(flatten)]
@@ -100,6 +105,26 @@ pub enum ClientMsg {
         code: Option<String>,
         #[serde(default)]
         tour: Option<String>,
+        /// Rasmli xabar: `invite` yoki `win` (`assets/share/<nom>.jpg`). Stol va turnir
+        /// berilmasa tugma mening taklif havolamni ochadi.
+        #[serde(default)]
+        pic: Option<String>,
+    },
+    /// Do'stlar: taklif holati, mukofot bosqichlari va haftalik reyting.
+    Friends,
+    /// Do'stni kutish xonasidagi stolimga chaqirish (ilovada yoki bot xabari bilan).
+    CallFriend {
+        player: i64,
+        code: String,
+    },
+    /// Do'stlar meni o'yinga chaqira oladimi.
+    SetCalls {
+        on: bool,
+    },
+    /// Stoldagi raqib haqida (avatari bosilganda).
+    Card {
+        code: String,
+        seat: usize,
     },
     /// O'yindagi yurish. `rev` — mijoz ko'rgan holat raqami, `req` — mijoz
     /// har yurishda oshiradigan raqam (takroriy yuborishdan himoya).
@@ -234,6 +259,67 @@ pub enum ServerMsg {
         /// `owner` yoki `admin`; oddiy o'yinchida yo'q.
         #[serde(skip_serializing_if = "Option::is_none")]
         admin: Option<Role>,
+        /// Do'st havolasi bilan kirganman va mukofotgacha o'yinlar qolgan.
+        #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+        referral: Option<RefProgress>,
+        /// Birinchi marta kirish.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        new: bool,
+    },
+    Friends {
+        #[serde(flatten)]
+        view: Box<FriendsView>,
+    },
+    /// Taklif qilingan o'yinchiga: yana bir o'yin sanaldi. `balance` bo'lsa mukofot berildi.
+    RefProgress {
+        games: i32,
+        goal: i32,
+        reward: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        balance: Option<i64>,
+    },
+    /// Taklif qilganga: havolam bilan yangi do'st kirdi.
+    FriendJoined {
+        who: Person,
+        goal: i32,
+        reward: i64,
+    },
+    /// Taklif qilganga: do'st shartni bajardi, mukofot berildi.
+    FriendReward {
+        who: Person,
+        reward: i64,
+        count: i64,
+        steps: Vec<RefStep>,
+        balance: i64,
+    },
+    /// Do'stim meni stoliga chaqiryapti.
+    FriendCall {
+        from: Person,
+        code: String,
+        game: GameKind,
+        players: usize,
+        stake: u32,
+    },
+    /// `CallFriend` javobi: `online` (ilovada ko'rdi), `telegram` (bot xabar yubordi)
+    /// yoki `no` (xabar yetkazib bo'lmadi: havola yuborish kerak).
+    Called {
+        player: i64,
+        how: &'static str,
+    },
+    Card {
+        code: String,
+        seat: usize,
+        #[serde(flatten)]
+        card: Box<PlayerCard>,
+    },
+    /// O'yin tugadi: umumiy hisobim, ketma-ket g'alaba va raqib bilan o'zaro hisob.
+    GameDone {
+        code: String,
+        #[serde(flatten)]
+        stats: GameStats,
+        /// Men va raqib (ikki kishilik o'yin, do'stlar orasida).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        score: Option<(i32, i32)>,
     },
     /// Obuna vazifalari va kundalik vazifalar.
     Tasks {
@@ -434,6 +520,8 @@ pub struct TableSummary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SeatView {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     pub bot: bool,
     /// O'yinchi chiqib ketgan yoki uzoq javob bermagan: o'rnida bot yuryapti.
     pub autopilot: bool,

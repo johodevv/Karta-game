@@ -33,8 +33,8 @@ pub const DAILY_BONUS: i64 = 500;
 pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
-/// `gift`: ega admin paneldan bergan tanga.
-pub const MINTED: [&str; 8] = ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift"];
+/// `gift`: ega admin paneldan bergan tanga. `friend`: do'st taklif qilish mukofoti.
+pub const MINTED: [&str; 9] = ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend"];
 /// Ega bir martada beradigan eng ko'p tanga.
 pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
@@ -268,33 +268,52 @@ impl Bank {
         username: Option<&str>,
         now: u64,
     ) -> Result<Wallet, BankError> {
+        Ok(self.enter(p, lang, username, now).await?.0)
+    }
+
+    /// Ilovaga kirish: hamyon va o'yinchi hozir birinchi marta kirdimi (taklif mukofoti uchun).
+    pub async fn enter(
+        &self,
+        p: &PlayerInfo,
+        lang: Option<&str>,
+        username: Option<&str>,
+        now: u64,
+    ) -> Result<(Wallet, bool), BankError> {
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let at = unix_now();
+                let new = !m.players.contains_key(&p.id);
                 let prof = m.players.entry(p.id).or_insert_with(|| MemPlayer { created: at, ..MemPlayer::default() });
                 prof.name = p.name.clone();
+                prof.photo = p.photo.clone();
+                if lang.is_some() {
+                    prof.lang = lang.map(str::to_string);
+                }
                 if username.is_some() {
                     prof.username = username.map(str::to_string);
                 }
                 prof.seen = at;
                 m.wallets.entry(p.id).or_default();
                 m.credit(&format!("welcome:{}", p.id), "welcome", Some(p.id), WELCOME_BONUS, None)?;
-                Ok(m.wallet(p.id, now))
+                Ok((m.wallet(p.id, now), new))
             }
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
-                sqlx::query(
-                    "insert into players (id, name, lang, username) values ($1, $2, $3, $4)
+                // `xmax = 0`: qator hozir qo'shildi (yangilanmadi).
+                let new: bool = sqlx::query_scalar(
+                    "insert into players (id, name, lang, username, photo) values ($1, $2, $3, $4, $5)
                      on conflict (id) do update set name = excluded.name,
-                        lang = coalesce(excluded.lang, players.lang),
-                        username = coalesce(excluded.username, players.username), last_seen = now()",
+                        lang = coalesce(excluded.lang, players.lang), photo = excluded.photo,
+                        username = coalesce(excluded.username, players.username), last_seen = now()
+                     returning xmax = 0",
                 )
                 .bind(p.id)
                 .bind(&p.name)
                 .bind(lang)
                 .bind(username)
-                .execute(&mut *tx)
+                .bind(&p.photo)
+                .fetch_one(&mut *tx)
                 .await?;
                 sqlx::query("insert into wallets (player_id) values ($1) on conflict do nothing")
                     .bind(p.id)
@@ -303,7 +322,7 @@ impl Bank {
                 pg_credit(&mut tx, &format!("welcome:{}", p.id), "welcome", Some(p.id), WELCOME_BONUS, None).await?;
                 let w = pg_wallet(&mut tx, p.id, now).await?;
                 tx.commit().await?;
-                Ok(w)
+                Ok((w, new))
             }
         }
     }
@@ -660,7 +679,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -827,6 +846,8 @@ struct MemEscrow {
 pub(crate) struct MemPlayer {
     pub(crate) name: String,
     pub(crate) username: Option<String>,
+    pub(crate) photo: Option<String>,
+    pub(crate) lang: Option<String>,
     pub(crate) created: i64,
     pub(crate) seen: i64,
 }
@@ -844,10 +865,16 @@ pub(crate) struct Memory {
     pub(crate) tours: crate::tour::MemTours,
     pub(crate) progress: crate::progress::MemProgress,
     pub(crate) quests: crate::quests::MemQuests,
+    pub(crate) friends: crate::friends::MemFriends,
 }
 
 pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Hozirgi vaqt, soniyalarda (musbat).
+pub(crate) fn unix_secs() -> u64 {
+    unix_now().max(0) as u64
 }
 
 impl Memory {

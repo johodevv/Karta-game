@@ -19,6 +19,15 @@ type HmacSha256 = Hmac<Sha256>;
 pub struct PlayerInfo {
     pub id: i64,
     pub name: String,
+    /// Telegram surati manzili (foydalanuvchi maxfiylik sozlamasida ruxsat bergan bo'lsa).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
+}
+
+impl PlayerInfo {
+    pub fn new(id: i64, name: impl Into<String>) -> PlayerInfo {
+        PlayerInfo { id, name: name.into(), photo: None }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +104,15 @@ pub fn clean_name(raw: &str) -> String {
     }
 }
 
+/// Surat manzili mijozlarga ham yuboriladi: faqat https va xavfsiz belgilar
+/// (HTML yoki CSS ichida muammo bo'lmasin).
+pub fn clean_photo(url: &str) -> Option<String> {
+    let ok = url.len() <= 300
+        && url.strip_prefix("https://").is_some_and(|r| r.contains('/'))
+        && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~:/?&=%+,@!".contains(&b));
+    ok.then(|| url.to_string())
+}
+
 pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Session, AuthError> {
     if let Some(rest) = raw.strip_prefix("dev:") {
         if !config.dev_login {
@@ -139,7 +157,11 @@ pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Ses
     let first = user.get("first_name").and_then(|v| v.as_str()).unwrap_or("");
     let last = user.get("last_name").and_then(|v| v.as_str()).unwrap_or("");
     Ok(Session {
-        player: PlayerInfo { id, name: clean_name(&format!("{first} {last}")) },
+        player: PlayerInfo {
+            id,
+            name: clean_name(&format!("{first} {last}")),
+            photo: user.get("photo_url").and_then(|v| v.as_str()).and_then(clean_photo),
+        },
         lang: user.get("language_code").and_then(|v| v.as_str()).map(|s| s.chars().take(8).collect()),
         username: user
             .get("username")
@@ -156,8 +178,10 @@ fn dev_login(rest: &str) -> Result<Session, AuthError> {
     if !(1..=1_000_000).contains(&num) {
         return Err(AuthError::Malformed);
     }
+    // Sinovda surat ham berish mumkin: `dev:7:Ism|https://…`.
+    let (name, photo) = name.split_once('|').map_or((name, None), |(n, p)| (n, clean_photo(p)));
     Ok(Session {
-        player: PlayerInfo { id: -num, name: clean_name(name) },
+        player: PlayerInfo { id: -num, name: clean_name(name), photo },
         lang: None,
         username: None,
         start_param: None,
@@ -209,7 +233,7 @@ mod tests {
     #[test]
     fn valid_init_data() {
         let s = authenticate(&signed(0, ALI), &config(), NOW).unwrap();
-        assert_eq!(s.player, PlayerInfo { id: 15, name: "Ali <3 Valiyev".into() });
+        assert_eq!(s.player, PlayerInfo::new(15, "Ali <3 Valiyev"));
         assert_eq!(s.lang.as_deref(), Some("uz"));
         assert_eq!(s.start_param.as_deref(), Some("join_AB12CD"));
     }
@@ -244,7 +268,7 @@ mod tests {
     fn dev_login_only_when_enabled() {
         let cfg = AuthConfig { bot_token: None, dev_login: true, max_age_secs: 1 };
         let s = authenticate("dev:7:Madina", &cfg, NOW).unwrap();
-        assert_eq!(s.player, PlayerInfo { id: -7, name: "Madina".into() });
+        assert_eq!(s.player, PlayerInfo::new(-7, "Madina"));
         assert!(authenticate("dev:0:X", &cfg, NOW).is_err());
         assert!(authenticate("dev:abc", &cfg, NOW).is_err());
     }
@@ -254,5 +278,16 @@ mod tests {
         assert_eq!(clean_name("  a \n\t b  "), "a b");
         assert_eq!(clean_name(""), "O‘yinchi");
         assert_eq!(clean_name(&"x".repeat(100)).chars().count(), 32);
+    }
+
+    #[test]
+    fn photo_comes_only_as_a_safe_link() {
+        let user = |p: &str| format!(r#"{{"id":15,"first_name":"Ali","photo_url":"{p}"}}"#);
+        let photo = |p: &str| authenticate(&signed(0, &user(p)), &config(), NOW).unwrap().player.photo;
+        let good = "https://t.me/i/userpic/320/AbC-_1.jpg";
+        assert_eq!(photo(good).as_deref(), Some(good));
+        for bad in ["http://t.me/a.jpg", "https://x", "javascript:alert(1)", "https://t.me/a')b", "https://t.me/a b"] {
+            assert_eq!(photo(bad), None, "{bad}");
+        }
     }
 }

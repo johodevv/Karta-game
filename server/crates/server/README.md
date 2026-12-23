@@ -18,6 +18,8 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `league.rs` | Elo reyting, ligalar, 28 kunlik mavsumlar va mavsum mukofotlari |
 | `tour.rs` | Turnirlar: qavs, sovrin, ro‘yxatdan o‘tish, o‘yin stollari, saqlash va tiklash |
 | `hub.rs` | Ulangan o‘yinchilar: stoldan tashqari xabarlar (turnir chaqiruvi) |
+| `friends.rs` | Do‘stlar: taklif havolasi va mukofoti, haftalik reyting, o‘zaro hisob, o‘yinchi kartochkasi |
+| `social.rs` | Do‘stlar xabarlari: do‘st kirdi, mukofot, stolga chaqirish (ilovada yoki bot orqali), o‘yindan keyingi hisob |
 | `config.rs` | Muhit o‘zgaruvchilarini o‘qish |
 | `app.rs`, `main.rs` | HTTP marshrutlar va ishga tushirish |
 
@@ -73,6 +75,7 @@ Shaxsiy chatdagi javoblar:
 |---|---|
 | `/start` | Salomlashish va «🃏 O‘ynash» tugmasi (Mini App) |
 | `/start join_AB23CD` | «Sizni AB23CD stoliga taklif qilishdi» va «Stolga qo‘shilish» tugmasi. Tugma Mini App’ni `?join=AB23CD` bilan ochadi |
+| `/start ref_15`, `/start join_AB23CD_15` | Do‘st havolasi: sovg‘alar aytiladi, tugma manzilida `ref=15` ketadi |
 | `/help` | Qisqa yordam va tugma |
 | `/rules`, `/start help` | Bura va Durakning to‘liq qoidalari (Mini App’dagi matn) |
 | Boshqa matn | «Tugmani bosing» degan eslatma |
@@ -99,6 +102,14 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 `invite` — Mini App havolasidagi `startapp=join_AB23CD` dan olingan kod, bo‘lmasa `null`.
 
+`hello` da ixtiyoriy `start` ham bor: bot tugmasi bilan ochilganda Telegram `start_param` bermaydi, shuning uchun mijoz sahifa manzilidagi `ref` ni `ref_15` ko‘rinishida shu yerda yuboradi.
+
+### Do‘st taklifi
+
+- Havola: `ref_<raqam>`, `join_<kod>_<raqam>` yoki `tour_<id>_<raqam>`. Taklif faqat hali bironta o‘yin tugatmagan odam uchun va bir marta yoziladi.
+- Mukofot havola bosilganda emas, do‘st 3 ta o‘yinni **oxirigacha o‘zi** o‘ynagach beriladi (chiqib ketgan yoki o‘rnini bot boshqargan o‘yin sanalmaydi): ikkalasiga 3 000 tangadan, taklif qilganga 3, 5, 10 va 20 do‘st uchun qo‘shimcha (5 va 20 da sotilmaydigan bezak). Daftarda `friend` turi, kalitlar `ref:<do‘st>`, `refnew:<do‘st>`, `refstep:<men>:<n>` — ikki marta berilmaydi.
+- Haftalik reyting: odamlar bilan o‘yinda g‘alaba 3, mag‘lubiyat 1, botni yutish 1 ochko. Hafta dushanba 00:00 (Toshkent) da yangilanadi, tanga berilmaydi.
+
 ### Mijoz → server
 
 | `type` | Maydonlar | Ma’nosi |
@@ -108,7 +119,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `shop` | — | Bezaklar ro‘yxati (`items`: `id`, `kind`, `price`, `owned`) va `profile` (`xp`, `level`, `level_xp`, `next_xp`, `table`, `back`) |
 | `buy` | `item` | Bezak sotib olish (bir marta yechiladi). `balance` va yangi `shop` qaytadi |
 | `equip` | `item` | O‘yinchida bor bezakni tanlash. `profile` qaytadi |
-| `chat` | `code`, `text` | Stoldagi chat: `p:0`–`p:7` tayyor iboralar, smaylik yoki 100 belgigacha matn. Soniyasiga bitta, so‘kinishlar yulduzcha. Stolga `chat` (`code`, `seat`, `name`, `text`) |
+| `chat` | `code`, `text` | Stoldagi chat: `p:0`–`p:7` tayyor iboralar, `t:<narsa>:<o‘rin>` raqibga otiladigan narsa (`tomato`, `egg`, `rose`, `kiss`, `clap`, `crown`), smaylik yoki 100 belgigacha matn. Soniyasiga bitta, so‘kinishlar yulduzcha. Stolga `chat` (`code`, `seat`, `name`, `text`) |
 | `admin_chat_ban` | `player`, `banned` | Admin: chat taqiqi |
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
@@ -129,7 +140,11 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `start_tour`, `cancel_tour` | `id` | Ochgan yoki admin: kutmasdan boshlash (kamida 2 kishi) yoki bekor qilish (badallar qaytadi) |
 | `join_table` | `code` | Kod bilan kirish yoki o‘z o‘rniga qaytish |
 | `open_tables` | — | `public` stollar ro‘yxati |
-| `share_invite` | `title`, `text`, `button`, `code` yoki `tour` | Tugmali taklif xabarini tayyorlash (`savePreparedInlineMessage`). Javob `share_ready` |
+| `share_invite` | `title`, `text`, `button`, `code` yoki `tour` (ikkalasi ham bo‘lmasa `ref_<men>` havolasi), `pic`: `invite`/`win` | Tugmali taklif xabarini tayyorlash (`savePreparedInlineMessage`). `pic` bo‘lsa rasmli xabar (`assets/share/<nom>.jpg`), Telegram qabul qilmasa oddiysi. Tugma havolasiga taklif qilgan raqami qo‘shiladi. Javob `share_ready` |
+| `friends` | — | Do‘stlar ekrani: taklif qilinganlar, bosqich mukofotlari, haftalik reyting va o‘zaro hisob |
+| `call_friend` | `player`, `code` | Do‘stni o‘zim o‘tirgan, hali boshlanmagan stolga chaqirish. Javob `called`: `online`, `telegram` yoki `no`. Ilovadagi do‘stga 20 soniyada, bot orqali 3 daqiqada bir marta |
+| `set_calls` | `on` | Do‘stlar meni o‘yinga chaqira oladimi |
+| `card` | `code`, `seat` | Stoldagi raqib kartochkasi: daraja, o‘yinlar, liga, o‘zaro hisob |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
 | `ready` | `code` | O‘yin tugagach «yana o‘ynaymiz» |
 | `leave` | `code` | Stoldan chiqish |
@@ -153,7 +168,15 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 | `type` | Ma’nosi |
 |---|---|
-| `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`) |
+| `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`). `new`: birinchi kirish. `ref`: do‘st taklifi va mukofotgacha qolgan o‘yinlar (`from`, `games`, `goal`, `reward`) |
+| `friends` | `invited`, `pending`, `steps`, `list` (haftalik ochko bo‘yicha, o‘zim ham: `me`), `week_left_s`, `calls` |
+| `friend_joined` | Havolam bilan yangi o‘yinchi kirdi: `who`, `goal`, `reward` |
+| `ref_progress` | Taklif qilingan o‘yinchiga: `games`/`goal`; mukofot berilganda `balance` |
+| `friend_reward` | Taklif qilganga mukofot: `who`, `reward`, `count`, `steps` (ochilgan bosqichlar), `balance` |
+| `friend_call` | Do‘st meni stoliga chaqiryapti: `from`, `code`, `game`, `players`, `stake` |
+| `called` | `call_friend` javobi: `player`, `how` |
+| `card` | O‘yinchi kartochkasi: `seat`, `name`, `photo`, `level`, `games`, `wins`, `best`, `league`, `rating`, `score` |
+| `game_done` | O‘yin tugadi: `games`, `wins`, `streak`, `best`, `points` (haftalik ochko), ikki do‘st o‘yinida `score` |
 | `wallet` | Hamyon; kunlik sovg‘a berilgan bo‘lsa `gift` |
 | `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done`; `quests`: `id`, `goal`, `progress`, `reward`, `claimed`; `quests_reset_s` |
 | `quest_done` | `id`, `reward`, `balance` |

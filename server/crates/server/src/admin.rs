@@ -98,6 +98,9 @@ pub struct Stats {
     pub minted_total: i64,
     pub tasks_total: i64,
     pub tasks_24h: i64,
+    /// Do'st havolasi bilan kelganlar va ulardan o'ynab, mukofot olib kelganlari.
+    pub invited: i64,
+    pub invited_active: i64,
     /// Hozir ulangan (server o'zi to'ldiradi).
     pub online: i64,
     /// Hozir ochiq stollar (server o'zi to'ldiradi).
@@ -124,8 +127,8 @@ fn query_parts(q: &str) -> (Option<i64>, String) {
     (id, text)
 }
 
-/// Statistika so'rovining 14 ta ustuni, `Stats` tartibida.
-type StatsRow = (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64);
+/// Statistika so'rovining 16 ta ustuni, `Stats` tartibida.
+type StatsRow = (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64);
 
 type ChannelRow = (i64, i64, String, String, Option<String>, String, i64, bool, i64, bool);
 
@@ -512,6 +515,8 @@ impl Bank {
                     minted_total: sum_kind(&MINTED, 0).1,
                     tasks_total: sum_kind(&["task"], 0).0,
                     tasks_24h: sum_kind(&["task"], day).0,
+                    invited: m.friends.invited().0,
+                    invited_active: m.friends.invited().1,
                     online: 0,
                     tables: 0,
                 })
@@ -531,9 +536,11 @@ impl Bank {
                        (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
                        (select coalesce(sum(amount), 0) from ledger
                           where kind = 'fee' and created_at > now() - interval '1 day')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift'))::bigint,
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend'))::bigint,
                        (select count(*) from ledger where kind = 'task')::bigint,
-                       (select count(*) from ledger where kind = 'task' and created_at > now() - interval '1 day')::bigint",
+                       (select count(*) from ledger where kind = 'task' and created_at > now() - interval '1 day')::bigint,
+                       (select count(*) from referrals)::bigint,
+                       (select count(*) from referrals where rewarded_at is not null)::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -552,6 +559,8 @@ impl Bank {
                     minted_total: r.11,
                     tasks_total: r.12,
                     tasks_24h: r.13,
+                    invited: r.14,
+                    invited_active: r.15,
                     online: 0,
                     tables: 0,
                 })

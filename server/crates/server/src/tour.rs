@@ -732,7 +732,7 @@ impl Service {
             let t = self.tours.get(id).expect("bor");
             let m = &t.rounds[r][idx];
             let (a, b) = (m.a.expect("bor"), m.b.expect("bor"));
-            let players = [PlayerInfo { id: a, name: t.name_of(a) }, PlayerInfo { id: b, name: t.name_of(b) }];
+            let players = [PlayerInfo::new(a, t.name_of(a)), PlayerInfo::new(b, t.name_of(b))];
             let tour_ref = MatchRef {
                 tour: id.to_string(),
                 round: r,
@@ -790,9 +790,9 @@ impl Service {
                 "🃏 O‘ynash",
             ),
         };
-        let code = code.to_string();
+        let link = crate::friends::Start { join: Some(code.to_string()), ..Default::default() };
         tokio::spawn(async move {
-            if let Err(e) = tg.send_app_message(player, &text, button, Some(&code), None).await {
+            if let Err(e) = tg.send_app_message(player, &text, button, &link).await {
                 tracing::warn!(player, error = %e, "turnir xabari yuborilmadi");
             }
         });

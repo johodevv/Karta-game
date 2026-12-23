@@ -17,6 +17,7 @@ use crate::bank::Bank;
 use crate::config::Config;
 use crate::hub::Hub;
 use crate::registry::Registry;
+use crate::social::Social;
 use crate::telegram::{same_secret, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::ws;
@@ -31,6 +32,7 @@ pub struct AppState {
     /// Hozir ulangan WebSocket'lar.
     pub online: std::sync::atomic::AtomicI64,
     pub hub: Arc<Hub>,
+    pub social: Arc<Social>,
     pub tours: Tours,
     /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (Telegram'ga har safar so'ramaslik uchun).
     pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
@@ -42,9 +44,10 @@ pub fn state(config: &Config) -> Arc<AppState> {
 }
 
 pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
-    let registry = Registry::new(config.timing, config.max_tables, bank.clone());
     let telegram = config.telegram.clone().map(Telegram::new);
     let hub = Arc::new(Hub::default());
+    let social = Social::new(bank.clone(), Arc::clone(&hub), telegram.clone());
+    let registry = Registry::new(config.timing, config.max_tables, bank.clone(), Arc::clone(&social));
     let tours = Tours::start(Deps {
         bank: bank.clone(),
         registry: Arc::clone(&registry),
@@ -60,6 +63,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         owners: config.admin_ids.clone(),
         online: Default::default(),
         hub,
+        social,
         tours,
         members: Default::default(),
     })

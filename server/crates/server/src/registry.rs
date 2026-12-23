@@ -11,6 +11,7 @@ use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
 use crate::bank::Bank;
 use crate::protocol::{ApiError, ErrorCode, Stage, TableMode, TableSettings, TableSummary};
+use crate::social::Social;
 use crate::table::{MatchRef, TableState, Timing};
 
 /// Adashtiradigan belgilar (0/O, 1/I) yo'q.
@@ -28,16 +29,18 @@ pub struct Registry {
     max_tables: usize,
     next_conn: AtomicU64,
     bank: Bank,
+    social: Arc<Social>,
 }
 
 impl Registry {
-    pub fn new(timing: Timing, max_tables: usize, bank: Bank) -> Arc<Registry> {
+    pub fn new(timing: Timing, max_tables: usize, bank: Bank, social: Arc<Social>) -> Arc<Registry> {
         Arc::new(Registry {
             tables: Mutex::new(HashMap::new()),
             timing,
             max_tables,
             next_conn: AtomicU64::new(1),
             bank,
+            social,
         })
     }
 
@@ -69,7 +72,7 @@ impl Registry {
         let (tx, rx) = mpsc::channel(256);
         tables.insert(code.clone(), Entry { tx: tx.clone(), summary: summary_rx });
         drop(tables);
-        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone(), None));
+        tokio::spawn(actor::run(state, rx, summary_tx, self.deps(None)));
         Ok((code, tx))
     }
 
@@ -88,8 +91,12 @@ impl Registry {
         let (tx, rx) = mpsc::channel(256);
         tables.insert(code.clone(), Entry { tx, summary: summary_rx });
         drop(tables);
-        tokio::spawn(actor::run(state, rx, summary_tx, Arc::clone(self), self.bank.clone(), Some(reports)));
+        tokio::spawn(actor::run(state, rx, summary_tx, self.deps(Some(reports))));
         Ok(code)
+    }
+
+    fn deps(self: &Arc<Self>, reports: Option<mpsc::Sender<MatchReport>>) -> actor::Deps {
+        actor::Deps { registry: Arc::clone(self), bank: self.bank.clone(), social: Arc::clone(&self.social), reports }
     }
 
     fn fresh_code(tables: &HashMap<String, Entry>) -> String {
@@ -109,7 +116,11 @@ impl Registry {
 
     /// Stol o'yinchi kutyaptimi (yangi o'rin olinadi) yoki o'yin ketyaptimi.
     pub fn stage(&self, code: &str) -> Option<Stage> {
-        self.tables.lock().expect("qulf").get(code).map(|e| e.summary.borrow().stage)
+        self.summary(code).map(|s| s.stage)
+    }
+
+    pub fn summary(&self, code: &str) -> Option<TableSummary> {
+        self.tables.lock().expect("qulf").get(code).map(|e| e.summary.borrow().clone())
     }
 
     pub fn remove(&self, code: &str) {

@@ -9,14 +9,11 @@ use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 
 use crate::admin::GameRecord;
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
 use crate::auth::PlayerInfo;
-use crate::bank::{Bank, BankError, Pot};
-use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableSummary};
+use crate::bank::{unix_secs, Bank, BankError, Pot};
+use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableMode, TableSummary};
 use crate::registry::Registry;
+use crate::social::{Finished, Social};
 use crate::table::{Settlement, TableState};
 
 /// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
@@ -46,13 +43,52 @@ impl Conn {
 }
 
 pub enum TableCmd {
-    Join { player: PlayerInfo, conn: Conn, reply: oneshot::Sender<Result<usize, ApiError>> },
-    Action { conn_id: u64, player_id: i64, rev: u64, req: u64, mv: GameMove },
-    Ready { conn_id: u64, player_id: i64 },
-    Leave { conn_id: u64, player_id: i64 },
-    MoveSeat { conn_id: u64, player_id: i64, seat: usize },
-    Disconnect { conn_id: u64 },
-    Chat { player_id: i64, text: String },
+    Join {
+        player: PlayerInfo,
+        conn: Conn,
+        reply: oneshot::Sender<Result<usize, ApiError>>,
+    },
+    Action {
+        conn_id: u64,
+        player_id: i64,
+        rev: u64,
+        req: u64,
+        mv: GameMove,
+    },
+    Ready {
+        conn_id: u64,
+        player_id: i64,
+    },
+    Leave {
+        conn_id: u64,
+        player_id: i64,
+    },
+    MoveSeat {
+        conn_id: u64,
+        player_id: i64,
+        seat: usize,
+    },
+    Disconnect {
+        conn_id: u64,
+    },
+    Chat {
+        player_id: i64,
+        text: String,
+    },
+    /// O'rindagi odam kim (kartochkasi uchun). Bot yoki bo'sh o'rinda `None`.
+    WhoIs {
+        seat: usize,
+        reply: oneshot::Sender<Option<i64>>,
+    },
+}
+
+/// Stol aktoriga kerakli xizmatlar.
+pub struct Deps {
+    pub registry: Arc<Registry>,
+    pub bank: Bank,
+    pub social: Arc<Social>,
+    /// Turnir o'yini natijasi qayerga yuboriladi.
+    pub reports: Option<mpsc::Sender<MatchReport>>,
 }
 
 /// Turnir o'yini natijasi turnir xizmatiga yuboriladi.
@@ -73,6 +109,7 @@ struct Actor {
     conns: Vec<Conn>,
     summary: watch::Sender<TableSummary>,
     bank: Bank,
+    social: Arc<Social>,
     reports: Option<mpsc::Sender<MatchReport>>,
     /// Turnir o'yini natijasi yuborildimi.
     reported: bool,
@@ -160,7 +197,7 @@ impl Actor {
     async fn count_quests(&self) {
         let bura = self.state.settings().game == crate::protocol::GameKind::Bura;
         let online = self.state.humans() > 1;
-        let now = unix_now();
+        let now = unix_secs();
         for (pid, won) in self.state.outcome() {
             let g = crate::quests::GameDone { bura, won, online };
             let new = match self.bank.quest_game(pid, g, now).await {
@@ -178,6 +215,22 @@ impl Actor {
                 c.send(&ServerMsg::QuestReady { ready, new: new.clone() });
             }
         }
+    }
+
+    /// O'yin tugadi: statistika, tajriba, kundalik vazifalar, do'stlar hisobi va taklif mukofoti.
+    /// O'yinchilar natijani bungacha ko'rib bo'lgan: baza sekinlashsa ham ekran kutmaydi.
+    async fn after_game(&self, commission: i64) {
+        self.record(commission).await;
+        self.give_xp().await;
+        self.count_quests().await;
+        self.social
+            .game_over(&Finished {
+                code: self.state.code().to_string(),
+                outcome: self.state.outcome(),
+                played: self.state.played_through(),
+                private: self.state.settings().mode == TableMode::Friends,
+            })
+            .await;
     }
 
     /// Turnir o'yini tugadi: natija turnir xizmatiga.
@@ -240,7 +293,7 @@ impl Actor {
         if payout.commission > 0 || payout.deltas.iter().any(|d| d.1 < 0) {
             let game = serde_json::to_value(self.state.settings().game).ok();
             let game = game.as_ref().and_then(|v| v.as_str()).unwrap_or("?");
-            match self.bank.rate_game(game, &winners, &losers, unix_now()).await {
+            match self.bank.rate_game(game, &winners, &losers, unix_secs()).await {
                 Ok(changes) => {
                     for c in changes {
                         for conn in self.conns.iter().filter(|x| x.player_id == c.player) {
@@ -452,6 +505,9 @@ impl Actor {
                 }
             }
             TableCmd::Disconnect { conn_id } => self.drop_conn(conn_id),
+            TableCmd::WhoIs { seat, reply } => {
+                let _ = reply.send(self.state.player_at(seat));
+            }
         }
     }
 }
@@ -460,13 +516,20 @@ pub async fn run(
     state: TableState,
     mut rx: mpsc::Receiver<TableCmd>,
     summary: watch::Sender<TableSummary>,
-    registry: Arc<Registry>,
-    bank: Bank,
-    reports: Option<mpsc::Sender<MatchReport>>,
+    deps: Deps,
 ) {
     let code = state.code().to_string();
-    let mut actor =
-        Actor { state, conns: Vec::new(), summary, bank, reports, reported: false, chat_at: Default::default() };
+    let Deps { registry, bank, social, reports } = deps;
+    let mut actor = Actor {
+        state,
+        conns: Vec::new(),
+        summary,
+        bank,
+        social,
+        reports,
+        reported: false,
+        chat_at: Default::default(),
+    };
     let mut idle_since = Instant::now();
     tracing::info!(table = %code, "stol ochildi");
     loop {
@@ -493,17 +556,23 @@ pub async fn run(
             }
         }
         actor.release_dropped().await;
+        let finished = !was_finished && actor.state.stage() == Stage::Finished;
+        let mut sent = before;
+        if finished {
+            // Oxirgi karta va natija darhol ko'rinsin: bank taqsimoti va hisoblar bazaga
+            // bir necha so'rov, ular tugashini hech kim kutmaydi.
+            actor.broadcast();
+            sent = actor.state.rev();
+        }
         let commission = match actor.state.take_settlement() {
             Some(settlement) => actor.settle(settlement).await,
             None => 0,
         };
-        if !was_finished && actor.state.stage() == Stage::Finished {
-            actor.record(commission).await;
-            actor.give_xp().await;
-            actor.count_quests().await;
-        }
-        if actor.state.rev() != before {
+        if actor.state.rev() != sent {
             actor.broadcast();
+        }
+        if finished {
+            actor.after_game(commission).await;
         }
         if !actor.conns.is_empty() {
             idle_since = Instant::now();

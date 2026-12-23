@@ -38,7 +38,7 @@ pub enum ItemKind {
 pub struct CatalogItem {
     pub id: &'static str,
     pub kind: ItemKind,
-    /// `None`: sotilmaydi (kalendar, liga yoki turnir mukofoti).
+    /// `None`: sotilmaydi (kalendar yoki do'st taklif qilish mukofoti).
     pub price: Option<i64>,
     /// Hammaga tekin va boshidan bor.
     pub free: bool,
@@ -49,7 +49,7 @@ const fn item(id: &'static str, kind: ItemKind, price: Option<i64>, free: bool) 
 }
 
 /// Nomlar Mini App'dagi `art.js` bilan bir xil (`table:firuza` → `TABLES` dagi `firuza`).
-pub static CATALOG: [CatalogItem; 16] = [
+pub static CATALOG: [CatalogItem; 17] = [
     item("table:firuza", ItemKind::Table, None, true),
     item("table:zumrad", ItemKind::Table, Some(5_000), false),
     item("table:anor", ItemKind::Table, Some(8_000), false),
@@ -66,6 +66,7 @@ pub static CATALOG: [CatalogItem; 16] = [
     item("back:olmos", ItemKind::Back, Some(10_000), false),
     item("back:yol", ItemKind::Back, Some(12_000), false),
     item("back:tun", ItemKind::Back, None, false),
+    item("back:dost", ItemKind::Back, None, false),
 ];
 pub const DEFAULT_TABLE: &str = "table:firuza";
 pub const DEFAULT_BACK: &str = "back:girih";
@@ -351,6 +352,8 @@ impl Bank {
 
 /// Tayyor iboralar (mijoz tilga qarab ko'rsatadi): `p:<raqam>`.
 pub const PHRASES: usize = 8;
+/// Raqibga otiladigan narsalar: `t:<narsa>:<o'rin>` (mijoz uchib borishini ko'rsatadi).
+pub const THROWS: [&str; 6] = ["tomato", "egg", "rose", "kiss", "clap", "crown"];
 pub const CHAT_MAX: usize = 100;
 
 /// Chat matnini tozalash: bo'sh joylar, uzunlik, so'kinishlar yulduzcha bilan.
@@ -363,6 +366,10 @@ pub fn clean_chat(text: &str) -> Option<String> {
     }
     if let Some(n) = t.strip_prefix("p:") {
         return n.parse::<usize>().ok().filter(|&n| n < PHRASES).map(|_| t.clone());
+    }
+    if let Some((item, seat)) = t.strip_prefix("t:").and_then(|r| r.split_once(':')) {
+        let ok = THROWS.contains(&item) && seat.parse::<usize>().is_ok_and(|s| s < 4);
+        return ok.then(|| t.clone());
     }
     Some(mask_bad(&t))
 }
@@ -406,6 +413,8 @@ mod tests {
         assert_eq!(clean_chat("  salom   do'st "), Some("salom do'st".into()));
         assert_eq!(clean_chat("p:3"), Some("p:3".into()));
         assert_eq!(clean_chat("p:99"), None);
+        assert_eq!(clean_chat("t:rose:2"), Some("t:rose:2".into()));
+        assert_eq!((clean_chat("t:bomba:1"), clean_chat("t:egg:4"), clean_chat("t:egg:x")), (None, None, None));
         assert_eq!(clean_chat("   "), None);
         assert_eq!(clean_chat("ну ты сука"), Some("ну ты ****".into()));
         assert_eq!(clean_chat(&"a".repeat(300)).map(|s| s.len()), Some(CHAT_MAX));

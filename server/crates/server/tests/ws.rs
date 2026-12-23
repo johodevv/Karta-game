@@ -666,3 +666,174 @@ async fn owner_gives_coins_to_a_chosen_player() {
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 }
+
+/// Bura stolini oxirigacha haqiqiy yurishlar bilan o'ynash (har safar birinchi kartalar).
+/// Tugagan o'yinning `game_done` xabari qaytadi.
+async fn play_bura(ws: &mut Ws, code: &str) -> Value {
+    let start = tokio::time::Instant::now();
+    let deadline = start + Duration::from_secs(40);
+    let (mut done_rev, mut req) = (0, 0u64);
+    loop {
+        let msg = tokio::time::timeout_at(deadline, ws.next()).await.expect("o'yin tugamadi").unwrap().unwrap();
+        let Message::Text(t) = msg else { continue };
+        let v: Value = serde_json::from_str(&t).unwrap();
+        if v["type"] == "game_done" {
+            return v;
+        }
+        assert!(v["type"] != "error" || v["code"] == "stale", "{v}");
+        if !is_state(&v) || v["table"]["stage"] != "playing" {
+            continue;
+        }
+        let t = &v["table"];
+        let rev = t["rev"].as_u64().unwrap();
+        if rev <= done_rev || !t["pending"].as_array().unwrap().contains(&t["you"]) {
+            continue;
+        }
+        done_rev = rev;
+        // Server soniyasiga 10 ta xabar qabul qiladi (boshida 30 tagacha): test undan tez yurmasin.
+        let quota = Duration::from_millis(110 * req.saturating_sub(12));
+        tokio::time::sleep_until(start + quota).await;
+        let hand = t["play"]["deal"]["hand"].as_array().unwrap();
+        let need = t["play"]["deal"]["trick"]["plays"][0]["count"].as_u64().unwrap_or(1) as usize;
+        req += 1;
+        let mv = json!({"game": "bura", "cards": &hand[..need]});
+        let id = t["your_req"].as_u64().unwrap() + 1;
+        send(ws, json!({"type": "action", "code": code, "rev": rev, "req": id, "move": mv})).await;
+    }
+}
+
+/// Do'st havolasi: yangi o'yinchi 3 ta o'yin o'ynaydi va ikkalasi ham tanga oladi.
+#[tokio::test]
+async fn friend_link_pays_both_after_real_games() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, _) = login_wallet(addr, 61, "Ali").await;
+    // Vali do'st havolasi bilan keldi (bot tugmasi: qiymat sahifa manzilidan).
+    let mut vali = connect(addr).await;
+    let photo = "https://t.me/i/userpic/320/vali.jpg";
+    let hello = json!({"type": "hello", "init_data": format!("dev:62:Vali|{photo}"), "start": "ref_-61"});
+    send(&mut vali, hello).await;
+    let w = recv_until(&mut vali, "welcome", |v| v["type"] == "welcome").await;
+    let r = &w["ref"];
+    assert_eq!((w["new"].as_bool(), r["games"].as_i64(), r["goal"].as_i64()), (Some(true), Some(0), Some(3)));
+    assert_eq!((r["from"]["name"].as_str(), r["reward"].as_i64()), (Some("Ali"), Some(3_000)));
+    let j = recv_until(&mut ali, "do'st kirdi", |v| v["type"] == "friend_joined").await;
+    assert_eq!((j["who"]["id"].as_i64(), j["who"]["photo"].as_str()), (Some(-62), Some(photo)));
+
+    // Oldin ikki o'yin o'ynagan (testni tezlashtirish uchun to'g'ridan-to'g'ri), uchinchisi haqiqiy.
+    for _ in 0..2 {
+        bank.ref_game(-62).await.unwrap();
+        bank.game_stats(-62, false, false, 0).await.unwrap();
+    }
+    send(&mut vali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "bot", "penalty_limit": 6}))
+        .await;
+    let s = recv_until(&mut vali, "boshlandi", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    assert_eq!(s["table"]["seats"][0]["photo"], photo);
+    // Birinchi holat o'qib bo'lingan: qayta kirish yangisini beradi.
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let g = play_bura(&mut vali, &code).await;
+    assert_eq!((g["code"].as_str(), g["games"].as_i64()), (Some(code.as_str()), Some(3)));
+    assert!(g.get("score").is_none(), "bot bilan o'zaro hisob yo'q");
+    let r = recv_until(&mut vali, "taklif yo'li", |v| v["type"] == "ref_progress").await;
+    assert_eq!((r["games"].as_i64(), r["balance"].as_i64()), (Some(3), Some(8_000)));
+    let r = recv_until(&mut ali, "mukofot", |v| v["type"] == "friend_reward").await;
+    assert_eq!(
+        (r["who"]["name"].as_str(), r["count"].as_i64(), r["balance"].as_i64()),
+        (Some("Vali"), Some(1), Some(8_000))
+    );
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Do'stni stolga chaqirish, raqib kartochkasi, o'zaro hisob va do'stlar ro'yxati.
+#[tokio::test]
+async fn friends_call_each_other_and_keep_score() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, _) = login_wallet(addr, 64, "Ali").await;
+    let (mut vali, _) = login_wallet(addr, 65, "Vali").await;
+    let (mut soli, _) = login_wallet(addr, 66, "Soli").await;
+    assert!(bank.refer(-65, -64).await.unwrap());
+    let table = |game: &str| json!({"type": "create_table", "game": game, "players": 2, "mode": "friends", "penalty_limit": 6, "stake": 100});
+    send(&mut ali, table("bura")).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    let call = json!({"type": "call_friend", "player": -65, "code": code});
+    send(&mut ali, call.clone()).await;
+    assert_eq!(recv_until(&mut ali, "chaqirildi", |v| v["type"] == "called").await["how"], "online");
+    let c = recv_until(&mut vali, "chaqiruv", |v| v["type"] == "friend_call").await;
+    assert_eq!(
+        (c["code"].as_str(), c["from"]["name"].as_str(), c["stake"].as_i64()),
+        (Some(code.as_str()), Some("Ali"), Some(100))
+    );
+    let err = |v: &Value| v["type"] == "error";
+    send(&mut ali, call).await;
+    assert_eq!(recv_until(&mut ali, "tez-tez chaqirilmaydi", err).await["code"], "limit");
+    // Begona odamni chaqirib bo'lmaydi; boshqa birovning stoliga ham.
+    send(&mut ali, json!({"type": "call_friend", "player": -66, "code": code})).await;
+    assert_eq!(recv_until(&mut ali, "begona", err).await["code"], "forbidden");
+    send(&mut soli, json!({"type": "call_friend", "player": -64, "code": code})).await;
+    assert_eq!(recv_until(&mut soli, "stolda emas", err).await["code"], "not_seated");
+
+    // Vali keladi, ikkalasi oxirigacha o'ynaydi: o'zaro hisob ikki tomondan.
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    recv_until(&mut vali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    recv_until(&mut ali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    send(&mut ali, json!({"type": "card", "code": code, "seat": 1})).await;
+    let c = recv_until(&mut ali, "kartochka", |v| v["type"] == "card").await;
+    assert_eq!((c["seat"].as_i64(), c["name"].as_str(), c["games"].as_i64()), (Some(1), Some("Vali"), Some(0)));
+    assert_eq!((c["score"].clone(), c["rating"].as_i64()), (json!([0, 0]), Some(1000)));
+    send(&mut ali, json!({"type": "join_table", "code": code})).await;
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let (a, v) = tokio::join!(play_bura(&mut ali, &code), play_bura(&mut vali, &code));
+    let (x, y) = (a["score"][0].as_i64().unwrap(), a["score"][1].as_i64().unwrap());
+    assert_eq!((x + y, v["score"].clone()), (1, json!([y, x])));
+    assert_eq!(a["points"].as_i64().unwrap() + v["points"].as_i64().unwrap(), 4, "g'olibga 3, mag'lubga 1");
+
+    // Do'stlar ro'yxati va «chaqirmang» sozlamasi.
+    send(&mut ali, json!({"type": "friends"})).await;
+    let f = recv_until(&mut ali, "do'stlar", |v| v["type"] == "friends").await;
+    assert_eq!((f["invited"].as_i64(), f["list"].as_array().unwrap().len()), (Some(0), 2));
+    assert_eq!((f["pending"][0]["name"].as_str(), f["pending"][0]["games"].as_i64()), (Some("Vali"), Some(1)));
+    assert!(f["list"].as_array().unwrap().iter().all(|p| p["online"] == true));
+    assert_eq!(f["steps"][0]["n"], 3);
+    send(&mut vali, json!({"type": "set_calls", "on": false})).await;
+    for ws in [&mut vali, &mut ali] {
+        send(ws, json!({"type": "leave", "code": code})).await;
+        recv_until(ws, "chiqdi", |v| v["type"] == "left").await;
+    }
+    send(&mut ali, table("durak")).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    send(&mut ali, json!({"type": "call_friend", "player": -65, "code": s["table"]["code"]})).await;
+    let r = recv_until(&mut ali, "chaqirilmaydi", |v| v["type"] == "called" || v["type"] == "error").await;
+    assert_eq!(r["how"], "no", "{r}");
+
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Havoladagi stol kodi va taklif qilgan birga keladi; o'ynab bo'lgan odam yangi hisoblanmaydi.
+#[tokio::test]
+async fn table_link_also_names_the_inviter() {
+    let addr = start().await;
+    let (_ali, _) = login_wallet(addr, 71, "Ali").await;
+    let hello = |id: u32, start: &str| json!({"type": "hello", "init_data": format!("dev:{id}:P{id}"), "start": start});
+    let mut ws = connect(addr).await;
+    send(&mut ws, hello(72, "join_AB23CD_-71")).await;
+    let w = recv_until(&mut ws, "welcome", |v| v["type"] == "welcome").await;
+    assert_eq!(w["ref"]["from"]["id"], -71);
+    // Qayta kirish: taklif holati saqlanadi, endi «yangi» emas.
+    let mut ws = connect(addr).await;
+    send(&mut ws, hello(72, "")).await;
+    let w = recv_until(&mut ws, "welcome", |v| v["type"] == "welcome").await;
+    assert_eq!((w["ref"]["from"]["id"].as_i64(), w.get("new")), (Some(-71), None));
+    // Noma'lum taklif qilgan yoki buzuq havola: oddiy kirish.
+    for start in ["ref_999", "ref_-73", "ref_x", "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"]
+    {
+        let mut ws = connect(addr).await;
+        send(&mut ws, hello(73, start)).await;
+        let w = recv_until(&mut ws, "welcome", |v| v["type"] == "welcome").await;
+        assert!(w.get("ref").is_none(), "{start}");
+    }
+}

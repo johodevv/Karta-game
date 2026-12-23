@@ -15,6 +15,7 @@ use crate::actor::{Conn, TableCmd};
 use crate::admin::Stats;
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
+use crate::friends::{parse_start, Start};
 use crate::protocol::{ApiError, ClientMsg, ErrorCode, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
 
@@ -76,14 +77,14 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     // 1. Kirish: birinchi xabar `hello` bo'lishi kerak.
     let session = match timeout(HELLO_TIMEOUT, stream.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<ClientMsg>(&t) {
-            Ok(ClientMsg::Hello { init_data }) => {
-                authenticate(&init_data, &app.auth, now_unix()).map_err(|e| e.to_string())
+            Ok(ClientMsg::Hello { init_data, start }) => {
+                authenticate(&init_data, &app.auth, now_unix()).map(|s| (s, start)).map_err(|e| e.to_string())
             }
             _ => Err("birinchi xabar hello bo'lishi kerak".to_string()),
         },
         _ => Err("kirish ma'lumoti kelmadi".to_string()),
     };
-    let session: Session = match session {
+    let (session, page_start): (Session, Option<String>) = match session {
         Ok(s) => s,
         Err(message) => {
             let _ = sink.send(text(&ApiError::new(ErrorCode::Auth, message).to_msg(None))).await;
@@ -113,22 +114,29 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     });
 
     let conn = Conn { id: app.registry.next_conn_id(), player_id: player.id, tx: tx.clone(), kill: Arc::clone(&kill) };
-    let invite = session.start_param.as_deref().and_then(|s| s.strip_prefix("join_")).and_then(normalize_code);
-    let tour = session.start_param.as_deref().and_then(|s| s.strip_prefix("tour_")).and_then(crate::tour::normalize_id);
+    let start = session.start_param.as_deref().map(parse_start).unwrap_or_default();
+    let page = page_start.as_deref().map(|s| parse_start(s.get(..64).unwrap_or(s))).unwrap_or_default();
+    let inviter = start.inviter.or(page.inviter);
     // Tanga daftari ishlamasa ham o'yinchi kiradi: balans keyinroq keladi.
-    let wallet = match app
-        .bank
-        .ensure_profile(&player, session.lang.as_deref(), session.username.as_deref(), now_unix())
-        .await
-    {
-        Ok(w) => Some(w),
-        Err(e) => {
-            tracing::warn!(player = player.id, error = ?e, "hamyonni ochib bo'lmadi");
-            None
-        }
-    };
+    let (wallet, new) =
+        match app.bank.enter(&player, session.lang.as_deref(), session.username.as_deref(), now_unix()).await {
+            Ok((w, new)) => (Some(w), new),
+            Err(e) => {
+                tracing::warn!(player = player.id, error = ?e, "hamyonni ochib bo'lmadi");
+                (None, false)
+            }
+        };
+    let referral = app.social.enter(&player, inviter).await;
     let admin = role(&app, player.id).await;
-    conn.send(&ServerMsg::Welcome { player: player.clone(), invite, tour, wallet, admin });
+    conn.send(&ServerMsg::Welcome {
+        player: player.clone(),
+        invite: start.join,
+        tour: start.tour,
+        wallet,
+        admin,
+        referral,
+        new,
+    });
     if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
         conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
     }
@@ -499,20 +507,25 @@ async fn handle(
             conn.send(&ServerMsg::History { entries });
             Ok(())
         }
-        ClientMsg::ShareInvite { title, text, button, code, tour } => {
-            let code = code.as_deref().and_then(normalize_code).filter(|c| app.registry.stage(c).is_some());
-            let payload = match (code, tour.as_deref().and_then(crate::tour::normalize_id)) {
-                (Some(c), _) => format!("join_{c}"),
-                (None, Some(t)) => format!("tour_{t}"),
-                (None, None) => return Err(ApiError::new(ErrorCode::NotFound, "stol yoki turnir topilmadi")),
-            };
+        ClientMsg::ShareInvite { title, text, button, code, tour, pic } => {
+            let gone = || ApiError::new(ErrorCode::NotFound, "stol yoki turnir topilmadi");
+            // Har bir taklif meni ham aytadi: kelgan yangi o'yinchi uchun mukofot shundan.
+            let mut link = Start { inviter: Some(pid), ..Start::default() };
+            if let Some(code) = code {
+                let live = normalize_code(&code).filter(|c| app.registry.stage(c).is_some());
+                link.join = Some(live.ok_or_else(gone)?);
+            } else if let Some(tour) = tour {
+                link.tour = Some(crate::tour::normalize_id(&tour).ok_or_else(gone)?);
+            }
             let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
-            let (title, text, button) = (clip(&title, 64), clip(&text, 900), clip(&button, 40));
+            let (title, text, button) = (clip(&title, 64), clip(&text, 800), clip(&button, 40));
             if title.is_empty() || text.is_empty() || button.is_empty() {
                 return Err(ApiError::new(ErrorCode::BadRequest, "taklif matni bo'sh"));
             }
+            let pic = pic.as_deref().filter(|p| crate::telegram::SHARE_PICS.contains(p));
+            let invite = crate::telegram::Invite { title: &title, text: &text, button: &button, link: &link, pic };
             let id = match app.telegram.as_ref() {
-                Some(tg) => match tg.prepare_invite(pid, &title, &text, &button, &payload).await {
+                Some(tg) => match tg.prepare_invite(pid, &invite).await {
                     Ok(id) => Some(id),
                     Err(e) => {
                         tracing::warn!(error = %e, "taklif xabari tayyorlanmadi");
@@ -522,6 +535,38 @@ async fn handle(
                 None => None,
             };
             conn.send(&ServerMsg::ShareReady { id });
+            Ok(())
+        }
+        ClientMsg::Friends => {
+            let mut view = app.bank.friends(pid, now_unix()).await?;
+            for f in &mut view.list {
+                f.online = f.me || app.hub.is_online(f.who.id);
+            }
+            conn.send(&ServerMsg::Friends { view: Box::new(view) });
+            Ok(())
+        }
+        ClientMsg::CallFriend { player, code } => {
+            // Faqat o'zim o'tirgan, hali boshlanmagan stolga.
+            table(joined, &code)?;
+            let summary = app.registry.summary(&code).ok_or_else(closed)?;
+            let how = app.social.call(&session.player, player, &summary).await?;
+            conn.send(&ServerMsg::Called { player, how });
+            Ok(())
+        }
+        ClientMsg::SetCalls { on } => Ok(app.bank.set_calls(pid, on).await?),
+        ClientMsg::Card { code, seat } => {
+            let tx = table(joined, &code)?;
+            let (reply, wait) = oneshot::channel();
+            tx.send(TableCmd::WhoIs { seat, reply }).await.map_err(|_| closed())?;
+            let Ok(Ok(Some(id))) = timeout(Duration::from_secs(5), wait).await else { return Ok(()) };
+            let game = match app.registry.summary(&code).ok_or_else(closed)?.settings.game {
+                crate::protocol::GameKind::Bura => "bura",
+                crate::protocol::GameKind::Durak => "durak",
+            };
+            let season = crate::league::season_at(now_unix()).0;
+            if let Some(card) = app.bank.player_card(id, pid, game, season).await? {
+                conn.send(&ServerMsg::Card { code, seat, card: Box::new(card) });
+            }
             Ok(())
         }
         ClientMsg::OpenTables => {

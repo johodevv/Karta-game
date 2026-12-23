@@ -129,11 +129,7 @@ impl Seat {
         }
     }
     fn bot(name: &str) -> Seat {
-        Seat {
-            occupant: Occupant::Bot(name.to_string()),
-            connected: true,
-            ..Seat::human(PlayerInfo { id: 0, name: String::new() })
-        }
+        Seat { occupant: Occupant::Bot(name.to_string()), connected: true, ..Seat::human(PlayerInfo::new(0, "")) }
     }
     fn player_id(&self) -> Option<i64> {
         match &self.occupant {
@@ -152,6 +148,12 @@ impl Seat {
         match &self.occupant {
             Occupant::Human(p) => &p.name,
             Occupant::Bot(n) => n,
+        }
+    }
+    fn photo(&self) -> Option<&str> {
+        match &self.occupant {
+            Occupant::Human(p) => p.photo.as_deref(),
+            Occupant::Bot(_) => None,
         }
     }
 }
@@ -456,6 +458,8 @@ impl TableState {
         if let Some(i) = self.seat_of(player.id) {
             let seat = self.seats[i].as_mut().expect("o'rin bor");
             let returned = seat.left || !seat.connected || seat.autopilot;
+            // Turnir stolida o'rin oldindan band qilinadi: ism va surat kirganda yangilanadi.
+            seat.occupant = Occupant::Human(player.clone());
             seat.left = false;
             seat.connected = true;
             seat.away_since = None;
@@ -771,6 +775,17 @@ impl TableState {
                 Some((pid, top.contains(&i) && !forfeited(s)))
             })
             .collect()
+    }
+
+    /// O'yinni oxirigacha o'zi o'ynagan odamlar (chiqib ketgan yoki o'rnini bot boshqargan emas).
+    /// Do'st taklifi mukofoti faqat shular uchun sanaladi.
+    pub fn played_through(&self) -> Vec<i64> {
+        self.seats.iter().flatten().filter(|s| !s.left && !s.autopilot).filter_map(Seat::player_id).collect()
+    }
+
+    /// O'rindagi odam (bot yoki bo'sh o'rin bo'lsa `None`).
+    pub fn player_at(&self, seat: usize) -> Option<i64> {
+        self.seats.get(seat)?.as_ref()?.player_id()
     }
 
     /// Tikishli o'yin tugadi: g'oliblarni aniqlash. Chiqib ketganlar
@@ -1144,6 +1159,7 @@ impl TableState {
             .map(|s| {
                 s.as_ref().map(|s| SeatView {
                     name: s.name().to_string(),
+                    photo: s.photo().map(str::to_string),
                     bot: s.is_bot(),
                     autopilot: s.autopilot,
                     connected: s.connected,
@@ -1229,7 +1245,7 @@ mod tests {
     use crate::protocol::TableMode;
 
     fn p(id: i64, name: &str) -> PlayerInfo {
-        PlayerInfo { id, name: name.into() }
+        PlayerInfo::new(id, name)
     }
 
     fn settings(game: GameKind, players: usize, mode: TableMode) -> TableSettings {

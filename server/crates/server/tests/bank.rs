@@ -19,7 +19,7 @@ impl Ids {
     }
     fn player(&mut self) -> PlayerInfo {
         self.0 += 1;
-        PlayerInfo { id: self.0, name: format!("p{}", self.0) }
+        PlayerInfo::new(self.0, format!("p{}", self.0))
     }
 }
 
@@ -593,4 +593,178 @@ async fn postgres_quests() {
     let Some(url) = pg_url() else { return };
     Bank::migrate(&url).await.unwrap();
     quest_flow(Bank::postgres(&url).unwrap()).await;
+}
+
+/// Do'st taklifi, bosqich mukofotlari, o'zaro hisob, haftalik reyting va kartochka.
+async fn friends_flow(bank: Bank) {
+    use kartaxona_server::friends::{REF_GOAL, REF_REWARD, REF_STEPS};
+    let mut ids = Ids::new();
+    let mut ali = ids.player();
+    ali.photo = Some("https://t.me/i/userpic/320/ali.jpg".into());
+    let (_, new) = bank.enter(&ali, Some("ru"), None, NOW).await.unwrap();
+    assert!(new, "birinchi kirish");
+    let (_, new) = bank.enter(&ali, None, None, NOW).await.unwrap();
+    assert!(!new, "ikkinchi kirish");
+    let ali = ali.id;
+    assert_eq!(bank.contact(ali).await.unwrap(), Some((Some("ru".into()), true)));
+    assert_eq!(bank.contact(ids.player().id).await.unwrap(), None);
+
+    // Taklif: bir marta, o'zini va noma'lum odamni emas.
+    let vali = fresh(&bank, &mut ids).await;
+    assert!(!bank.refer(vali, vali).await.unwrap());
+    let ghost = ids.player().id;
+    assert!(!bank.refer(vali, ghost).await.unwrap());
+    assert!(bank.refer(vali, ali).await.unwrap());
+    assert!(!bank.refer(vali, ali).await.unwrap(), "ikkinchi marta sanalmaydi");
+    let other = fresh(&bank, &mut ids).await;
+    assert!(!bank.refer(vali, other).await.unwrap(), "boshqa odam ham «taklif» qila olmaydi");
+    assert!(!bank.refer(ali, vali).await.unwrap(), "bir-birini taklif qilish mukofot bermaydi");
+    let r = bank.my_ref(vali).await.unwrap().expect("taklif bor");
+    assert_eq!((r.from.id, r.games, r.goal, r.reward), (ali, 0, REF_GOAL, REF_REWARD));
+    assert!(r.from.photo.is_some());
+    assert_eq!(bank.my_ref(ali).await.unwrap(), None);
+
+    // Mukofot faqat do'st o'ynagandan keyin, ikkala tomonga, bir marta.
+    for n in 1..REF_GOAL {
+        let g = bank.ref_game(vali).await.unwrap().expect("taklif bor");
+        assert_eq!((g.inviter, g.games, g.paid), (ali, n, None));
+        assert_eq!(balance(&bank, ali).await, WELCOME_BONUS);
+    }
+    let paid = bank.ref_game(vali).await.unwrap().unwrap().paid.expect("shart bajarildi");
+    assert_eq!((paid.count, paid.steps.len()), (1, 0));
+    assert_eq!((paid.invitee_balance, paid.inviter_balance), (WELCOME_BONUS + REF_REWARD, WELCOME_BONUS + REF_REWARD));
+    assert_eq!(bank.ref_game(vali).await.unwrap(), None);
+    assert_eq!(bank.my_ref(vali).await.unwrap(), None);
+    assert_eq!(balance(&bank, vali).await, WELCOME_BONUS + REF_REWARD);
+    assert_eq!(bank.history(ali, 1).await.unwrap()[0].kind, "friend");
+
+    // Bosqichlar: 3 do'st tanga, 5 do'st tanga va sotilmaydigan karta orqasi.
+    let mut want = WELCOME_BONUS + REF_REWARD;
+    for n in 2..=5i64 {
+        let f = fresh(&bank, &mut ids).await;
+        assert!(bank.refer(f, ali).await.unwrap());
+        for _ in 1..REF_GOAL {
+            bank.ref_game(f).await.unwrap();
+        }
+        let paid = bank.ref_game(f).await.unwrap().unwrap().paid.unwrap();
+        assert_eq!(paid.count, n);
+        let step = REF_STEPS.iter().find(|s| s.n == n);
+        assert_eq!(paid.steps.first(), step, "{n} do'st");
+        want += REF_REWARD + step.map_or(0, |s| s.coins);
+        assert_eq!(paid.inviter_balance, want);
+    }
+    let shop = bank.shop(ali).await.unwrap();
+    assert!(shop.iter().any(|i| i.id == "back:dost" && i.owned && i.price.is_none()));
+    assert_eq!(bank.equip(ali, "back:dost").await.unwrap().back, "back:dost");
+
+    // O'ynab bo'lgan odam «yangi» emas: do'st bo'ladi, mukofot yo'q.
+    let old = fresh(&bank, &mut ids).await;
+    let s = bank.game_stats(old, false, false, NOW).await.unwrap();
+    assert_eq!((s.games, s.wins, s.streak, s.points), (1, 0, 0, 0));
+    assert!(!bank.refer(old, ali).await.unwrap());
+    assert_eq!(bank.my_ref(old).await.unwrap(), None);
+    assert_eq!(bank.pair_score(ali, old).await.unwrap(), Some((0, 0)));
+
+    // Ketma-ket g'alaba va eng yaxshi natija.
+    for (won, streak, best) in [(true, 1, 1), (true, 2, 2), (false, 0, 2), (true, 1, 2)] {
+        let s = bank.game_stats(ali, won, true, NOW).await.unwrap();
+        assert_eq!((s.streak, s.best, s.points), (streak, best, if won { 3 } else { 1 }));
+    }
+
+    // O'zaro hisob: har kim o'z tomonidan ko'radi; begonalar uchun yozilmaydi.
+    assert_eq!(bank.pair_game(ali, vali, Some(ali), false).await.unwrap(), Some((1, 0)));
+    assert_eq!(bank.pair_game(vali, ali, Some(vali), false).await.unwrap(), Some((1, 1)));
+    assert_eq!(bank.pair_game(vali, ali, Some(vali), false).await.unwrap(), Some((2, 1)));
+    assert_eq!(bank.pair_score(ali, vali).await.unwrap(), Some((1, 2)));
+    let stranger = fresh(&bank, &mut ids).await;
+    assert_eq!(bank.pair_game(stranger, vali, Some(stranger), false).await.unwrap(), None);
+    assert_eq!(bank.pair_score(stranger, vali).await.unwrap(), None);
+    assert_eq!(
+        bank.pair_game(stranger, vali, None, true).await.unwrap(),
+        Some((0, 0)),
+        "yopiq stolda do'st bo'lishadi"
+    );
+
+    // Do'stlar ekrani: men ham ro'yxatda, haftalik ochko bo'yicha.
+    bank.game_stats(vali, true, true, NOW).await.unwrap();
+    let v = bank.friends(ali, NOW).await.unwrap();
+    assert_eq!((v.invited, v.goal, v.reward, v.pending.len(), v.calls), (5, REF_GOAL, REF_REWARD, 0, true));
+    assert_eq!(v.list.len(), 7, "men, besh taklif va old");
+    assert_eq!((v.list[0].who.id, v.list[0].me, v.list[0].points), (ali, true, 10));
+    assert_eq!((v.list[1].who.id, v.list[1].points, v.list[1].wins, v.list[1].losses), (vali, 3, 1, 2));
+    assert!(v.list.iter().filter(|f| f.me).count() == 1 && v.week_left_s > 0);
+    // Yangi haftada ochko noldan, o'zaro hisob qoladi.
+    let v = bank.friends(ali, NOW + 7 * DAY).await.unwrap();
+    assert!(v.list.iter().all(|f| f.points == 0));
+    assert!(v.list.iter().any(|f| f.who.id == vali && f.losses == 2));
+    // Kutilayotgan do'st necha o'yin o'ynagani ko'rinadi.
+    let f = fresh(&bank, &mut ids).await;
+    bank.refer(f, ali).await.unwrap();
+    bank.ref_game(f).await.unwrap();
+    let v = bank.friends(ali, NOW).await.unwrap();
+    assert_eq!((v.pending.len(), v.pending[0].who.id, v.pending[0].games), (1, f, 1));
+
+    bank.set_calls(ali, false).await.unwrap();
+    assert!(!bank.contact(ali).await.unwrap().unwrap().1 && !bank.friends(ali, NOW).await.unwrap().calls);
+    bank.set_calls(ali, true).await.unwrap();
+    assert!(bank.friends(ali, NOW).await.unwrap().calls);
+
+    let c = bank.player_card(ali, vali, "bura", 5).await.unwrap().expect("bor");
+    assert_eq!((c.who.id, c.level, c.games, c.wins, c.best, c.rating), (ali, 1, 4, 3, 2, 1000));
+    assert_eq!(c.score, Some((2, 1)), "vali tomonidan");
+    assert_eq!(bank.player_card(ghost, vali, "bura", 5).await.unwrap(), None);
+    assert_eq!(bank.player_card(ali, ghost, "durak", 5).await.unwrap().unwrap().score, None);
+
+    let st = bank.stats().await.unwrap();
+    assert!(st.invited >= 6 && st.invited_active >= 5 && st.invited > st.invited_active);
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Ikki do'st shartni bir vaqtda bajaradi: bosqich aynan bir marta beriladi.
+async fn friends_race(bank: Bank) {
+    use kartaxona_server::friends::{REF_GOAL, REF_REWARD, REF_STEPS};
+    let mut ids = Ids::new();
+    let ali = fresh(&bank, &mut ids).await;
+    let mut friends = Vec::new();
+    for _ in 0..REF_STEPS[0].n {
+        let f = fresh(&bank, &mut ids).await;
+        assert!(bank.refer(f, ali).await.unwrap());
+        for _ in 1..REF_GOAL {
+            bank.ref_game(f).await.unwrap();
+        }
+        friends.push(f);
+    }
+    let jobs: Vec<_> = friends
+        .iter()
+        .flat_map(|&f| [f, f])
+        .map(|f| {
+            let bank = bank.clone();
+            tokio::spawn(async move { bank.ref_game(f).await.unwrap().and_then(|g| g.paid).map(|p| p.steps.len()) })
+        })
+        .collect();
+    let mut steps = 0;
+    let mut paid = 0;
+    for j in jobs {
+        if let Some(n) = j.await.unwrap() {
+            paid += 1;
+            steps += n;
+        }
+    }
+    assert_eq!((paid, steps), (REF_STEPS[0].n, 1));
+    assert_eq!(balance(&bank, ali).await, WELCOME_BONUS + REF_STEPS[0].n * REF_REWARD + REF_STEPS[0].coins);
+}
+
+#[tokio::test]
+async fn memory_friends() {
+    friends_flow(Bank::memory()).await;
+    friends_race(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_friends() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    friends_flow(Bank::postgres(&url).unwrap()).await;
+    friends_race(Bank::postgres(&url).unwrap()).await;
 }

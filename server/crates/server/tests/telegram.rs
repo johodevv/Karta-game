@@ -47,7 +47,13 @@ async fn fake_telegram(calls: Calls) -> String {
                 };
                 json!({"status": status, "user": {"id": user}})
             }
-            "savePreparedInlineMessage" => json!({"id": "prep1", "expiration_date": 1}),
+            "savePreparedInlineMessage" => {
+                let pic = body["result"]["type"] == "photo";
+                if pic && body["result"]["caption"].as_str().unwrap().contains("RASMSIZ") {
+                    return Json(json!({"ok": false, "description": "Bad Request: failed to get HTTP URL content"}));
+                }
+                json!({"id": if pic { "pic1" } else { "prep1" }, "expiration_date": 1})
+            }
             "sendMessage" => json!({"message_id": 1000 + calls.lock().unwrap().len()}),
             _ => json!(true),
         };
@@ -374,7 +380,7 @@ async fn channel_tasks_pay_once_for_members() {
     let prep = prep.expect("xabar tayyorlandi");
     assert_eq!(prep["user_id"], -1, "ishlab chiqish o'yinchisi manfiy raqamli");
     assert_eq!(prep["result"]["input_message_content"]["message_text"], "🃏 Bura\n\nKel!");
-    let url = format!("https://t.me/KartaXonaTestBot?start=join_{code}");
+    let url = format!("https://t.me/KartaXonaTestBot?start=join_{code}_-1");
     assert_eq!(prep["result"]["reply_markup"]["inline_keyboard"][0][0]["url"], url.as_str());
     send(&mut owner, json!({"type": "share_invite", "code": "ZZZZZZ", "title": "a", "text": "b", "button": "c"})).await;
     assert_eq!(recv(&mut owner, "share_ready").await["code"], "not_found");
@@ -390,4 +396,98 @@ async fn channel_tasks_pay_once_for_members() {
     assert_eq!(panel["stats"]["tasks_total"], 1);
     send(&mut guest, json!({"type": "tasks"})).await;
     assert_eq!(recv(&mut guest, "tasks").await["tasks"], json!([]));
+}
+
+/// Do'stlar: rasmli ulashish, ilovada yo'q do'stga bot orqali chaqiruv va mukofot xabari.
+#[tokio::test]
+async fn friends_get_messages_from_the_bot() {
+    use kartaxona_server::social::Finished;
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let router = app::router(state.clone(), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let last = |method: &str| {
+        calls.lock().unwrap().iter().rev().find(|(m, _)| m == method).map(|(_, b)| b.clone()).expect("so'rov ketgan")
+    };
+
+    // G'alabani ulashish: rasm, sarlavha va mening taklif havolam.
+    let (mut ali, _) = login(addr, 1).await;
+    let share = |text: &str| json!({"type": "share_invite", "title": "🏆 G‘alaba", "text": text, "button": "O‘ynash", "pic": "win"});
+    send(&mut ali, share("+900 tanga")).await;
+    assert_eq!(recv(&mut ali, "share_ready").await["id"], "pic1");
+    let prep = last("savePreparedInlineMessage");
+    assert_eq!(prep["result"]["photo_url"], "https://kartaxona.example/assets/share/win.jpg?v=1");
+    assert_eq!(prep["result"]["caption"], "🏆 G‘alaba\n\n+900 tanga");
+    let url = "https://t.me/KartaXonaTestBot/play?startapp=ref_-1";
+    assert_eq!(prep["result"]["reply_markup"]["inline_keyboard"][0][0]["url"], url);
+    // Rasm o'tmasa oddiy xabar tayyorlanadi; ro'yxatda yo'q rasm nomi e'tiborga olinmaydi.
+    send(&mut ali, share("RASMSIZ")).await;
+    assert_eq!(recv(&mut ali, "share_ready").await["id"], "prep1");
+    let odd = json!({"type": "share_invite", "title": "a", "text": "b", "button": "c", "pic": "../../etc/passwd"});
+    send(&mut ali, odd).await;
+    assert_eq!(recv(&mut ali, "share_ready").await["id"], "prep1");
+
+    // Vali Alining havolasi bilan kirib, ilovani yopdi.
+    let (mut vali, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    send(&mut vali, json!({"type": "hello", "init_data": "dev:2:Vali", "start": "ref_-1"})).await;
+    recv(&mut vali, "welcome").await;
+    assert_eq!(recv(&mut ali, "friend_joined").await["who"]["name"], "Vali");
+    drop(vali);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    // Ali stol ochib uni chaqiradi: bot shaxsiy xabar yuboradi, tugma stolni ochadi.
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "friends", "stake": 500}))
+        .await;
+    let st = recv(&mut ali, "state").await;
+    let code = st["table"]["code"].as_str().unwrap().to_string();
+    send(&mut ali, json!({"type": "call_friend", "player": -2, "code": code})).await;
+    assert_eq!(recv(&mut ali, "called").await["how"], "telegram");
+    let m = last("sendMessage");
+    assert_eq!(m["chat_id"], -2);
+    assert!(m["text"].as_str().unwrap().contains("P1 sizni Bura o‘ynashga chaqiryapti"), "{}", m["text"]);
+    let button = &m["reply_markup"]["inline_keyboard"][0][0];
+    assert_eq!(button["web_app"]["url"], format!("https://kartaxona.example/?join={code}"));
+    send(&mut ali, json!({"type": "call_friend", "player": -2, "code": code})).await;
+    assert_eq!(recv(&mut ali, "called").await["code"], "limit", "bir necha daqiqada bitta xabar");
+
+    // Ali ham chiqib ketdi. Vali shartni bajaradi: Aliga mukofot xabari bot orqali.
+    drop(ali);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let sent = calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").count();
+    let game = Finished { code: "AB23CD".into(), outcome: vec![(-2, true)], played: vec![-2], private: false };
+    for _ in 0..4 {
+        state.social.game_over(&game).await;
+    }
+    let msgs: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").skip(sent).map(|(_, b)| b.clone()).collect();
+    assert_eq!(msgs.len(), 1, "faqat shart bajarilganda, bir marta");
+    assert_eq!(msgs[0]["chat_id"], -1);
+    let text = msgs[0]["text"].as_str().unwrap();
+    assert!(text.contains("sizga 3 000 tanga") && text.contains("Yana 2 ta do‘st — 5 000 tanga"), "{text}");
+    let button = &msgs[0]["reply_markup"]["inline_keyboard"][0][0];
+    assert_eq!(button["web_app"]["url"], "https://kartaxona.example/?go=friends");
+    // Chiqib ketib yutqazgan o'yin taklif hisobiga qo'shilmaydi, lekin umumiy hisobga yoziladi.
+    let left = Finished { code: "AB23CD".into(), outcome: vec![(-2, false)], played: vec![], private: false };
+    state.social.game_over(&left).await;
+    let card = state.bank.player_card(-2, -1, "bura", 1).await.unwrap().unwrap();
+    assert_eq!((card.games, card.wins, card.best), (5, 4, 4));
 }
