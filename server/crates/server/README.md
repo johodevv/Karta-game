@@ -119,7 +119,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `shop` | — | Bezaklar ro‘yxati (`items`: `id`, `kind`, `price`, `owned`) va `profile` (`xp`, `level`, `level_xp`, `next_xp`, `table`, `back`) |
 | `buy` | `item` | Bezak sotib olish (bir marta yechiladi). `balance` va yangi `shop` qaytadi |
 | `equip` | `item` | O‘yinchida bor bezakni tanlash. `profile` qaytadi |
-| `chat` | `code`, `text` | Stoldagi chat: `p:0`–`p:7` tayyor iboralar, `t:<narsa>:<o‘rin>` raqibga otiladigan narsa (`tomato`, `egg`, `rose`, `kiss`, `clap`, `crown`), smaylik yoki 100 belgigacha matn. Soniyasiga bitta, so‘kinishlar yulduzcha. Stolga `chat` (`code`, `seat`, `name`, `text`) |
+| `chat` | `code`, `text` | Stoldagi chat: `p:0`–`p:7` tayyor iboralar, `t:<narsa>:<o‘rin>` raqibga otiladigan narsa (`tomato`, `egg`, `rose`, `kiss`, `tea`, `crown`), smaylik yoki 100 belgigacha matn. Soniyasiga bitta, so‘kinishlar yulduzcha. Stolga `chat` (`code`, `seat`, `name`, `text`) |
 | `admin_chat_ban` | `player`, `banned` | Admin: chat taqiqi |
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
@@ -145,6 +145,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `call_friend` | `player`, `code` | Do‘stni o‘zim o‘tirgan, hali boshlanmagan stolga chaqirish. Javob `called`: `online`, `telegram` yoki `no`. Ilovadagi do‘stga 20 soniyada, bot orqali 3 daqiqada bir marta |
 | `set_calls` | `on` | Do‘stlar meni o‘yinga chaqira oladimi |
 | `card` | `code`, `seat` | Stoldagi raqib kartochkasi: daraja, o‘yinlar, liga, o‘zaro hisob |
+| `me` | `game` | O‘z kartochkam: javob `card`, `code` bo‘sh |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
 | `ready` | `code` | O‘yin tugagach «yana o‘ynaymiz» |
 | `leave` | `code` | Stoldan chiqish |
@@ -193,7 +194,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `tour` | `tour`: turnir holati. Qatnashchilarga har o‘zgarishda o‘zi keladi |
 | `tour_match` | Navbatdagi turnir o‘yiningiz tayyor: `tour`, `name`, `round`, `rounds`, `code` (stol), `opponent`, `join_in_s` |
 | `state` | Stol holati (`table`), har o‘zgarishda |
-| `tables` | Ochiq stollar |
+| `tables` | Ochiq stollar (`host`, `photo`, `seated`…) va hozir ilovadagi odamlar soni `online` |
 | `share_ready` | `id` | Tayyor taklif xabari, Mini App uni `Telegram.WebApp.shareMessage(id)` bilan yuboradi. `null` bo‘lsa oddiy ulashish havolasi ishlatiladi |
 | `error` | `code`, `message`, ba’zan `req` |
 | `left` | Stoldan chiqdingiz yoki stol yopildi |

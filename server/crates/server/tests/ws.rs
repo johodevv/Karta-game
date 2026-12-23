@@ -791,6 +791,12 @@ async fn friends_call_each_other_and_keep_score() {
     assert_eq!((x + y, v["score"].clone()), (1, json!([y, x])));
     assert_eq!(a["points"].as_i64().unwrap() + v["points"].as_i64().unwrap(), 4, "g'olibga 3, mag'lubga 1");
 
+    // O'z kartochkam: stol kodi va o'zaro hisob yo'q.
+    send(&mut ali, json!({"type": "me", "game": "bura"})).await;
+    let c = recv_until(&mut ali, "kartochkam", |v| v["type"] == "card").await;
+    assert_eq!((c["code"].as_str(), c["name"].as_str(), c["games"].as_i64()), (Some(""), Some("Ali"), Some(1)));
+    assert!(c.get("score").is_none());
+
     // Do'stlar ro'yxati va «chaqirmang» sozlamasi.
     send(&mut ali, json!({"type": "friends"})).await;
     let f = recv_until(&mut ali, "do'stlar", |v| v["type"] == "friends").await;

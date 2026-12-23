@@ -147,6 +147,8 @@ pub struct BoardRow {
     pub rank: i64,
     pub id: i64,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     pub rating: i32,
     pub games: i32,
     pub wins: i32,
@@ -320,25 +322,28 @@ impl Bank {
 
     /// Mavsum reyting jadvali (kamida bitta o'yin o'ynaganlar).
     pub async fn leaderboard(&self, game: &str, season: i32, limit: i64) -> Result<Vec<BoardRow>, BankError> {
-        let rows: Vec<(i64, String, i32, i32, i32)> = match &self.store {
+        type Row = (i64, String, Option<String>, i32, i32, i32);
+        let rows: Vec<Row> = match &self.store {
             Store::Memory(m) => {
                 let m = m.lock().expect("qulf");
-                let mut v: Vec<(i64, String, i32, i32, i32)> = m
+                let mut v: Vec<Row> = m
                     .league
                     .ratings
                     .iter()
                     .filter(|((_, g, s), r)| g == game && *s == season && r.2 > 0)
                     .map(|((p, _, _), r)| {
-                        (*p, m.players.get(p).map_or_else(String::new, |x| x.name.clone()), r.0, r.2, r.3)
+                        let (name, photo) =
+                            m.players.get(p).map_or_else(Default::default, |x| (x.name.clone(), x.photo.clone()));
+                        (*p, name, photo, r.0, r.2, r.3)
                     })
                     .collect();
-                v.sort_by_key(|r| (-r.2, r.0));
+                v.sort_by_key(|r| (-r.3, r.0));
                 v.truncate(limit as usize);
                 v
             }
             Store::Pg(pool) => {
                 sqlx::query_as(
-                    "select r.player_id, p.name, r.rating, r.games, r.wins from ratings r
+                    "select r.player_id, p.name, p.photo, r.rating, r.games, r.wins from ratings r
                      join players p on p.id = r.player_id
                      where r.game = $1 and r.season = $2 and r.games > 0
                      order by r.rating desc, r.player_id limit $3",
@@ -353,10 +358,11 @@ impl Bank {
         Ok(rows
             .into_iter()
             .enumerate()
-            .map(|(i, (id, name, rating, games, wins))| BoardRow {
+            .map(|(i, (id, name, photo, rating, games, wins))| BoardRow {
                 rank: i as i64 + 1,
                 id,
                 name,
+                photo,
                 rating,
                 games,
                 wins,
@@ -423,7 +429,8 @@ impl Bank {
         } else {
             0
         };
-        Ok(BoardRow { rank, id: player, name: String::new(), rating, games, wins, league: League::of(rating) })
+        let league = League::of(rating);
+        Ok(BoardRow { rank, id: player, name: String::new(), photo: None, rating, games, wins, league })
     }
 
     /// Tugagan, hali yopilmagan mavsumlarni yopib, mukofot berish. Bir necha

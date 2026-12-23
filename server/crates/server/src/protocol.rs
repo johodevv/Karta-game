@@ -126,6 +126,10 @@ pub enum ClientMsg {
         code: String,
         seat: usize,
     },
+    /// Mening kartochkam: umumiy hisob, daraja va liga. Javob `Card`, `code` bo'sh.
+    Me {
+        game: GameKind,
+    },
     /// O'yindagi yurish. `rev` — mijoz ko'rgan holat raqami, `req` — mijoz
     /// har yurishda oshiradigan raqam (takroriy yuborishdan himoya).
     Action {
@@ -430,6 +434,8 @@ pub enum ServerMsg {
     },
     Tables {
         tables: Vec<TableSummary>,
+        /// Hozir ilovada nechta odam bor.
+        online: usize,
     },
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -512,6 +518,8 @@ pub struct TableSummary {
     pub stage: Stage,
     pub seated: usize,
     pub host: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     /// Hozir ulangan odamlar. Hech kim ulanmagan stol ochiq ro'yxatda ko'rinmaydi.
     #[serde(skip)]
     pub present: usize,

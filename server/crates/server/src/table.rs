@@ -417,18 +417,15 @@ impl TableState {
     }
 
     pub fn summary(&self) -> TableSummary {
+        // Ochgan odam chiqib ketgan bo'lsa ro'yxatda stolda qolgan birinchi odam ko'rinadi.
+        let first = self.seats.iter().flatten().find(|s| !s.is_bot());
         TableSummary {
             code: self.code.clone(),
             settings: self.settings,
             stage: self.stage,
             seated: self.seats.iter().flatten().count(),
-            // Ochgan odam chiqib ketgan bo'lsa ro'yxatda stolda qolgan birinchi odam ko'rinadi.
-            host: self
-                .seats
-                .iter()
-                .flatten()
-                .find(|s| !s.is_bot())
-                .map_or_else(|| self.host.clone(), |s| s.name().to_string()),
+            host: first.map_or_else(|| self.host.clone(), |s| s.name().to_string()),
+            photo: first.and_then(|s| s.photo()).map(str::to_string),
             present: self.seats.iter().flatten().filter(|s| !s.is_bot() && s.connected).count(),
         }
     }

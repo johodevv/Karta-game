@@ -16,7 +16,7 @@ use crate::admin::Stats;
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
-use crate::protocol::{ApiError, ClientMsg, ErrorCode, Role, ServerMsg, TableMode};
+use crate::protocol::{ApiError, ClientMsg, ErrorCode, GameKind, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
 
 pub const MAX_MESSAGE: usize = 16 * 1024;
@@ -224,6 +224,27 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
 
 /// A'zolik tasdig'i shuncha vaqt eslab qolinadi.
 const MEMBER_TTL: Duration = Duration::from_secs(15 * 60);
+
+/// `id` o'yinchisining kartochkasi (`viewer` uchun).
+async fn card(
+    app: &AppState,
+    conn: &Conn,
+    id: i64,
+    viewer: i64,
+    game: GameKind,
+    code: String,
+    seat: usize,
+) -> Result<(), ApiError> {
+    let name = match game {
+        GameKind::Bura => "bura",
+        GameKind::Durak => "durak",
+    };
+    let season = crate::league::season_at(now_unix()).0;
+    if let Some(card) = app.bank.player_card(id, viewer, name, season).await? {
+        conn.send(&ServerMsg::Card { code, seat, card: Box::new(card) });
+    }
+    Ok(())
+}
 
 /// Majburiy kanal va guruhlar: o'yinchi hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
 /// Telegram javob bermasa (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi.
@@ -559,18 +580,12 @@ async fn handle(
             let (reply, wait) = oneshot::channel();
             tx.send(TableCmd::WhoIs { seat, reply }).await.map_err(|_| closed())?;
             let Ok(Ok(Some(id))) = timeout(Duration::from_secs(5), wait).await else { return Ok(()) };
-            let game = match app.registry.summary(&code).ok_or_else(closed)?.settings.game {
-                crate::protocol::GameKind::Bura => "bura",
-                crate::protocol::GameKind::Durak => "durak",
-            };
-            let season = crate::league::season_at(now_unix()).0;
-            if let Some(card) = app.bank.player_card(id, pid, game, season).await? {
-                conn.send(&ServerMsg::Card { code, seat, card: Box::new(card) });
-            }
-            Ok(())
+            let game = app.registry.summary(&code).ok_or_else(closed)?.settings.game;
+            card(app, conn, id, pid, game, code, seat).await
         }
+        ClientMsg::Me { game } => card(app, conn, pid, pid, game, String::new(), 0).await,
         ClientMsg::OpenTables => {
-            conn.send(&ServerMsg::Tables { tables: app.registry.open_tables(50) });
+            conn.send(&ServerMsg::Tables { tables: app.registry.open_tables(50), online: app.hub.players() });
             Ok(())
         }
         ClientMsg::CreateTable { settings } => {

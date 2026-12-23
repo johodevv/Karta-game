@@ -18,7 +18,7 @@
   const html = document.documentElement;
   const st = html.style;
 
-  const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight, th: 100, tw: 69, ch: 130, cw: 89 };
+  const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight, th: 100, tw: 69, ch: 130, cw: 89, z: 1, iw: innerWidth };
 
   // Karta o'lchamlari (butun piksel: chetlari tiniq). t: stol o'rtasida, c: qo'lda. app.js ham shulardan hisoblaydi.
   const RATIO = 1.454;
@@ -52,6 +52,7 @@
     html.classList.toggle("land", w >= h);
     html.classList.toggle("port", w < h);
     html.classList.toggle("short", w >= h && h <= 420);
+    html.classList.toggle("low", w >= h && h <= 340);
     html.classList.toggle("narrow", w <= 520);
     html.classList.toggle("tiny", w <= 350);
     st.setProperty("--appw", w + "px");
@@ -60,6 +61,10 @@
     st.setProperty("--vw", w / 100 + "px");
     st.setProperty("--vh", h / 100 + "px");
     sizes(w, h);
+    // Planshet va katta oyna: sahifa va oynalar kattaroq chiziladi (stol o'zi ekranga qarab o'lchanadi).
+    V.z = w >= h ? Math.round(Math.max(1, Math.min(1.7, h / 540, w / 900)) * 20) / 20 : 1;
+    st.setProperty("--z", V.z);
+    html.classList.toggle("big", V.z > 1);
     const p = insets();
     // Burilganda ekranning o'ng cheti ilovaning tepasi, tepa cheti ilovaning chapi bo'ladi.
     const map = (q) => rot ? { t: q.right, r: q.bottom, b: q.left, l: q.top } : { t: q.top, r: q.right, b: q.bottom, l: q.left };
@@ -68,6 +73,9 @@
       st.setProperty("--sx-" + e, A[e] + "px");
       st.setProperty("--sy-" + e, Y[e] + "px");
     }
+    // Foydali eni tor (kichik telefon): ustunlar ixchamroq chiziladi.
+    V.iw = (w - A.l - A.r) / V.z;
+    html.classList.toggle("slim", w >= h && V.iw < 660);
     // Telegram tugmalari ilovaning tepa burchaklarida: ular orasidagi yo'lakka sarlavha joylanadi.
     html.classList.toggle("tgtop", A.t > Y.t + 20);
     // Telefon haqiqatan yotiq: qulflaymiz, tasodifan tik bo'lib qolmasin.
@@ -78,9 +86,23 @@
   }
 
   // Ekran koordinatasi -> ilova koordinatasi.
+  // Eski brauzerlar zoom ichidagi elementni kattalashtirilmagan o'lchamda qaytaradi: bir marta tekshirib, tuzatamiz.
+  let oldZoom = null;
+  function zoomFix(el) {
+    if (V.z === 1 || !el.closest || !el.closest(".home,.page,.sheet")) return 1;
+    if (oldZoom === null) {
+      const d = document.createElement("div");
+      d.style.cssText = "position:fixed;left:0;top:0;width:10px;height:10px;zoom:2;visibility:hidden";
+      document.documentElement.appendChild(d);
+      oldZoom = d.getBoundingClientRect().width < 15;
+      d.remove();
+    }
+    return oldZoom ? V.z : 1;
+  }
   function rect(el) {
-    const r = el.getBoundingClientRect();
-    if (!V.rot) return { left: r.left, top: r.top, width: r.width, height: r.height };
+    const b = el.getBoundingClientRect(), k = zoomFix(el);
+    const r = { left: b.left * k, top: b.top * k, width: b.width * k, height: b.height * k };
+    if (!V.rot) return r;
     return { left: r.top, top: V.W - r.left - r.width, width: r.height, height: r.width };
   }
   function pt(x, y) {

@@ -353,7 +353,7 @@ impl Bank {
 /// Tayyor iboralar (mijoz tilga qarab ko'rsatadi): `p:<raqam>`.
 pub const PHRASES: usize = 8;
 /// Raqibga otiladigan narsalar: `t:<narsa>:<o'rin>` (mijoz uchib borishini ko'rsatadi).
-pub const THROWS: [&str; 6] = ["tomato", "egg", "rose", "kiss", "clap", "crown"];
+pub const THROWS: [&str; 6] = ["tomato", "egg", "rose", "kiss", "tea", "crown"];
 pub const CHAT_MAX: usize = 100;
 
 /// Chat matnini tozalash: bo'sh joylar, uzunlik, so'kinishlar yulduzcha bilan.

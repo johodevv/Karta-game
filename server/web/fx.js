@@ -335,37 +335,66 @@
     bump(el);
   }
 
-  // ---------- otish: bir o'yinchidan boshqasiga (gul, pomidor va hokazo) ----------
-  function toss(fromEl, toEl, icon, boom) {
-    if (!fromEl || !toEl) return;
-    const a = center(rectOf(fromEl)), b = center(rectOf(toEl));
-    const d = document.createElement("i");
-    d.className = "fx-toss";
-    d.textContent = icon;
-    d.style.cssText = `left:${a.x}px;top:${a.y}px`;
-    fxLayer().appendChild(d);
-    if (reduced()) { after(700, () => d.remove()); return; }
-    const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(150, 50 + Math.hypot(dx, dy) * 0.25);
-    const dur = 620;
-    const T = (k, s, r) => `translate(-50%, -50%) translate(${dx * k}px, ${dy * k - 4 * lift * k * (1 - k)}px) rotate(${r}deg) scale(${s})`;
-    const an = d.animate([0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => ({ offset: k, transform: T(k, 0.6 + k * 0.7, k * 540) })), { duration: dur, easing: "linear", fill: "both" });
-    an.onfinish = () => {
-      d.remove();
-      sound("hit");
-      const s = document.createElement("i");
-      s.className = "fx-toss";
-      s.textContent = boom || icon;
-      s.style.cssText = `left:${b.x}px;top:${b.y}px`;
-      fxLayer().appendChild(s);
-      done(s, s.animate([
-        { transform: "translate(-50%, -50%) scale(1.3)", opacity: 1 },
-        { offset: 0.18, transform: "translate(-50%, -50%) scale(2.1) rotate(-8deg)", opacity: 1 },
-        { offset: 0.7, transform: "translate(-50%, -40%) scale(1.9) rotate(4deg)", opacity: 1 },
-        { transform: "translate(-50%, 10%) scale(1.7)", opacity: 0 },
-      ], { duration: 1300, easing: "ease-out", fill: "both" }), 1300);
-      toEl.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px) rotate(-4deg)" }, { transform: "translateX(5px) rotate(3deg)" }, { transform: "translateX(0)" }], { duration: 340 });
+  // ---------- otish: bir o'yinchidan boshqasiga (pomidor, gul, choy va hokazo; rasmlari art.js da) ----------
+  // mess: tekkan joyida pachoqlanib oqib tushadi. at: yuzning qayeriga tushadi (0 — markaz, -0.6 — boshga). hearts: yurakchalar.
+  const THROW = {
+    tomato: { spin: 640, hit: "splat", mess: true }, egg: { spin: 520, hit: "crack", mess: true },
+    rose: { spin: 14, hit: "spark", hearts: 4 }, kiss: { spin: 0, hit: "kiss", hearts: 5 },
+    tea: { spin: 0, hit: "cup", at: 0.42 }, crown: { spin: 0, hit: "spark", at: -0.62, stay: 3000 },
+  };
+  function throwItem(kind, fromEl, toEl, onHit) {
+    const o = THROW[kind];
+    if (!o || !window.ART || !fromEl || !toEl || !fromEl.isConnected || !toEl.isConnected) return;
+    const a = center(rectOf(fromEl)), tr = rectOf(toEl), b = center(tr);
+    if (!visible(tr)) return;
+    b.y += (o.at || 0) * tr.height;
+    const size = Math.round(Math.max(38, tr.height * 0.95));
+    const put = (svg, p, s) => {
+      const d = document.createElement("i");
+      d.className = "fx-throw";
+      d.innerHTML = svg;
+      d.style.cssText = `left:${p.x - s / 2}px;top:${p.y - s / 2}px;width:${s}px;height:${s}px`;
+      fxLayer().appendChild(d);
+      return d;
     };
-    after(dur + 2400, () => d.remove());
+    const land = () => {
+      sound(o.hit);
+      if (onHit) onHit();
+      const s = Math.round(size * (o.mess ? 1.75 : 1.1)), stay = o.stay || (o.mess ? 2300 : 1900);
+      const d = put(o.mess ? ART.splat(kind) : ART.prop(kind), b, s);
+      if (reduced()) { after(1200, () => d.remove()); return; }
+      const slip = o.mess ? 16 : -6;
+      done(d, d.animate([
+        { transform: `scale(${o.mess ? 0.35 : 1.5})`, opacity: 1 },
+        { offset: 0.07, transform: `scale(${o.mess ? 1.14 : 0.9})`, opacity: 1 },
+        { offset: 0.14, transform: "scale(1)", opacity: 1 },
+        { offset: 0.72, transform: `translateY(${slip * 0.45}px) scale(1)`, opacity: 1 },
+        { transform: `translateY(${slip}px) scale(${o.mess ? 1.04 : 0.8})`, opacity: 0 },
+      ], { duration: stay, easing: "ease-out", fill: "both" }), stay);
+      for (let i = 0; i < (o.hearts || 0); i++) {
+        const h = put(ART.HEART, { x: b.x + (i - (o.hearts - 1) / 2) * tr.width * 0.34, y: b.y }, 15 + (i % 3) * 4);
+        const dx = (Math.random() - 0.5) * 26, up = -46 - Math.random() * 40;
+        done(h, h.animate([
+          { transform: "translate(0, 0) scale(.2)", opacity: 0 },
+          { offset: 0.2, transform: `translate(${dx * 0.3}px, ${up * 0.25}px) scale(1.1)`, opacity: 1 },
+          { transform: `translate(${dx}px, ${up}px) scale(.85)`, opacity: 0 },
+        ], { duration: 1300, delay: i * 110, easing: "ease-out", fill: "both" }), 1300 + i * 110);
+      }
+      if (!toEl.isConnected) return;
+      if (o.mess) toEl.animate([{ transform: "translateX(0)" }, { transform: "translateX(-7px) rotate(-6deg)" }, { transform: "translateX(6px) rotate(4deg)" }, { transform: "translateX(-3px) rotate(-2deg)" }, { transform: "translateX(0)" }], { duration: 380 });
+      else after(60, () => bump(toEl));
+    };
+    if (reduced()) { land(); return; }
+    // Yoy bo'ylab uchadi: masofa uzoq bo'lsa balandroq.
+    const p = put(ART.prop(kind), a, size);
+    const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(150, 46 + Math.hypot(dx, dy) * 0.24), dur = 640;
+    const T = (k) => `translate(${dx * k}px, ${dy * k - 4 * lift * k * (1 - k)}px) rotate(${o.spin * k}deg) scale(${0.5 + 0.6 * Math.sin(Math.PI * Math.min(1, k * 0.8))})`;
+    sound("whoosh");
+    const an = p.animate(Array.from({ length: 13 }, (_, i) => ({ offset: i / 12, transform: T(i / 12), opacity: 1 })), { duration: dur, easing: "cubic-bezier(.3,.25,.65,.85)", fill: "both" });
+    let hit = false;
+    const end = () => { if (hit) return; hit = true; p.remove(); land(); };
+    an.onfinish = end;
+    after(dur + 400, end);
   }
 
   // ---------- konfetti va tangalar ----------
@@ -449,7 +478,7 @@
   }
 
   // ---------- tugma to'lqini ----------
-  const RIPPLE = ".btn, .pill, .pchip, .tabs2 button, .seg button, .gamesw button, .tile";
+  const RIPPLE = ".btn, .pchip, .tabs button, .gamesw button, .mode, .pcard";
   document.addEventListener("pointerdown", (e) => {
     const b = e.target.closest && e.target.closest(RIPPLE);
     if (!b || b.disabled || reduced()) return;
@@ -463,5 +492,5 @@
     setTimeout(() => w.remove(), 650);
   }, { passive: true });
 
-  window.FX = { capture, empty, play, back, confetti, coins, countTo, bump, pop, toss, noteDrop, nudge, onSound(fn) { sound = fn; } };
+  window.FX = { capture, empty, play, back, confetti, coins, countTo, bump, pop, throwItem, noteDrop, nudge, onSound(fn) { sound = fn; } };
 })();

@@ -513,7 +513,7 @@ async fn tour_flow(bank: Bank) {
         created_at: 1,
         starts_at: 2,
         status: TourStatus::Running,
-        players: vec![Entrant { id: a, name: "A".into(), lang: Some("uz".into()) }],
+        players: vec![Entrant { id: a, name: "A".into(), photo: None, lang: Some("uz".into()) }],
         rounds: Vec::new(),
         champion: None,
         payouts: Vec::new(),

@@ -67,6 +67,8 @@ impl TourStatus {
 pub struct Entrant {
     pub id: i64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     /// Telegram xabarlari shu tilda yuboriladi.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
@@ -292,6 +294,10 @@ pub fn validate(req: &NewTour) -> Result<(), ApiError> {
         return bad("qo'shimcha sovrin faqat rasmiy turnirda");
     }
     Ok(())
+}
+
+fn entrant(p: &PlayerInfo, lang: Option<String>) -> Entrant {
+    Entrant { id: p.id, name: p.name.clone(), photo: p.photo.clone(), lang }
 }
 
 fn new_id() -> String {
@@ -636,7 +642,7 @@ impl Service {
         let official = t.official;
         self.tours.insert(id.clone(), t);
         if !official {
-            self.tours.get_mut(&id).expect("bor").players.push(Entrant { id: by.id, name: by.name.clone(), lang });
+            self.tours.get_mut(&id).expect("bor").players.push(entrant(&by, lang));
         }
         tracing::info!(tour = %id, official, by = by.id, "turnir ochildi");
         self.changed(&id).await;
@@ -659,7 +665,7 @@ impl Service {
             self.deps.hub.send(player.id, &ServerMsg::Balance { balance });
         }
         let t = self.tours.get_mut(id).expect("bor");
-        t.players.push(Entrant { id: player.id, name: player.name, lang });
+        t.players.push(entrant(&player, lang));
         let full = t.players.len() >= t.size;
         if full {
             self.begin(id).await;

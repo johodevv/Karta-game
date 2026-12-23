@@ -31,6 +31,11 @@ impl Hub {
         self.conns.lock().expect("qulf").contains_key(&player)
     }
 
+    /// Hozir ilovada nechta odam bor.
+    pub fn players(&self) -> usize {
+        self.conns.lock().expect("qulf").len()
+    }
+
     /// O'yinchining hamma ulanishlariga. Kamida bittasiga yetsa `true`.
     pub fn send(&self, player: i64, msg: &ServerMsg) -> bool {
         let list = self.conns.lock().expect("qulf").get(&player).cloned().unwrap_or_default();
