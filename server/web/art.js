@@ -164,7 +164,68 @@
     rotate: P(`<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>`),
     globe: P(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/>`),
     chat: P(`<path d="M4 5h16v11H9l-5 4z"/>`),
+    smile: P(`<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 007 0M9 9.5h.01M15 9.5h.01"/>`),
+    nowifi: P(`<path d="M3 3l18 18M8.5 15.5a5 5 0 015-1M5 12a10 10 0 014-2.6M12 19h.01M15 10a10 10 0 014 2"/>`),
+    shield: P(`<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" fill="currentColor"/>`),
+    sword: P(`<path d="M20 4l-9.5 9.5M20 4h-4L8.5 11.5l4 4L20 8zM5 14l5 5M7.5 16.5L4 20" stroke-width="2.4"/>`),
+    hands: P(`<path d="M8 12l3 3a1.8 1.8 0 002.6-2.6M13.5 14.5l1.5 1.5a1.8 1.8 0 002.6-2.6L12 8l-3 2.5a2 2 0 01-2.6-3L10 4.5h5l5 4M3 8l4.5 6.5L11 18"/>`),
+    crown: P(`<path d="M4 18h16M4 15L3 7l5 4 4-6 4 6 5-4-1 8z" fill="currentColor"/>`),
+    play: P(`<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/>`),
+    friends: P(`<circle cx="8" cy="8" r="3.5"/><path d="M1.5 20a6.5 6.5 0 0113 0M18 8v6M15 11h6"/>`),
+    fire: P(`<path d="M12 3c1 4 5 6 5 11a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-6 1-10z" fill="currentColor"/>`),
+    bag: P(`<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2"/>`),
+    copy: P(`<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>`),
+    check: P(`<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/>`),
+    down: P(`<path d="M12 4v11M7 11l5 5 5-5M5 20h14" stroke-width="2.6"/>`),
+    help: P(`<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 3.8M12 17h.01"/>`),
   };
+
+  // ---------- botlar yuzi: oltita qahramon (kod bilan chizilgan, o'zimizniki) ----------
+  const FACE_CACHE = {};
+  const eyes = (x1, x2, y, brow, c) => `<g fill="#2a1a12"><circle cx="${x1}" cy="${y}" r="1.9"/><circle cx="${x2}" cy="${y}" r="1.9"/></g>
+    <g fill="#fff"><circle cx="${x1 + 0.7}" cy="${y - 0.7}" r=".6"/><circle cx="${x2 + 0.7}" cy="${y - 0.7}" r=".6"/></g>
+    <path d="M${x1 - 3.4} ${y - 4.4}q3.4 ${brow} 6.6 .4M${x2 - 3.2} ${y - 4}q3.3 ${brow - 0.4} 6.6 -.4" fill="none" stroke="${c}" stroke-width="1.7" stroke-linecap="round"/>`;
+  const doppi = `<path d="M16.5 21.5C16 12 22.5 6.5 32 6.5S48 12 47.5 21.5C38 18.3 26 18.3 16.5 21.5z" fill="#14213f"/>
+    <path d="M16.5 21.5c9.5-3.2 21.5-3.2 31 0l-.3-3c-9.5-3-21-3-30.4 0z" fill="#f4e6c4"/>
+    <g fill="#f4e6c4"><path d="M24 15.5c-1.8-2.6.4-5.3 2.6-4.3-1 1-.4 3-2.6 4.3z"/><path d="M32 14.3c-1.9-2.5 0-5.3 2.3-4.5-.9 1.2-.2 3.2-2.3 4.5z"/><path d="M40.5 15.7c-2.2-2-.8-4.9 1.5-4.5-.7 1.2.4 3-1.5 4.5z"/></g>`;
+  function man(o) {
+    return `<path d="M8 64c1-12 10-17 24-17s23 5 24 17z" fill="${o.wear}"/><path d="M25 40h14v8q-7 6-14 0z" fill="${o.shade}"/>
+      <path d="M24.5 47.5L32 57l7.5-9.5 3 2L33.5 62h-3L21.5 49.5z" fill="${o.trim}"/>
+      <ellipse cx="17.3" cy="30" rx="3" ry="4.2" fill="${o.shade}"/><ellipse cx="46.7" cy="30" rx="3" ry="4.2" fill="${o.shade}"/>
+      <path d="M18 23c0-9 6-14 14-14s14 5 14 14v8c0 8.5-7 14.5-14 14.5S18 39.5 18 31z" fill="${o.skin}"/>
+      ${o.beard ? `<path d="M18 30c0 10 6 17.5 14 17.5S46 40 46 30c-1.5 5-4 6.5-6.5 6.7-2.5-1.7-12.5-1.7-15 0C22 36.5 19.5 35 18 30z" fill="${o.hair}"/>` : ""}
+      <path d="M16.8 28c-1.8-13 5-20 15.2-20s17 7 15.2 20l-2.7-6c-6-2.2-19-2.2-25 0z" fill="${o.hair}"/>
+      ${o.cap ? doppi : `<path d="M17 21c2-10 9-14 16-13 8 .5 13 5 14 13-4-3-8-5-13-5.5-1 2-3 3-5 3 .5-1 .5-2 0-3-4 .5-9 2.5-12 5.5z" fill="${o.hair}"/>`}
+      ${eyes(26, 38, 29, -2.6, o.hair)}
+      <path d="M32 29.5q-2 4.5 0.5 5" fill="none" stroke="${o.shade}" stroke-width="1.6" stroke-linecap="round"/>
+      ${o.must ? `<path d="M25.5 38.3q3.5-3.3 6.5-1.3 3-2 6.5 1.3-3.5.8-6.5-.3-3 1.1-6.5.3z" fill="${o.hair}"/>` : ""}
+      <path d="M27.5 ${o.must ? 40 : 38.8}q4.5 ${o.grin || 3.6} 9 0${o.teeth ? "z" : ""}" fill="${o.teeth ? "#fff" : "none"}" stroke="#8d4a35" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  function woman(o) {
+    return `${o.scarf ? `<path d="M12 40C9 17 19 5 32 5s23 12 20 35c-1 9-5 13-9 16H21c-4-3-8-7-9-16z" fill="${o.scarf}"/>` : `<path d="M13 47C9 20 18 6.5 32 6.5S55 20 51 47c-3 4-7 4-9 3H22c-2 1-6 1-9-3z" fill="${o.hair}"/>`}
+      <path d="M9 64c1-11 10-16 23-16s22 5 23 16z" fill="${o.wear}"/><path d="M26 41h12v8q-6 5-12 0z" fill="${o.shade}"/>
+      <path d="M18.5 25c0-8.5 6-13.5 13.5-13.5S45.5 16.5 45.5 25v6c0 8.5-6.5 14.5-13.5 14.5S18.5 39.5 18.5 31z" fill="${o.skin}"/>
+      ${o.scarf ? `<path d="M17 30C15 15 23 8.5 32 8.5S49 15 47 30c-2.5-9-7.5-13.5-15-13.5S19.5 21 17 30z" fill="${o.scarf}"/><path d="M18.5 23.5c3-6.5 7.5-9.5 13.5-9.5s10.5 3 13.5 9.5" fill="none" stroke="${o.trim}" stroke-width="2" stroke-dasharray="2.5 2.5"/><path d="M21 47q11 8 22 0l2 5q-13 8-26 0z" fill="${o.scarf}"/>`
+        : `<path d="M17.5 31C15 15 23 9 32 9s17 6 14.5 22c-1.5-7-4-11.5-9-14-4 4-12 6-16.5 6.5-2 2-3 4.5-3.5 7.5z" fill="${o.hair}"/>`}
+      ${eyes(26.2, 37.8, 29.5, -3, o.hair)}
+      <path d="M22.6 28.3l-1.7-1.1M41.4 28.3l1.7-1.1" stroke="#2a1a12" stroke-width="1.3" stroke-linecap="round"/>
+      <g fill="#ef8f7f" opacity=".45"><circle cx="22.8" cy="34.5" r="2.6"/><circle cx="41.2" cy="34.5" r="2.6"/></g>
+      <path d="M32 30.5q-1.4 3.6.6 4" fill="none" stroke="${o.shade}" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M28 38.6q4-1.5 8 0-1.6 3.4-4 3.4t-4-3.4z" fill="#c8374a"/>
+      ${o.ear ? `<g fill="${o.ear}"><circle cx="18" cy="37.5" r="1.7"/><circle cx="46" cy="37.5" r="1.7"/></g>` : ""}`;
+  }
+  const FACES = {
+    Anvar: () => man({ skin: "#eabb8c", shade: "#cf9a68", hair: "#2b2019", wear: "#1f6f8b", trim: "#f4e6c4", cap: true, must: true }),
+    Jasur: () => man({ skin: "#f0c79c", shade: "#d6a376", hair: "#3a2618", wear: "#c2410c", trim: "#ffe2b8", teeth: true, grin: 5 }),
+    Bekzod: () => man({ skin: "#dba878", shade: "#bd8757", hair: "#1c1511", wear: "#3f6212", trim: "#ecfccb", cap: true, beard: true }),
+    Dilnoza: () => woman({ skin: "#f4cda6", shade: "#dcaa80", hair: "#2a1b14", wear: "#be185d", trim: "#fff", ear: "#ffc93c" }),
+    Malika: () => woman({ skin: "#efc299", shade: "#d49d70", hair: "#2a1b14", wear: "#6d28d9", trim: "#ffe39a", scarf: "#0e9aa7" }),
+    Nodira: () => woman({ skin: "#f2c8a0", shade: "#d8a478", hair: "#6b3a1c", wear: "#0f766e", trim: "#fff", ear: "#e2e8f0" }),
+  };
+  function botFace(name) {
+    if (!FACES[name]) return "";
+    return (FACE_CACHE[name] = FACE_CACHE[name] || `<svg class="bf" viewBox="0 0 64 64" aria-hidden="true">${FACES[name]()}</svg>`);
+  }
 
   const NAMES = {
     "table:firuza": "Dengiz", "table:zumrad": "Bog‘", "table:anor": "Anor oltin", "table:tun": "Qish", "table:yongoq": "Soat",
@@ -175,7 +236,7 @@
     TABLES, BACKS, MASCOTS, ICONS, star8,
     itemName: (id) => NAMES[id] || id,
     icon: (k) => ICONS[k] || "",
-    logo, logoBadge,
+    logo, logoBadge, botFace,
     mascot: (k) => MASCOTS[k] || MASCOTS.tulki,
     tableUrl: (id, v) => `url('assets/tables/${known(TABLES, id, "firuza")}${v ? "-v" : ""}.webp?v=${ART_V}')`,
     backUrl: (id) => `url('assets/backs/${known(BACKS, id, "girih")}.webp?v=${ART_V}')`,

@@ -18,7 +18,17 @@
   const html = document.documentElement;
   const st = html.style;
 
-  const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight };
+  const V = { rot: false, W: innerWidth, H: innerHeight, w: innerWidth, h: innerHeight, th: 100, tw: 69, ch: 130, cw: 89 };
+
+  // Karta o'lchamlari (butun piksel: chetlari tiniq). t: stol o'rtasida, c: qo'lda. app.js ham shulardan hisoblaydi.
+  const RATIO = 1.454;
+  function sizes(w, h) {
+    const land = w >= h;
+    const ch = Math.round(land ? Math.min(0.39 * h, 0.165 * w, 190) : Math.min(0.35 * w, 0.26 * h, 175));
+    const th = Math.round(land ? Math.min(0.3 * h, 0.135 * w, 155) : Math.min(0.29 * w, 0.2 * h, 150));
+    Object.assign(V, { ch, th, cw: Math.round(ch / RATIO), tw: Math.round(th / RATIO) });
+    for (const k of ["ch", "cw", "th", "tw"]) st.setProperty("--" + k, V[k] + "px");
+  }
 
   // Telegram xavfsiz chegaralari. sys: tizim paneli va kesiklar (butun chet bo'ylab);
   // tg: Telegram'ning to'liq ekrandagi tugmalari (faqat tepa burchaklarda turadi).
@@ -49,6 +59,7 @@
     st.setProperty("--rotx", W + "px");
     st.setProperty("--vw", w / 100 + "px");
     st.setProperty("--vh", h / 100 + "px");
+    sizes(w, h);
     const p = insets();
     // Burilganda ekranning o'ng cheti ilovaning tepasi, tepa cheti ilovaning chapi bo'ladi.
     const map = (q) => rot ? { t: q.right, r: q.bottom, b: q.left, l: q.top } : { t: q.top, r: q.right, b: q.bottom, l: q.left };
@@ -57,6 +68,8 @@
       st.setProperty("--sx-" + e, A[e] + "px");
       st.setProperty("--sy-" + e, Y[e] + "px");
     }
+    // Telegram tugmalari ilovaning tepa burchaklarida: ular orasidagi yo'lakka sarlavha joylanadi.
+    html.classList.toggle("tgtop", A.t > Y.t + 20);
     // Telefon haqiqatan yotiq: qulflaymiz, tasodifan tik bo'lib qolmasin.
     if (v8 && !rot && W > H && !locked && tg.lockOrientation) {
       try { tg.lockOrientation(); locked = true; } catch { /* eski Telegram */ }

@@ -184,6 +184,17 @@ pub struct Durak {
     discarded: usize,
     finished: bool,
     loser: Option<usize>,
+    /// Tugagan raundlar soni va oxirgisining stoli: mijoz oxirgi kartani ham ko'rsatadi
+    /// (himoyachi oxirgi kartani yopganda raund shu zahoti tugaydi va stol bo'shaydi).
+    #[serde(default)]
+    rounds: u32,
+    #[serde(default)]
+    last_table: Vec<Pair>,
+    #[serde(default)]
+    last_taker: Option<usize>,
+    /// Raundni tugatgan harakatni kim qilgan.
+    #[serde(default)]
+    last_by: Option<usize>,
 }
 
 impl Durak {
@@ -236,6 +247,10 @@ impl Durak {
             discarded: 0,
             finished: false,
             loser: None,
+            rounds: 0,
+            last_table: Vec::new(),
+            last_taker: None,
+            last_by: None,
         };
         game.start_round(attacker);
         Ok(game)
@@ -382,7 +397,11 @@ impl Durak {
             DurakAction::Take => self.take(seat)?,
             DurakAction::Done => self.declare_done(seat)?,
         };
-        events.extend(self.maybe_end_round());
+        let ended = self.maybe_end_round();
+        if !ended.is_empty() {
+            self.last_by = Some(seat);
+        }
+        events.extend(ended);
         Ok(events)
     }
 
@@ -519,6 +538,9 @@ impl Durak {
 
     fn end_round(&mut self) -> Vec<DurakEvent> {
         let n = self.config.players;
+        self.rounds += 1;
+        self.last_table = self.table.clone();
+        self.last_taker = self.taking.then_some(self.defender);
         let cards: Vec<Card> = self.table.drain(..).flat_map(|p| std::iter::once(p.attack).chain(p.defense)).collect();
         let defender = self.defender;
         let outcome = if self.taking {
@@ -609,6 +631,10 @@ impl Durak {
             out: self.out.clone(),
             finished: self.finished,
             loser: self.loser,
+            rounds: self.rounds,
+            last_table: self.last_table.clone(),
+            last_taker: self.last_taker,
+            last_by: self.last_by,
         }
     }
 }
@@ -632,4 +658,14 @@ pub struct DurakView {
     pub out: Vec<bool>,
     pub finished: bool,
     pub loser: Option<usize>,
+    /// Tugagan raundlar soni; oxirgi raundda stolda nima bo'lgani (hammaga ochiq edi),
+    /// kartalarni kim olgani (`None`: «Bito») va raundni tugatgan harakat kimniki.
+    #[serde(default)]
+    pub rounds: u32,
+    #[serde(default)]
+    pub last_table: Vec<Pair>,
+    #[serde(default)]
+    pub last_taker: Option<usize>,
+    #[serde(default)]
+    pub last_by: Option<usize>,
 }

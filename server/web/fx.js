@@ -1,7 +1,8 @@
-// KartaXona effektlari: karta tarqatish, stolga uchish, olib ketish, g'alaba, tangalar, tugma to'lqini.
-// Ishlash tartibi: render oldidan FX.capture() eski joylarni eslab qoladi, render keyin FX.play()
-// yangi va yo'qolgan kartalarni topib, ularni Web Animations API bilan uchiradi.
-// Hamma effekt pointer-events: none qatlamda, o'yin mantiqiga aralashmaydi.
+// KartaXona effektlari: karta tashlash, qo'lni yig'ish, dastadan tarqatish, g'alaba, tangalar, tugma to'lqini.
+//
+// app.js har yangi holatdan oldin FX.capture() bilan joylarni eslab qoladi, chizgandan keyin FX.play()
+// ikki holat farqini topib kartalarni uchiradi. Kim qachon yurishini flow.js belgilaydi: bu yerda faqat
+// harakat bor, kutish yo'q. Faqat transform va opacity ishlatiladi (telefon GPU sida 60 kadr).
 (() => {
   "use strict";
 
@@ -15,338 +16,386 @@
     }
     return layer;
   }
-  const center = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
   // Ilova koordinatalari (screen.js: telefon tik bo'lsa ilova burilgan, ekran koordinatasi boshqa).
   const rectOf = (el) => (window.KXV ? KXV.rect(el) : el.getBoundingClientRect());
   const vw = () => (window.KXV ? KXV.w() : innerWidth);
   const vh = () => (window.KXV ? KXV.h() : innerHeight);
   const visible = (r) => r && r.width > 0 && r.height > 0;
-  // Uchib ketayotgan kartalar: kalit -> tugash vaqti. Render DOM ni almashtirsa ham uchish
-  // shu ondagi joyidan davom etadi (getBoundingClientRect animatsiyadagi joyni beradi).
-  const inflight = new Map();
+  const center = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  // Ovoz: app.js beradi (tashlash, yig'ish, tarqatish karta haqiqatan tegkan paytda eshitiladi).
+  let sound = () => {};
+  const after = (ms, fn) => setTimeout(fn, Math.max(0, ms));
+
+  // Kartaning markazi, asl o'lchami, burilishi va hozirgi transform qiymati (burilgan karta
+  // to'rtburchagining markazi o'zinikidek).
+  function geo(el) {
+    const r = rectOf(el);
+    const css = getComputedStyle(el).transform, m = css.match(/matrix\(([^,]+),\s*([^,]+)/);
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: el.offsetWidth || r.width, h: el.offsetHeight || r.height, rot: m ? Math.atan2(+m[2], +m[1]) * 57.2958 : 0, css: css === "none" ? "" : css };
+  }
+  const geoRect = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, rot: 0 });
 
   // ---------- holatni eslab qolish ----------
   function capture(root) {
     const game = root.querySelector(".game");
     if (!game) return null;
-    const snap = { hand: new Map(), felt: new Map(), seats: new Map(), stackLive: !!root.querySelector(".stack:not(.past)") };
-    for (const el of game.querySelectorAll(".hand .card[data-v]")) snap.hand.set(el.dataset.v, rectOf(el));
-    for (const el of game.querySelectorAll(".felt [data-c]")) snap.felt.set(el.dataset.c, { rect: rectOf(el), html: el.outerHTML });
-    for (const el of game.querySelectorAll("[data-seat]")) snap.seats.set(el.dataset.seat, { rect: rectOf(el), n: +el.dataset.n || 0 });
+    const snap = { hand: new Map(), felt: new Map(), seats: new Map(), fans: new Map(), points: null };
+    for (const el of game.querySelectorAll(".hand .card")) snap.hand.set(el.dataset.v, geo(el));
+    for (const el of game.querySelectorAll(".felt .tcard")) snap.felt.set(el.dataset.c, { g: geo(el), el });
+    for (const el of game.querySelectorAll("[data-seat]")) snap.seats.set(el.dataset.seat, +el.dataset.n || 0);
+    for (const el of game.querySelectorAll("[data-fan]")) snap.fans.set(el.dataset.fan, geoRect(rectOf(el.lastElementChild || el)));
+    const p = game.querySelector("[data-pts]");
+    snap.points = p ? +p.textContent || 0 : null;
     return snap;
   }
-
-  // Stolga birinchi kirganda: hamma kartalar kolodadan tarqatiladi.
+  // Stolga endi kirildi: hamma qo'llar bo'sh deb olinadi (kartalar dastadan tarqatiladi).
   function empty(root) {
-    const game = root.querySelector(".game");
-    if (!game) return null;
-    const snap = { hand: new Map(), felt: new Map(), seats: new Map(), stackLive: false };
-    for (const el of game.querySelectorAll(".felt [data-c]")) snap.felt.set(el.dataset.c, { rect: rectOf(el), html: el.outerHTML });
-    for (const el of game.querySelectorAll("[data-seat]")) snap.seats.set(el.dataset.seat, { rect: rectOf(el), n: 0 });
+    const snap = capture(root);
+    if (!snap) return null;
+    snap.hand.clear();
+    for (const k of snap.seats.keys()) snap.seats.set(k, 0);
     return snap;
   }
 
-  // ---------- uchiruvchi ----------
-  // el: joyiga qo'yilgan haqiqiy element; from: boshlang'ich to'rtburchak.
-  function flyIn(el, from, opts) {
-    const to = rectOf(el);
-    if (!visible(from) || !visible(to)) return;
-    const key = el.dataset.v || el.dataset.c;
-    const t0 = performance.now() + (opts.delay || 0);
-    if (key) inflight.set(key, { start: t0, end: t0 + (opts.dur || 380), from, opts });
-    const a = center(from), b = center(to);
-    const s = Math.max(0.35, Math.min(1.6, from.width / to.width));
-    const rot = opts.rot ?? 0;
-    el.classList.remove("enter");
-    const start = `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s}) rotate(${rot}deg)`;
-    el.animate([
-      // pop: navbatini kutayotgan karta dasta ustida ko'rinmaydi, uchish boshida paydo bo'ladi.
-      ...(opts.pop ? [{ transform: start, opacity: 0 }, { offset: 0.06, transform: start, opacity: 1 }] : [{ transform: start, opacity: opts.fade ? 0 : 1 }]),
-      { offset: 0.75, transform: `translate(0, 0) scale(1.06) rotate(0deg)`, opacity: 1 },
-      { transform: "none", opacity: 1 },
-    ], { duration: opts.dur || 380, delay: opts.delay || 0, easing: "cubic-bezier(.2,.8,.25,1)", fill: "backwards" });
-  }
-
-  // Stolga tashlash: karta eng ustki qatlamda (qo'l va panellar ustidan) uchadi, biroz ko'tarilib
-  // aylanadi va joyiga «tashlanadi»; haqiqiy karta qo'ngandan keyin ko'rinadi. Stol qatlami qo'l
-  // ostida bo'lgani uchun haqiqiy elementni uchirsak, karta qo'l va boshqa kartalar tagidan chiqardi.
-  const thrown = new Map(); // kalit -> { end, box }
-  // Sudrab qo'yilgan karta: uchish qo'ldan emas, qo'yilgan joydan boshlanadi.
-  const drops = new Map(); // kalit -> { rect, at }
-  // Kesilgan qo'l ko'rsatilayotgan yoki karta tarqatilayotgan payt: o'yinchi kutadi.
-  function busy() {
-    const now = performance.now();
-    if (document.documentElement.dataset.sweep === "show") return true;
-    for (const f of inflight.values()) if (f.start > now) return true;
-    return false;
-  }
-  function noteDrop(key, rect) { if (key && rect) drops.set(key, { rect, at: performance.now() }); }
-  function throwIn(el, from, opts) {
-    const key = el.dataset.c;
-    const now = performance.now();
-    const cur = key && thrown.get(key);
-    if (cur && cur.end > now) {
-      // Qayta chizildi: yangi element ham uchish tugaguncha yashirin, tagiga kirishi ham davom etadi.
-      if (cur.off) { hideUntil(el, cur.slideAt - now); slideIn(el, cur.off, Math.max(0, cur.slideAt - now)); }
-      else hideUntil(el, cur.end - now);
-      return;
-    }
-    const to = rectOf(el);
-    if (!visible(from) || !visible(to)) return;
-    const dur = opts.dur || 460, delay = opts.delay || 0;
+  // Uchuvchi quti: ichida bitta karta, hamma narsadan ustda.
+  function fly(node, g) {
     const box = document.createElement("div");
-    box.className = "fx-card fx-throw";
-    // Raqib kartasi yopiq holda uchadi va havoda ochiladi (yopiq tashlashda ochilmaydi).
-    const flip = !!opts.flip && !el.classList.contains("back");
-    box.innerHTML = flip ? `<div class="flip3d"><div class="fc">${el.outerHTML}</div><div class="bc"><div class="card back"></div></div></div>` : el.outerHTML;
-    const c = flip ? box.querySelector(".fc > .card") : box.firstElementChild;
-    c.classList.remove("enter", "target", "drop", "a", "d");
-    c.removeAttribute("data-c");
-    // Yakuniy burilish: kartaning o'zi (Durak «d») va Bura qatlami (.lay) burilishi.
-    const ang = (t) => { if (!t || t === "none") return 0; const m = t.match(/matrix\(([^,]+),\s*([^,]+)/); return m ? Math.round(Math.atan2(+m[2], +m[1]) * 1800 / Math.PI) / 10 : 0; };
-    const lay = el.closest(".lay");
-    const endRot = ang(getComputedStyle(el).transform) + (lay ? ang(getComputedStyle(lay).transform) : 0);
-    // to: burilgan kartaning tashqi to'rtburchagi; asl o'lcham offset dan.
-    const w = el.offsetWidth || to.width, h = el.offsetHeight || to.height;
-    const b = center(to), a = center(from);
-    Object.assign(box.style, { left: b.x - w / 2 + "px", top: b.y - h / 2 + "px", width: w + "px", height: h + "px" });
-    c.style.cssText = "width:100%;height:100%;margin:0";
-    if (flip) box.querySelector(".bc > .card").style.cssText = "width:100%;height:100%;margin:0";
+    box.className = "fx-card";
+    box.style.cssText = `left:${g.x - g.w / 2}px;top:${g.y - g.h / 2}px;width:${g.w}px;height:${g.h}px`;
+    box.appendChild(node);
     fxLayer().appendChild(box);
-    const s0 = Math.max(0.35, Math.min(1.6, from.width / w));
-    const spin = opts.rot ?? (a.x < b.x ? -10 : 10);
-    const mx = (a.x - b.x) * 0.35, my = (a.y - b.y) * 0.35 - h * 0.35;
-    // Tagiga kiradigan karta (Burada yopgan javob): yonginaga tushadi, keyin ustki kartalar tagiga suriladi.
-    // Shunda u hech qachon ustki kartalar ustida ko'rinmaydi.
-    const off = opts.under ? { x: -w * 0.55, y: -h * 0.3 } : null;
-    const ox = off ? off.x : 0, oy = off ? off.y : 0;
-    const end = now + dur + delay + (off ? SLIDE : 0);
-    if (key) thrown.set(key, { end, box, off, slideAt: now + dur + delay });
-    hideUntil(el, dur + delay);
-    if (off) slideIn(el, off, dur + delay);
-    const anim = box.animate([
-      // faqat transform va opacity: telefon GPU sida silliq (filter har kadrda qayta chizilardi)
-      { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${s0}) rotate(0deg)`, opacity: opts.fade ? 0 : 1 },
-      { offset: 0.45, transform: `translate(${mx}px, ${my}px) scale(1.16) rotate(${spin}deg)`, opacity: 1 },
-      { offset: 0.85, transform: `translate(${ox}px, ${oy}px) scale(.97) rotate(${endRot - (off ? 6 : 0)}deg)` },
-      { transform: `translate(${ox}px, ${oy}px) scale(1) rotate(${endRot - (off ? 6 : 0)}deg)`, opacity: 1 },
-    ], { duration: dur, delay, easing: "cubic-bezier(.25,.7,.3,1)", fill: "both" });
-    if (flip) {
-      box.firstElementChild.animate([
-        { transform: "perspective(800px) rotateY(180deg)" },
-        { offset: 0.2, transform: "perspective(800px) rotateY(180deg)" },
-        { offset: 0.6, transform: "perspective(800px) rotateY(0deg)" },
-        { transform: "perspective(800px) rotateY(0deg)" },
-      ], { duration: dur, delay, easing: "ease-in-out", fill: "both" });
-    }
-    const done = () => { box.remove(); if (key && thrown.get(key)?.box === box) thrown.delete(key); };
-    anim.onfinish = done;
-    setTimeout(done, dur + delay + 300);
+    return box;
   }
-  // Tagiga surilish: karta yonidan ustki kartalar ostiga kiradi (stol qatlamida, shuning uchun ular ostida).
-  const SLIDE = 340;
-  function slideIn(el, off, delay) {
-    el.animate([
-      { transform: `translate(${off.x}px, ${off.y}px) rotate(-6deg)` },
-      { transform: "none" },
-    ], { duration: SLIDE, delay, easing: "cubic-bezier(.3,.6,.2,1)", fill: "backwards" });
+  function backNode() {
+    const d = document.createElement("div");
+    d.className = "card back";
+    return d;
   }
-  // Haqiqiy kartani uchish tugaguncha yashirish (render DOM ni almashtirsa ham, yangisi ham yashirinadi).
+  // Animatsiya tugagach (yoki sahifa yashirilib, tugamay qolsa ham) quti olib tashlanadi.
+  function done(box, anim, ms) {
+    const end = () => box.remove();
+    anim.onfinish = end;
+    after(ms + 500, end);
+  }
   function hideUntil(el, ms) {
     el.style.visibility = "hidden";
-    setTimeout(() => { el.style.visibility = ""; }, Math.max(0, ms));
+    after(ms, () => { el.style.visibility = ""; });
   }
 
-  // Eski karta nusxasini eski joyida chizib, manzilga uchirib yo'qotadi.
-  function flyOut(html, from, toRect, opts) {
-    if (!visible(from)) return;
-    const box = document.createElement("div");
-    box.className = "fx-card";
-    box.innerHTML = html;
-    const el = box.firstElementChild;
-    if (!el) return;
-    el.classList.remove("enter", "target", "drop", "past");
-    Object.assign(box.style, { left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px" });
-    el.style.width = "100%"; el.style.height = "100%"; el.style.margin = "0";
-    fxLayer().appendChild(box);
-    const a = center(from);
-    let dx, dy, s = 0.5;
-    if (toRect) { const b = center(toRect); dx = b.x - a.x; dy = b.y - a.y; s = Math.max(0.3, Math.min(1, toRect.height / from.height)); }
-    else { dx = vw() + from.width - a.x; dy = -from.height * 0.4; }
-    const rot = opts.rot ?? (toRect ? 0 : 35);
+  // ---------- stolga tashlash ----------
+  // Karta ko'tarilib uchadi, biroz aylanadi va stolga «tashlanadi». Raqib kartasi yopiq uchib, havoda ochiladi.
+  const FLY = 440, SLIDE = 300;
+  function throwIn(el, to, from, o) {
+    const delay = o.delay || 0, dur = FLY;
+    const face = el.cloneNode(true);
+    face.removeAttribute("data-c");
+    face.className = "card" + (el.classList.contains("back") ? " back" : "");
+    face.removeAttribute("style");
+    let node = face;
+    const flip = o.flip && !el.classList.contains("back");
+    if (flip) {
+      node = document.createElement("div");
+      node.className = "flip3d";
+      const f = document.createElement("div"), b = document.createElement("div");
+      f.className = "fc"; b.className = "bc";
+      f.appendChild(face); b.appendChild(backNode());
+      node.append(f, b);
+    }
+    const box = fly(node, to);
+    const dx = from.x - to.x, dy = from.y - to.y;
+    const s0 = Math.max(0.4, Math.min(1.7, from.w / to.w));
+    const spin = dx > 0 ? -9 : 9;
+    // Tagiga kiradigan karta (yopgan javob): yonginaga tushadi, keyin ustki kartalar tagiga suriladi.
+    const ox = o.under ? -to.w * 0.62 : 0, oy = o.under ? -to.h * 0.22 : 0;
+    const land = `translate(${ox}px, ${oy}px)`;
     const anim = box.animate([
-      { transform: "none", opacity: 1 },
-      { offset: 0.2, transform: "translateY(-6px) scale(1.04)", opacity: 1 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${s}) rotate(${rot}deg)`, opacity: toRect ? 0.15 : 0.6 },
-    ], { duration: opts.dur || 520, delay: opts.delay || 0, easing: "cubic-bezier(.5,0,.3,1)", fill: "both" });
-    anim.onfinish = () => box.remove();
-    setTimeout(() => box.remove(), (opts.dur || 520) + (opts.delay || 0) + 400);
+      { transform: `translate(${dx}px, ${dy}px) rotate(${from.rot}deg) scale(${s0})`, opacity: o.fade ? 0 : 1 },
+      ...(o.fade ? [{ offset: 0.12, opacity: 1 }] : []),
+      { offset: 0.5, transform: `translate(${dx * 0.32 + ox * 0.5}px, ${dy * 0.32 - to.h * 0.3}px) rotate(${spin}deg) scale(1.17)`, opacity: 1 },
+      { offset: 0.86, transform: `${land} rotate(${to.rot + spin * 0.16}deg) scale(.965)` },
+      { transform: `${land} rotate(${to.rot}deg) scale(1)`, opacity: 1 },
+    ], { duration: dur, delay, easing: "cubic-bezier(.3,.6,.35,1)", fill: "both" });
+    done(box, anim, dur + delay);
+    if (flip) {
+      node.animate([
+        { transform: "perspective(900px) rotateY(180deg)" },
+        { offset: 0.18, transform: "perspective(900px) rotateY(180deg)" },
+        { offset: 0.62, transform: "perspective(900px) rotateY(0deg)" },
+        { transform: "perspective(900px) rotateY(0deg)" },
+      ], { duration: dur, delay, easing: "ease-in-out", fill: "both" });
+    }
+    hideUntil(el, dur + delay);
+    if (o.under) {
+      const b = to.css;
+      el.animate([{ transform: `translate(${ox}px, ${oy}px) ${b}` }, { transform: b || "none" }],
+        { duration: SLIDE, delay: dur + delay, easing: "cubic-bezier(.3,.6,.2,1)", fill: "backwards" });
+    }
+    after(delay + dur * 0.84, () => sound(o.under ? "drop" : o.cut ? "cut" : "card"));
+    // Kesdi: karta tushgan joyda qisqa oltin chaqnash.
+    if (o.cut) after(delay + dur * 0.84, () => flash(to));
   }
 
-  // Yopiq karta: kolodadan raqibga tarqatish.
-  function dealBack(from, toRect, delay, backSize) {
-    if (!visible(from) || !visible(toRect)) return;
-    const box = document.createElement("div");
-    box.className = "fx-card";
-    box.innerHTML = `<div class="card back"></div>`;
-    const w = backSize.w, h = backSize.h;
-    const a = center(from), b = center(toRect);
-    Object.assign(box.style, { left: a.x - w / 2 + "px", top: a.y - h / 2 + "px", width: w + "px", height: h + "px" });
-    box.firstElementChild.style.cssText = "width:100%;height:100%";
-    fxLayer().appendChild(box);
-    const anim = box.animate([
-      { transform: "scale(.7) rotate(-12deg)", opacity: 0 },
-      { offset: 0.15, opacity: 1 },
-      { transform: `translate(${b.x - a.x}px, ${b.y - a.y}px) scale(.55) rotate(8deg)`, opacity: 0.2 },
-    ], { duration: 420, delay, easing: "cubic-bezier(.3,.7,.3,1)", fill: "both" });
-    anim.onfinish = () => box.remove();
-    setTimeout(() => box.remove(), 420 + delay + 400);
+  // Kesish chaqnashi: bitta yengil qatlam, faqat masshtab va shaffoflik.
+  function flash(g) {
+    const d = document.createElement("i");
+    const s = Math.max(g.w, g.h) * 1.7;
+    d.className = "fx-flash";
+    d.style.cssText = `left:${g.x - s / 2}px;top:${g.y - s / 2}px;width:${s}px;height:${s}px`;
+    fxLayer().appendChild(d);
+    done(d, d.animate([{ transform: "scale(.35)", opacity: 0.95 }, { transform: "scale(1)", opacity: 0 }], { duration: 380, easing: "ease-out", fill: "both" }), 380);
   }
 
-  let sweepTimer = 0;
-  // ---------- asosiy: render keyingi farqlar ----------
-  // ctx: { winnerSeat (Bura olgan o'yinchi), game }
+  // ---------- qo'lga olish ----------
+  // Dastadan: yopiq karta yarim yo'lgacha uchadi, ikkinchi yarmida haqiqiy karta ochilib qo'lga tushadi.
+  function dealIn(el, to, deck, delay) {
+    const dur = 400, half = dur / 2, b = to.css;
+    const dx = deck.x - to.x, dy = deck.y - to.y;
+    const s0 = deck.w / to.w;
+    const mid = `translate(${dx * 0.42}px, ${dy * 0.42 - to.h * 0.08}px)`;
+    const box = fly(backNode(), to);
+    done(box, box.animate([
+      { transform: `translate(${dx}px, ${dy}px) rotate(-14deg) scale(${s0})`, opacity: 0 },
+      { offset: 0.1, opacity: 1 },
+      { transform: `${mid} rotate(${to.rot}deg) scale(.86) perspective(900px) rotateY(88deg)`, opacity: 1 },
+    ], { duration: half, delay, easing: "cubic-bezier(.4,.2,.8,.7)", fill: "both" }), half + delay);
+    el.animate([
+      { transform: `${mid} ${b} scale(.86) perspective(900px) rotateY(-88deg)`, opacity: 0 },
+      { offset: 0.02, opacity: 1 },
+      { transform: `${b} scale(1) perspective(900px) rotateY(0deg)`, opacity: 1 },
+    ], { duration: half, delay: delay + half, easing: "cubic-bezier(.2,.6,.3,1)", fill: "backwards" });
+    after(delay, () => sound("deal"));
+  }
+  // Stoldan qo'lga (Durakda oldim): karta stoldagi joyidan qo'ldagi joyiga uchadi.
+  function takeIn(el, to, from, delay) {
+    const b = to.css;
+    el.animate([
+      { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) ${b} scale(${from.w / to.w})` },
+      { offset: 0.6, transform: `translate(${(from.x - to.x) * 0.1}px, ${(from.y - to.y) * 0.1 - 12}px) ${b} scale(1.05)` },
+      { transform: b || "none" },
+    ], { duration: 460, delay, easing: "cubic-bezier(.3,.6,.3,1)", fill: "backwards" });
+  }
+  // Surilgan karta qabul qilinmadi: qo'yib yuborilgan joydan qo'lga qaytadi.
+  function back(el, r) {
+    if (reduced() || !r || !el.isConnected) return;
+    takeIn(el, geo(el), geoRect(r), 0);
+  }
+  // Raqibga dastadan yopiq karta. Yelpig'ichidagi yangi karta shu tekkanda paydo bo'ladi.
+  function dealBack(deck, to, card, delay) {
+    const dur = 380;
+    const box = fly(backNode(), { ...deck });
+    done(box, box.animate([
+      { transform: "rotate(-14deg)", opacity: 0 },
+      { offset: 0.12, opacity: 1 },
+      { transform: `translate(${to.x - deck.x}px, ${to.y - deck.y}px) rotate(${to.w > to.h ? 90 : 0}deg) scale(${Math.min(to.w, to.h) / deck.w})`, opacity: 1 },
+    ], { duration: dur, delay, easing: "cubic-bezier(.3,.6,.35,1)", fill: "both" }), dur + delay);
+    if (card) card.animate([{ opacity: 0 }, { opacity: 0 }], { duration: delay + dur, fill: "none" });
+    after(delay, () => sound("deal"));
+  }
+
+  // ---------- stoldan ketish ----------
+  // Kartalar avval bir uyumga yig'iladi, keyin g'olibga (yoki «Bito» da chetga) ketadi.
+  function sweep(cards, seat, o) {
+    const cx = cards.reduce((s, c) => s + c.g.x, 0) / cards.length, cy = cards.reduce((s, c) => s + c.g.y, 0) / cards.length;
+    const to = seat || { x: vw() + cards[0].g.w, y: cy - 30 };
+    const dur = 500;
+    cards.forEach((c, i) => {
+      const g = c.g;
+      c.el.style.cssText = "";
+      c.el.className = "card" + (c.el.classList.contains("back") ? " back" : "");
+      const box = fly(c.el, g);
+      const tilt = ((i * 37) % 13) - 6;
+      done(box, box.animate([
+        { transform: `rotate(${g.rot}deg)`, opacity: 1 },
+        { offset: 0.4, transform: `translate(${cx - g.x}px, ${cy - g.y}px) rotate(${tilt}deg) scale(.97)`, opacity: 1, easing: "cubic-bezier(.5,0,.7,.4)" },
+        { transform: `translate(${to.x - g.x}px, ${to.y - g.y}px) rotate(${tilt + (seat ? 0 : 30)}deg) scale(${seat ? 0.32 : 0.8})`, opacity: seat ? 0.25 : 0.5 },
+      ], { duration: dur, delay: i * 8, easing: "cubic-bezier(.3,.7,.4,1)", fill: "both" }), dur + i * 8);
+    });
+    after(dur * 0.35, () => sound("sweep"));
+    if (seat && o && o.onArrive) after(dur * 0.9, o.onArrive);
+  }
+
+  // Sudrab qo'yilgan karta: uchish qo'ldan emas, qo'yilgan joydan boshlanadi.
+  const drops = new Map();
+  function noteDrop(key, rect) { if (key && rect) drops.set(key, { g: geoRect(rect), at: performance.now() }); }
+
+  // ---------- asosiy: ikki holat farqi ----------
+  // ctx: { you, won (kim oldi: raqam, null — «Bito», undefined — hech kim), deal, deck }
+  // Avval hamma joy bir yo'la o'qiladi, keyin hammasi harakatga tushadi (jobs): o'qish va yozish
+  // aralashsa brauzer har kartada sahifani qayta hisoblaydi, sekin telefonda bu qotish bo'lib ko'rinadi.
   function play(root, snap, ctx) {
-    if (!snap || reduced()) return;
     const game = root.querySelector(".game");
-    if (!game) return;
-    const seatRect = (seat) => {
-      const el = game.querySelector(`[data-seat="${seat}"]`);
-      return el ? rectOf(el) : snap.seats.get(String(seat))?.rect;
-    };
-    const deckEl = game.querySelector(".deckbox .pile") || game.querySelector(".deckbox");
-    const deck = deckEl ? rectOf(deckEl) : null;
-    const nowSeats = new Map();
-    for (const el of game.querySelectorAll("[data-seat]")) nowSeats.set(el.dataset.seat, +el.dataset.n || 0);
-    const lost = [], gained = [];
-    let taker = null;
-    for (const [k, n] of nowSeats) {
-      const old = snap.seats.get(k);
-      if (!old) continue;
-      if (n < old.n) lost.push(k);
-      if (n > old.n) gained.push({ k, d: n - old.n });
-    }
+    if (!snap || !game || reduced()) return;
+    const now = performance.now(), jobs = [];
+    const seatEl = (i) => game.querySelector(`[data-seat="${i}"]`);
+    const faceOf = (i) => { const el = seatEl(i); const f = el && (el.querySelector(".ava") || el); return f ? geoRect(rectOf(f)) : null; };
+    const seats = [...game.querySelectorAll("[data-seat]")].map((el) => ({ i: el.dataset.seat, n: +el.dataset.n || 0 }));
+    const lost = seats.find((s) => s.n < (snap.seats.get(s.i) ?? s.n) && s.i !== String(ctx.you));
 
-    // Durakda stoldagi kartalarni olgan raqib (kartalari ko'paygan va stol bo'shagan).
-    if (ctx.game === "durak" && snap.felt.size && !game.querySelector(".felt [data-c]")) taker = gained.find((g) => g.k !== String(ctx.you) && g.d >= snap.felt.size) || null;
-
-    // Vaqtlar (Burkozeldagidek shoshilmasdan): kesilgan qo'l ko'rinib turadi, g'olibga yig'iladi,
-    // shundan keyin dastadan qo'llar birin-ketin to'ldiriladi. Server ham shuncha kutadi (trick_pause).
-    const sweeping = !!(game.querySelector(".stack.past") && snap.stackLive && ctx.winnerSeat != null);
-    // Durakda stol tozalanishi va tarqatish tezroq: o'yin to'xtab qolgandek tuyulmasin (server pauzasi bilan bir xil).
-    const durak = ctx.game === "durak";
-    const SHOW = 1700, SWEEP = 460, STEP = durak ? 100 : 140, HOLD_D = durak ? 450 : 700; // SHOW: raqib nima tashlagani va nima bilan kesilgani ko'rinsin
-
-    // 1. Stolga yangi tushgan kartalar: o'z qo'limdan yoki raqib joyidan uchib keladi.
-    // 0. Oldingi renderda uchib turgan kartalar uchishni shu joyidan davom ettiradi.
-    const now = performance.now();
-    const resumed = new Set();
-    for (const el of game.querySelectorAll(".felt [data-c]")) {
-      const t = thrown.get(el.dataset.c);
-      if (t && t.end > now) { hideUntil(el, t.end - now); resumed.add(el.dataset.c); }
-    }
-    for (const el of game.querySelectorAll(".hand .card[data-v]")) {
-      const key = el.dataset.v;
-      const f = inflight.get(key);
-      if (!f || f.end <= now) continue;
-      if (f.start > now) { flyIn(el, f.from, { ...f.opts, delay: f.start - now }); resumed.add(key); continue; } // hali navbati kelmagan
-      const was = snap.hand.get(key) || (snap.felt.get(key) || {}).rect;
-      if (was) { flyIn(el, was, { dur: Math.max(140, f.end - now) }); resumed.add(key); }
-    }
-    for (const [k, f] of inflight) if (f.end <= now) inflight.delete(k);
-
-    const felt = [...game.querySelectorAll(".felt [data-c]")];
-    const newKeys = new Set();
+    // 1. Stolga yangi tushgan kartalar: qo'limdan yoki raqib qo'lidan uchib keladi.
+    const felt = [...game.querySelectorAll(".felt .tcard")];
+    const onFelt = new Set();
     let flew = 0;
     for (const el of felt) {
       const key = el.dataset.c;
-      newKeys.add(key);
-      if (snap.felt.has(key) || resumed.has(key)) continue;
-      const dr = drops.get(key);
-      const fromHand = (dr && now - dr.at < 3000 ? dr.rect : null) || snap.hand.get(key);
+      onFelt.add(key);
+      if (snap.felt.has(key)) continue;
+      const d = drops.get(key);
       drops.delete(key);
-      const seat = el.closest("[data-seat-of]")?.dataset.seatOf ?? lost.find((k) => k !== String(ctx.you));
-      const from = fromHand || (seat != null ? seatRect(seat) : null);
-      const under = !!el.closest(".lay.under");
-      if (from) { throwIn(el, from, { delay: flew * 60, fade: !fromHand, flip: !fromHand, under }); flew++; }
+      const mine = (d && now - d.at < 4000 && d.g) || snap.hand.get(key);
+      const lay = el.closest("[data-seat-of]");
+      const seat = lay ? lay.dataset.seatOf : lost && lost.i;
+      const from = mine || snap.fans.get(seat) || (seat != null && faceOf(seat));
+      if (!from) continue;
+      const to = geo(el), o = {
+        delay: flew++ * 70, fade: !mine, flip: !mine, under: !!lay && lay.classList.contains("under"),
+        cut: lay ? lay.classList.contains("cut") : el.classList.contains("d"),
+      };
+      jobs.push(() => throwIn(el, to, from, o));
     }
 
-    // 2. Stoldan yo'qolgan kartalar: olgan o'yinchiga yoki chiqindiga (Durakda «Bito»).
-    const gone = [...snap.felt.entries()].filter(([k]) => !newKeys.has(k));
-    if (gone.length) {
-      const handNow = new Map([...game.querySelectorAll(".hand .card[data-v]")].map((el) => [el.dataset.v, el]));
-      gone.forEach(([key, v], i) => {
-        const inHand = handNow.get(key);
-        if (inHand) { flyIn(inHand, v.rect, { delay: i * 40, dur: 460 }); return; }
-        let to = null;
-        if (ctx.game === "durak" && taker) to = seatRect(taker.k);
-        else if (ctx.game === "bura") return; // Bura: oldingi qo'l allaqachon olib ketilgan, shunchaki almashtiriladi
-        flyOut(v.html, v.rect, to, { delay: HOLD_D + i * 35, dur: to ? 480 : 560 }); // avval nima yopilgani ko'rinib tursin
+    // 2. Stoldan ketgan kartalar: qo'limga (oldim), g'olibga yoki chetga.
+    const gone = [...snap.felt].filter(([k]) => !onFelt.has(k));
+    const hand = [...game.querySelectorAll(".hand .card")];
+    if (gone.length && ctx.won !== undefined) {
+      const inHand = new Map(hand.map((el) => [el.dataset.v, el]));
+      const away = [];
+      gone.forEach(([k, c], i) => { const h = inHand.get(k); if (h) { const to = geo(h); jobs.push(() => takeIn(h, to, c.g, i * 35)); } else away.push(c); });
+      if (away.length) { const to = ctx.won != null ? faceOf(ctx.won) : null; jobs.push(() => sweep(away, to, { onArrive: ctx.onWon })); }
+      else after(80, () => sound("sweep"));
+    }
+
+    // 3. Dastadan tarqatish: haqiqiy tartibda, birma-bir.
+    if (ctx.deal) {
+      const pile = game.querySelector(".deckbox .pile");
+      const st = pile && (pile.querySelector(".st") || pile.querySelector(".tc"));
+      const deck = st ? geoRect(rectOf(st)) : null;
+      const fresh = hand.filter((el) => !snap.hand.has(el.dataset.v) && !snap.felt.has(el.dataset.v));
+      const need = new Map(seats.map((s) => [+s.i, s.i === String(ctx.you) ? fresh.length : Math.max(0, s.n - (snap.seats.get(s.i) || 0))]));
+      const order = dealOrder(need, ctx.deal, ctx.players);
+      const step = KXF.dealStep(order.length);
+      const num = game.querySelector(".deckbox .num");
+      const fans = new Map();
+      order.forEach((seat, k) => {
+        const delay = 40 + k * step;
+        if (num && num.firstChild) after(delay, () => { if (num.firstChild) num.firstChild.nodeValue = String(Math.max(0, ctx.deck - k - 1)); });
+        if (!deck) return;
+        if (seat === ctx.you) { const el = fresh.shift(); if (el) { const to = geo(el); jobs.push(() => dealIn(el, to, deck, delay)); } return; }
+        const fan = game.querySelector(`[data-fan="${seat}"]`);
+        if (!fans.has(seat)) fans.set(seat, fan ? [...fan.children].slice(-need.get(seat)) : []);
+        const card = fans.get(seat).shift();
+        const to = card ? geoRect(rectOf(card)) : faceOf(seat);
+        if (to) jobs.push(() => dealBack(deck, to, card, delay));
       });
     }
 
-    // 3. Qo'limga yangi kelgan kartalar: kolodadan tarqatiladi (olingan kartalar yuqorida uchadi).
-    const handEls = [...game.querySelectorAll(".hand .card[data-v]")];
-    const fresh = handEls.filter((el) => !snap.hand.has(el.dataset.v) && !snap.felt.has(el.dataset.v) && !resumed.has(el.dataset.v));
-    const showFor = SHOW + (flew ? 460 : 0);
-    // Qachon tarqatiladi: Burada qo'l yig'ilgandan keyin, Durakda stol tozalangandan keyin.
-    const dealAt = sweeping ? showFor + SWEEP + 80 : gone.length ? HOLD_D + 640 : 120;
-    let k = 0;
-    if (deck && fresh.length && fresh.length < handEls.length + 1) {
-      fresh.forEach((el) => flyIn(el, deck, { rot: -20, delay: dealAt + (k++) * STEP, dur: 380, pop: true }));
+    // 4. Ochkom oshdi: «+N» suzib chiqadi.
+    const p = game.querySelector("[data-pts]");
+    if (p && snap.points != null) {
+      const d = (+p.textContent || 0) - snap.points;
+      if (d > 0) after(ctx.won != null ? 430 : 0, () => pop(p, "+" + d));
     }
-    // Raqiblarga ham kolodadan tarqatish (stoldan olmagan bo'lsa).
-    if (deck) {
-      const any = game.querySelector(".hand .card") || game.querySelector(".tcard");
-      const size = any ? { w: any.offsetWidth * 0.8, h: any.offsetHeight * 0.8 } : { w: 50, h: 72 };
-      for (const g of gained) {
-        if (g.k === String(ctx.you) || g === taker) continue;
-        const to = seatRect(g.k);
-        for (let j = 0; j < Math.min(g.d, 6); j++) dealBack(deck, to, dealAt + (k++) * STEP, size);
-      }
-    }
+    for (const run of jobs) run();
+  }
 
-    // 4. Bura: qo'l tugadi, kartalar g'olib tomonga supuriladi, stolda xira «oxirgi qo'l» qoladi.
-    // Holat <html data-sweep> da turadi, shuning uchun keyingi render ham uni buzmaydi.
-    if (sweeping) {
-      const html = document.documentElement;
-      const seat = ctx.winnerSeat;
-      clearTimeout(sweepTimer);
-      html.dataset.sweep = "show";
-      sweepTimer = setTimeout(() => {
-        const st = document.querySelector(".game .stack.past");
-        if (st) {
-          const to = rectOf(document.querySelector(`.game [data-seat="${seat}"]`) || st);
-          flyOut(st.outerHTML, rectOf(st), to, { dur: SWEEP, rot: 0 });
-        }
-        html.dataset.sweep = "hide";
-        sweepTimer = setTimeout(() => { delete html.dataset.sweep; }, SWEEP);
-      }, showFor); // hamma kim nima bilan kesganini ko'rib olsin
+  // Navbat keldi: qo'ldagi kartalar to'lqin bo'lib bir ko'tarilib tushadi.
+  const HAND = (up) => `translate(var(--x), var(--y)) rotate(var(--rot)) translateY(calc(var(--up) - ${up}px))`;
+  function nudge(cards) {
+    if (reduced()) return;
+    [...cards].forEach((el, i) => el.animate([{ transform: HAND(0) }, { offset: 0.42, transform: HAND(13) }, { transform: HAND(0) }], { duration: 520, delay: i * 45, easing: "cubic-bezier(.3,1.4,.5,1)" }));
+  }
+
+  // Kim nechanchi bo'lib karta oladi. need: o'rin -> nechta. round: birma-bir aylanib, seat: har kim hammasini birdan.
+  function dealOrder(need, deal, n) {
+    const ring = Array.from({ length: n }, (_, k) => (deal.first + k) % n).filter((s) => need.get(s) > 0 && s !== deal.last);
+    if (deal.last != null && need.get(deal.last) > 0) ring.push(deal.last);
+    const left = new Map(need), out = [];
+    if (deal.by === "seat") { for (const s of ring) for (let k = 0; k < left.get(s); k++) out.push(s); return out; }
+    for (let more = true; more;) {
+      more = false;
+      for (const s of ring) if (left.get(s) > 0) { left.set(s, left.get(s) - 1); out.push(s); more = true; }
     }
+    return out;
+  }
+
+  // Suzib chiqadigan yozuv («+14»).
+  function pop(el, text, cls) {
+    if (reduced() || !el.isConnected) return;
+    const g = geoRect(rectOf(el));
+    const d = document.createElement("b");
+    d.className = "fx-pop " + (cls || "");
+    d.textContent = text;
+    d.style.cssText = `left:${g.x}px;top:${g.y}px`;
+    fxLayer().appendChild(d);
+    done(d, d.animate([
+      { transform: "translate(-50%, -50%) scale(.5)", opacity: 0 },
+      { offset: 0.2, transform: "translate(-50%, -110%) scale(1.25)", opacity: 1 },
+      { offset: 0.7, transform: "translate(-50%, -170%) scale(1)", opacity: 1 },
+      { transform: "translate(-50%, -230%) scale(.9)", opacity: 0 },
+    ], { duration: 1300, easing: "ease-out", fill: "both" }), 1300);
+    bump(el);
+  }
+
+  // ---------- otish: bir o'yinchidan boshqasiga (gul, pomidor va hokazo) ----------
+  function toss(fromEl, toEl, icon, boom) {
+    if (!fromEl || !toEl) return;
+    const a = center(rectOf(fromEl)), b = center(rectOf(toEl));
+    const d = document.createElement("i");
+    d.className = "fx-toss";
+    d.textContent = icon;
+    d.style.cssText = `left:${a.x}px;top:${a.y}px`;
+    fxLayer().appendChild(d);
+    if (reduced()) { after(700, () => d.remove()); return; }
+    const dx = b.x - a.x, dy = b.y - a.y, lift = Math.min(150, 50 + Math.hypot(dx, dy) * 0.25);
+    const dur = 620;
+    const T = (k, s, r) => `translate(-50%, -50%) translate(${dx * k}px, ${dy * k - 4 * lift * k * (1 - k)}px) rotate(${r}deg) scale(${s})`;
+    const an = d.animate([0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => ({ offset: k, transform: T(k, 0.6 + k * 0.7, k * 540) })), { duration: dur, easing: "linear", fill: "both" });
+    an.onfinish = () => {
+      d.remove();
+      sound("hit");
+      const s = document.createElement("i");
+      s.className = "fx-toss";
+      s.textContent = boom || icon;
+      s.style.cssText = `left:${b.x}px;top:${b.y}px`;
+      fxLayer().appendChild(s);
+      done(s, s.animate([
+        { transform: "translate(-50%, -50%) scale(1.3)", opacity: 1 },
+        { offset: 0.18, transform: "translate(-50%, -50%) scale(2.1) rotate(-8deg)", opacity: 1 },
+        { offset: 0.7, transform: "translate(-50%, -40%) scale(1.9) rotate(4deg)", opacity: 1 },
+        { transform: "translate(-50%, 10%) scale(1.7)", opacity: 0 },
+      ], { duration: 1300, easing: "ease-out", fill: "both" }), 1300);
+      toEl.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px) rotate(-4deg)" }, { transform: "translateX(5px) rotate(3deg)" }, { transform: "translateX(0)" }], { duration: 340 });
+    };
+    after(dur + 2400, () => d.remove());
   }
 
   // ---------- konfetti va tangalar ----------
   const COLORS = ["#ffd36b", "#ff5fa8", "#4fd8ff", "#5ee68c", "#ffffff", "#ff8a3d", "#a78bfa"];
+  const weak = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
   function confetti(n) {
     if (reduced()) return;
-    const L = fxLayer();
+    const L = document.createDocumentFragment();
     const W = vw(), H = vh();
-    for (let i = 0; i < (n || 90); i++) {
+    const count = Math.round((n || 90) * (weak ? 0.5 : 1));
+    const list = [];
+    for (let i = 0; i < count; i++) {
       const p = document.createElement("i");
       p.className = "fx-conf";
       const w = 6 + Math.random() * 6;
       p.style.cssText = `left:${W / 2}px;top:${H * 0.35}px;width:${w}px;height:${w * (0.4 + Math.random())}px;background:${COLORS[i % COLORS.length]};border-radius:${Math.random() > 0.6 ? "50%" : "2px"}`;
       L.appendChild(p);
+      list.push(p);
+    }
+    fxLayer().appendChild(L);
+    for (const p of list) {
       const ang = Math.random() * Math.PI * 2;
       const v = 140 + Math.random() * Math.min(W, 520) * 0.55;
       const dx = Math.cos(ang) * v, dy = Math.sin(ang) * v * 0.7 - 120;
       const dur = 1400 + Math.random() * 1100;
-      const a = p.animate([
+      done(p, p.animate([
         { transform: "translate(0,0) rotate(0) scale(.6)", opacity: 1 },
         { offset: 0.3, transform: `translate(${dx}px, ${dy}px) rotate(${Math.random() * 360}deg) scale(1)`, opacity: 1 },
         { transform: `translate(${dx * 1.2}px, ${dy + H * 0.8}px) rotate(${Math.random() * 900}deg) scale(1)`, opacity: 0 },
-      ], { duration: dur, delay: Math.random() * 180, easing: "cubic-bezier(.15,.6,.4,1)", fill: "both" });
-      a.onfinish = () => p.remove();
+      ], { duration: dur, delay: Math.random() * 180, easing: "cubic-bezier(.15,.6,.4,1)", fill: "both" }), dur + 200);
     }
   }
 
@@ -364,17 +413,20 @@
       c.style.cssText = `left:${a.x - 11}px;top:${a.y - 11}px`;
       L.appendChild(c);
       const sx = (Math.random() - 0.5) * 160, sy = -40 - Math.random() * 110;
+      const dur = 950 + Math.random() * 250;
       const an = c.animate([
         { transform: "translate(0,0) scale(.4)", opacity: 0 },
         { offset: 0.12, opacity: 1 },
         { offset: 0.45, transform: `translate(${sx}px, ${sy}px) scale(1.1)`, opacity: 1 },
         { transform: `translate(${b.x - a.x}px, ${b.y - a.y}px) scale(.6)`, opacity: 0.9 },
-      ], { duration: 950 + Math.random() * 250, delay: i * 45, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" });
-      an.onfinish = () => { c.remove(); if (i === 0 && to instanceof Element) bump(to); };
+      ], { duration: dur, delay: i * 45, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" });
+      done(c, an, dur + i * 45);
+      if (i === 0 && to instanceof Element) after(dur, () => bump(to));
     }
   }
   function bump(el) {
-    el.animate([{ transform: "scale(1)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { duration: 320, easing: "ease-out" });
+    if (!el.isConnected || reduced()) return;
+    el.animate([{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], { duration: 320, easing: "ease-out" });
   }
 
   // Raqam o'zgarsa sanab ko'rsatadi (tanga hisobi).
@@ -383,18 +435,21 @@
     const t0 = performance.now(), dur = Math.min(1200, 300 + Math.abs(to - from) / 4);
     const node = [...el.childNodes].reverse().find((x) => x.nodeType === 3);
     if (!node) return;
+    const id = (el._cnt = (el._cnt || 0) + 1);
     const step = (now) => {
+      if (el._cnt !== id) return;
       const k = Math.min(1, (now - t0) / dur);
       const e = 1 - Math.pow(1 - k, 3);
       node.nodeValue = fmt(Math.round(from + (to - from) * e));
       if (k < 1 && node.isConnected) requestAnimationFrame(step);
     };
+    node.nodeValue = fmt(from);
     requestAnimationFrame(step);
     bump(el);
   }
 
   // ---------- tugma to'lqini ----------
-  const RIPPLE = ".btn, .pill, .pchip, .tabs2 button, .seg button, .gamesw button, .sitem .btn";
+  const RIPPLE = ".btn, .pill, .pchip, .tabs2 button, .seg button, .gamesw button, .tile";
   document.addEventListener("pointerdown", (e) => {
     const b = e.target.closest && e.target.closest(RIPPLE);
     if (!b || b.disabled || reduced()) return;
@@ -408,5 +463,5 @@
     setTimeout(() => w.remove(), 650);
   }, { passive: true });
 
-  window.FX = { capture, empty, play, confetti, coins, countTo, bump, noteDrop, busy };
+  window.FX = { capture, empty, play, back, confetti, coins, countTo, bump, pop, toss, noteDrop, nudge, onSound(fn) { sound = fn; } };
 })();

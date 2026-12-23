@@ -255,3 +255,80 @@ fn bot_games_finish_and_keep_all_cards() {
         }
     }
 }
+
+/// Himoyachi oxirgi kartani yopganda (hujumchining qo'li bo'sh yoki chegara to'lgan) raund shu
+/// zahoti tugaydi. Mijoz bu kartani ham ko'rsatishi uchun oxirgi stol ko'rinishda qoladi.
+#[test]
+fn last_round_table_stays_in_view() {
+    for (seed_first, take) in [(1usize, false), (1, true)] {
+        let mut g = Durak::new(cfg(2, false), deck_with(&[A, B], "AS"), Some(seed_first)).unwrap();
+        assert_eq!((g.view(0).rounds, g.view(0).last_table.len()), (0, 0));
+        // 1-o'rin JH bilan yuradi: 0-o'rinda ♥ dan faqat 8H bor, kozir 7S yopadi.
+        g.act(1, DurakAction::Attack(vec![c("JH")])).unwrap();
+        assert_eq!(g.view(0).rounds, 0);
+        if take {
+            g.act(0, DurakAction::Take).unwrap();
+        } else {
+            g.act(0, DurakAction::Beat { attack: c("JH"), with: c("7S") }).unwrap();
+        }
+        g.act(1, DurakAction::Done).unwrap();
+        for seat in 0..2 {
+            let v = g.view(seat);
+            assert_eq!(v.rounds, 1);
+            assert!(v.table.is_empty());
+            assert_eq!(v.last_table.len(), 1);
+            assert_eq!(v.last_table[0].attack, c("JH"));
+            assert_eq!(v.last_table[0].defense, (!take).then(|| c("7S")));
+            assert_eq!(v.last_taker, take.then_some(0));
+            assert_eq!(v.last_by, Some(1), "raundni hujumchining «bo'ldi»si tugatdi");
+        }
+    }
+}
+
+/// Butun o'yin davomida: raund tugagan har xabarda oxirgi stol bor va undagi kartalar soni
+/// qo'llar o'zgarishiga mos (mijoz shundan animatsiya tuzadi, flow.js).
+#[test]
+fn round_history_matches_hands_in_bot_games() {
+    use kartaxona_core::card::Card as C;
+    for seed in 0..60usize {
+        let players = 2 + seed % 3;
+        let mut deck: Vec<C> = deck36();
+        // Oddiy aralashtirish (rand kutubxonasisiz).
+        let mut x = seed as u64 * 7919 + 13;
+        for i in (1..deck.len()).rev() {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            deck.swap(i, (x >> 33) as usize % (i + 1));
+        }
+        let mut g = Durak::new(cfg(players, seed % 2 == 0), deck, None).unwrap();
+        for _ in 0..2000 {
+            if g.is_finished() {
+                break;
+            }
+            let before = g.view(0);
+            let (seat, action) = (0..players)
+                .chain(0..players)
+                .find_map(|s| bot::durak_move(&g.view(s)).map(|a| (s, a)))
+                .expect("kimdir yura oladi");
+            g.act(seat, action).unwrap();
+            let after = g.view(0);
+            if after.rounds == before.rounds {
+                continue;
+            }
+            assert_eq!(after.rounds, before.rounds + 1);
+            assert_eq!(after.last_by, Some(seat));
+            assert!(!after.last_table.is_empty());
+            let count =
+                |t: &[kartaxona_core::durak::Pair]| t.iter().map(|p| 1 + p.defense.is_some() as usize).sum::<usize>();
+            let fresh = count(&after.last_table) - count(&before.table);
+            let mut hands = before.hand_counts.clone();
+            hands[seat] -= fresh;
+            if let Some(t) = after.last_taker {
+                hands[t] += count(&after.last_table);
+            }
+            let drawn = before.stock - after.stock;
+            assert_eq!(hands.iter().sum::<usize>() + drawn, after.hand_counts.iter().sum::<usize>());
+            assert!(hands.iter().zip(&after.hand_counts).all(|(a, b)| a <= b), "qo'llar faqat dastadan to'ladi");
+        }
+        assert!(g.is_finished());
+    }
+}

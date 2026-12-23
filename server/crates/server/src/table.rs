@@ -11,7 +11,7 @@ use kartaxona_core::bura::{
     BuraConfig, ComboLead, Deal, DealView, Event as BuraEvent, PlayView, Series, SeriesStatus, TrickView,
 };
 use kartaxona_core::card::deck36;
-use kartaxona_core::durak::{Durak, DurakAction, DurakConfig};
+use kartaxona_core::durak::{Durak, DurakAction, DurakConfig, DurakEvent};
 use kartaxona_core::Card;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
@@ -31,11 +31,15 @@ pub struct Timing {
     pub bot_delay: Duration,
     /// Odam yurishi uchun vaqt. Tugasa server o'zi xavfsiz yurish qiladi.
     pub turn_timeout: Duration,
-    /// Bura'da tarqatish natijasini ko'rsatish uchun pauza.
+    /// Bura'da tarqatish natijasini ko'rsatish uchun pauza (oxirgi qo'l yig'ilgandan keyin).
     pub next_deal_pause: Duration,
-    /// Bura'da qo'l yopilgach (kesildi yoki yopildi) stolni ko'rsatib turish:
-    /// hamma kim nima bilan kesganini ko'rib olsin, keyin bot yuradi.
+    /// Bura'da qo'l yopilgach (kesildi yoki yopildi): oxirgi karta tushadi, hamma kim nima
+    /// bilan kesganini ko'radi, g'olib yig'ib oladi. Dastadan tarqatish vaqti ustiga qo'shiladi.
     pub trick_pause: Duration,
+    /// Durak'da raund tugagach («Bito» yoki olindi) stol tozalanishi.
+    pub round_pause: Duration,
+    /// Dastadan bitta karta tarqatilishi (ko'p karta bo'lsa tezroq, `deal_time`).
+    pub deal_card: Duration,
     /// Kimdadir kombinatsiya (Bura, Molodka va boshqalar) bo'lsa, hammaga
     /// ogohlantirish ko'rsatiladi va shuncha vaqtdan keyin server uning
     /// kartalarini o'zi yuradi.
@@ -57,10 +61,11 @@ impl Default for Timing {
         Timing {
             bot_delay: Duration::from_millis(900),
             turn_timeout: Duration::from_secs(30),
-            next_deal_pause: Duration::from_millis(2500),
-            // Kesilgan qo'l ko'rinib turadi (~1.7 s), g'olibga yig'iladi, keyin dastadan
-            // qo'llar birin-ketin to'ldiriladi; bot shundan keyin yuradi (web/fx.js bilan bir xil).
-            trick_pause: Duration::from_millis(3300),
+            // Bu vaqtlar mijozdagi ko'rsatish bilan bir xil (web/flow.js T): o'zgarsa ikkalasi o'zgaradi.
+            next_deal_pause: Duration::from_millis(2900),
+            trick_pause: Duration::from_millis(2700),
+            round_pause: Duration::from_millis(950),
+            deal_card: Duration::from_millis(140),
             claim_window: Duration::from_millis(2200),
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
@@ -69,6 +74,22 @@ impl Default for Timing {
             wait_grace: Duration::from_secs(120),
         }
     }
+}
+
+/// Yurish qo'lni (Durakda raundni) yopdimi. Mijoz buni ketma-ket ko'rsatadi (web/flow.js),
+/// bot va vaqt hisobi shuncha kutadi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Closed {
+    No,
+    /// Bura: qo'l olindi, dastadan shuncha karta tarqatildi.
+    Trick {
+        drawn: usize,
+    },
+    /// Durak: raund tugadi. `card`: oxirgi harakat stolga karta qo'ygan (u ham ko'rinib tursin).
+    Round {
+        drawn: usize,
+        card: bool,
+    },
 }
 
 const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
@@ -606,7 +627,24 @@ impl TableState {
                 Game::Durak(Box::new(Durak::new(config, deck, None).expect("to'liq dasta")))
             }
         });
+        self.hold_until = Some(now + self.deal_time(self.cards_in_hands()));
         self.after_change(now);
+    }
+
+    fn cards_in_hands(&self) -> usize {
+        match &self.game {
+            Some(Game::Bura(g)) => (0..g.deal_seats.len()).map(|d| g.deal.hand(d).len()).sum(),
+            Some(Game::Durak(g)) => (0..self.seats.len()).map(|s| g.hand(s).len()).sum(),
+            None => 0,
+        }
+    }
+
+    /// Dastadan `cards` ta karta tarqatilishi ekranda shuncha davom etadi (web/flow.js dealMs).
+    fn deal_time(&self, cards: usize) -> Duration {
+        if cards == 0 {
+            return Duration::ZERO;
+        }
+        self.timing.deal_card * (cards.min(9) as u32 + 3)
     }
 
     /// O'yinchining yurishi.
@@ -635,8 +673,7 @@ impl TableState {
     }
 
     /// Yurishni o'yinga qo'llash (o'rin stol raqamida).
-    /// Bura'da shu yurish qo'lni yopgan bo'lsa (hamma javob berdi), `true`.
-    fn play(&mut self, seat: usize, mv: GameMove) -> Result<bool, ApiError> {
+    fn play(&mut self, seat: usize, mv: GameMove) -> Result<Closed, ApiError> {
         match (self.game.as_mut(), mv) {
             (Some(Game::Bura(g)), GameMove::Bura { cards }) => {
                 let d = g
@@ -645,12 +682,24 @@ impl TableState {
                     .position(|&s| s == seat)
                     .ok_or_else(|| ApiError::new(ErrorCode::Illegal, "siz bu tarqatishda qatnashmaysiz"))?;
                 let events = g.deal.play(d, &cards).map_err(illegal)?;
-                Ok(events.iter().any(|e| matches!(e, BuraEvent::TrickTaken { .. })))
+                Ok(events
+                    .iter()
+                    .find_map(|e| match e {
+                        BuraEvent::TrickTaken { drawn, .. } => Some(Closed::Trick { drawn: drawn.iter().sum() }),
+                        _ => None,
+                    })
+                    .unwrap_or(Closed::No))
             }
             (Some(Game::Durak(g)), GameMove::Durak { action }) => {
-                // Stol tozalandi («Bito» yoki olindi): tarqatish ko'rinib bo'lguncha bot kutadi.
-                let had = !g.table().is_empty();
-                g.act(seat, action).map(|_| had && g.table().is_empty()).map_err(illegal)
+                let card = !matches!(action, DurakAction::Take | DurakAction::Done);
+                let events = g.act(seat, action).map_err(illegal)?;
+                Ok(events
+                    .iter()
+                    .find_map(|e| match e {
+                        DurakEvent::RoundEnded { drawn, .. } => Some(Closed::Round { drawn: drawn.iter().sum(), card }),
+                        _ => None,
+                    })
+                    .unwrap_or(Closed::No))
             }
             _ => Err(ApiError::new(ErrorCode::BadRequest, "yurish bu o'yinga mos emas")),
         }
@@ -659,7 +708,8 @@ impl TableState {
     /// Holat o'zgargandan keyingi ishlar: tarqatish natijasini yozish,
     /// o'yin tugashini tekshirish, taymerlarni qayta qo'yish.
     fn after_change(&mut self, now: Instant) {
-        let pause = self.timing.next_deal_pause;
+        // Avval oxirgi qo'l ko'rinadi va yig'iladi, keyin natija turadi.
+        let pause = self.timing.trick_pause + self.timing.next_deal_pause;
         let mut finished = false;
         match &mut self.game {
             Some(Game::Bura(g)) if g.deal.is_finished() && !g.recorded => {
@@ -823,7 +873,8 @@ impl TableState {
         } else {
             self.timing.bot_delay
         };
-        self.bot_at = any_bot.then(|| (now + think).max(hold.unwrap_or(now)));
+        // Tarqatishdan keyin ham bir zum o'ylaydi: karta qo'lga tegmay turib yurib yubormaydi.
+        self.bot_at = any_bot.then(|| hold.map_or(now + think, |h| (h + think / 3).max(now + think)));
         let humans: Vec<usize> = pending.iter().copied().filter(|&s| !self.server_drives(s)).collect();
         // Bot bilan mashqda hech kim kutmaydi: odamning vaqti cheklanmaydi va
         // server uning o'rniga o'zi yurmaydi.
@@ -837,16 +888,16 @@ impl TableState {
     }
 
     /// Qo'l yopilgan bo'lsa, ko'rsatish pauzasini boshlaydi.
-    fn hold_after(&mut self, closed: bool, now: Instant) {
-        if closed {
-            // Durakda yig'ish yo'q (kartalar «Bito» ga yoki oluvchiga uchadi): pauza ancha qisqa,
-            // aks holda har «Bito» dan keyin o'yin qotib qolgandek tuyuladi (web/fx.js HOLD_D bilan mos).
-            let pause = match self.game {
-                Some(Game::Durak(_)) => self.timing.trick_pause * 2 / 5,
-                _ => self.timing.trick_pause,
-            };
-            self.hold_until = Some(now + pause);
-        }
+    fn hold_after(&mut self, closed: Closed, now: Instant) {
+        let pause = match closed {
+            Closed::No => return,
+            Closed::Trick { drawn } => self.timing.trick_pause + self.deal_time(drawn),
+            Closed::Round { drawn, card } => {
+                let last = if card { self.timing.round_pause * 4 / 5 } else { Duration::ZERO };
+                self.timing.round_pause + last + self.deal_time(drawn)
+            }
+        };
+        self.hold_until = Some(now + pause);
     }
 
     /// Bura: kombinatsiya bilan yuradigan stol o'rni.
@@ -1080,6 +1131,7 @@ impl TableState {
             g.deal_no += 1;
             g.recorded = false;
         }
+        self.hold_until = Some(now + self.deal_time(self.cards_in_hands()));
         self.after_change(now);
     }
 
@@ -1199,6 +1251,8 @@ mod tests {
             turn_timeout: Duration::from_secs(5),
             next_deal_pause: Duration::from_millis(20),
             trick_pause: Duration::from_millis(15),
+            round_pause: Duration::from_millis(5),
+            deal_card: Duration::from_millis(1),
             claim_window: Duration::from_millis(15),
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
@@ -1392,8 +1446,9 @@ mod tests {
         let first = t.pending()[0];
         let rev = t.rev();
         let deadline = t.view(None, now).deadline_ms.unwrap();
-        assert!(deadline > 4000 && deadline <= 5000);
-        now += Duration::from_secs(5);
+        // Boshidagi tarqatish ko'rsatilguncha vaqt hisoblanmaydi.
+        assert!(deadline > 4000 && deadline <= 5100, "{deadline}");
+        now += Duration::from_millis(5100);
         assert!(t.tick(now));
         assert!(t.rev() > rev, "vaqt tugagach server yurdi");
         assert_eq!(t.pending()[0], 1 - first, "navbat keyingisiga o'tdi");

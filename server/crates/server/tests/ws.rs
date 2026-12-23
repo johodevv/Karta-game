@@ -31,6 +31,8 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             turn_timeout,
             next_deal_pause: Duration::from_millis(10),
             trick_pause: Duration::from_millis(5),
+            round_pause: Duration::from_millis(2),
+            deal_card: Duration::ZERO,
             claim_window: Duration::from_millis(5),
             afk_takeover: 2,
             tour_join: Duration::from_millis(1500),
