@@ -292,6 +292,14 @@ async fn postgres_ledger() {
     Bank::migrate(&url).await.unwrap();
     // Migratsiya qayta ishga tushsa ham xato bermaydi.
     Bank::migrate(&url).await.unwrap();
+    // Oldingi versiyaga qaytarilgan server bazada o'zi bilmaydigan migratsiyani ko'radi: bu ham xato emas.
+    let db = sqlx::PgPool::connect(&url).await.unwrap();
+    let future = "insert into _sqlx_migrations (version, description, success, checksum, execution_time) \
+                  values (99990101000000, 'kelajak', true, '\\x00', 0) on conflict do nothing";
+    sqlx::query(future).execute(&db).await.unwrap();
+    let rolled_back = Bank::migrate(&url).await;
+    sqlx::query("delete from _sqlx_migrations where version = 99990101000000").execute(&db).await.unwrap();
+    rolled_back.unwrap();
     scenarios(Bank::postgres(&url).unwrap()).await;
 }
 
@@ -366,6 +374,15 @@ async fn admin_flow(bank: Bank) {
     assert!(!bank.tasks(other.id).await.unwrap().iter().any(|t| t.id == ch.id), "o'chirilgani ko'rinmaydi");
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
     assert_eq!(bank.set_channel(-5, true, 1, None).await, Err(BankError::NotFound));
+
+    // Telefon ekraniga belgi: mukofot bir marta va alohida turda (obunalar soniga qo'shilmaydi).
+    let had = bank.wallet(other.id, NOW).await.unwrap().balance;
+    assert!(!bank.icon_task(other.id).await.unwrap().done);
+    assert_eq!(bank.claim_icon(other.id).await.unwrap(), Some(had + 1_000));
+    assert_eq!(bank.claim_icon(other.id).await.unwrap(), None);
+    let icon = bank.icon_task(other.id).await.unwrap();
+    assert!(icon.done && icon.reward == 1_000);
+    assert_eq!(bank.history(other.id, 1).await.unwrap()[0].kind, "icon");
 
     // Ega bergan tanga («gift») ham berilgan tangalar hisobida; kalit bir martalik.
     let before = bank.wallet(other.id, NOW).await.unwrap().balance;

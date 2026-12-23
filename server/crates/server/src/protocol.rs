@@ -6,7 +6,7 @@ use kartaxona_core::durak::{DurakAction, DurakView};
 use kartaxona_core::Card;
 use serde::{Deserialize, Serialize};
 
-use crate::admin::{AdminRow, Channel, PlayerRow, Stats, Task};
+use crate::admin::{AdminRow, Channel, IconTask, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
 use crate::friends::{FriendsView, GameStats, Person, PlayerCard, RefProgress, RefStep};
@@ -167,6 +167,8 @@ pub enum ClientMsg {
     CheckTask {
         id: i64,
     },
+    /// O'yin belgisi telefon ekraniga qo'yildi (Telegram'ning `homeScreenAdded` hodisasi).
+    IconAdded,
     /// Bajarilgan kundalik vazifa mukofotini olish.
     ClaimQuest {
         id: String,
@@ -269,6 +271,9 @@ pub enum ServerMsg {
         /// Birinchi marta kirish.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         new: bool,
+        /// Mini App versiyasi (`index.html` dagi `app.js?v=…`): eski sahifa o'zi qayta ochiladi.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        web: Option<String>,
     },
     Friends {
         #[serde(flatten)]
@@ -331,6 +336,8 @@ pub enum ServerMsg {
         quests: Vec<Quest>,
         /// Kundalik vazifalar yangilanishigacha soniyalar.
         quests_reset_s: u64,
+        /// Telefon ekraniga belgi qo'yish (bir marta).
+        icon: IconTask,
     },
     /// Kundalik vazifa mukofoti olindi.
     QuestDone {

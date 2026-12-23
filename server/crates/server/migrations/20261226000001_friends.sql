@@ -44,3 +44,4 @@ create table week_points (
     points    integer not null default 0,
     primary key (player_id, week)
 );
+create index week_points_top on week_points (week, points desc);  -- botdagi /top

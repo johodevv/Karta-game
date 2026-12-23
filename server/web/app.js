@@ -12,6 +12,7 @@
   const $toast = document.getElementById("toast");
   const $banner = document.getElementById("banner");
   const query = new URLSearchParams(location.search);
+  const BUILD = (/[?&]v=(\w+)/.exec((document.currentScript && document.currentScript.src) || "") || [])[1]; // sahifa versiyasi (index.html)
 
   // ---------- kichik yordamchilar ----------
   const store = {
@@ -206,6 +207,7 @@
   // ---------- holat ----------
   const S = {
     me: null,
+    live: false,      // server shu ochilishda meni tanidi (ungacha bosh sahifa xotiradan chizilgan bo'lishi mumkin)
     conn: "connecting",
     authError: null,
     config: { bot: null, app: null },
@@ -252,6 +254,10 @@
     called: {},       // chaqirilgan do'stlar: raqam -> javob
     opened: {},       // ochib ko'rilgan kanallar (vazifa raqami)
     visit: null,      // kanalga ketgan: { task, at }; qaytganda obuna o'zi tekshiriladi
+    icon: null,       // telefon ekranidagi belgi: "missed" | "unknown" | "added" | "unsupported"
+    iconTask: null,   // uning mukofoti: { reward, done }
+    iconAsk: 0,       // Telegram so'rab turibdi (qachon bosilgani)
+    iconGot: false,   // mukofot shu ochilishda olindi (keyingi safar qator umuman chiqmaydi)
     news: 0,          // ko'rilmagan do'st xabarlari
     card: null,       // mening kartochkam
     after: {},        // oxirgi tugagan o'yin: xp, rating, done, quests, ref (natija oynasi uchun)
@@ -306,22 +312,20 @@
   let retry = 0;
   let retryTimer = 0;
   let lastMsgAt = 0;
+  let due = 0;          // yuborilgan xabarga shu paytgacha javob kelishi kerak
+  let authFails = 0;
   let linkUsed = false;
-
-  function initData() {
-    if (tg && tg.initData) return tg.initData;
-    const dev = query.get("dev");
-    if (dev) {
-      const [id, ...name] = dev.split(":");
-      return `dev:${parseInt(id, 10) || 1}:${name.join(":") || "Mehmon"}`;
-    }
-    return "";
-  }
-
-  // Bot tugmasi orqali ochilganda taklif qilgan do'st sahifa manzilida keladi (?ref=15).
-  function startLink() {
-    const ref = parseInt(query.get("ref") || "", 10);
-    return ref ? "ref_" + ref : undefined;
+  const outbox = [];    // server hali tanimay turib bosilgan tugmalar
+  const born = Date.now();
+  // Server yangilandi, sahifa esa eskisi: yangi versiya bilan qayta ochiladi (har versiya uchun bir marta).
+  // Taklif havolasi shu ochilishda ishlatib bo'lingan bo'lsa ikkinchi marta ishlamaydi.
+  try { linkUsed = !!sessionStorage.getItem("kx.again"); sessionStorage.removeItem("kx.again"); } catch { /* maxfiy rejim */ }
+  function outdated(web) {
+    if (!web || !BUILD || web === BUILD || store.get("web") === web) return false;
+    store.set("web", web);
+    if (linkUsed) { try { sessionStorage.setItem("kx.again", "1"); } catch { /* */ } }
+    location.reload();
+    return true;
   }
 
   function connect() {
@@ -329,63 +333,134 @@
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
     S.conn = "connecting";
     render();
-    const sock = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    const sock = KXN.socket(); // salomlashishni o'zi yuboradi (screen.js)
     ws = sock;
-    sock.onopen = () => { lastMsgAt = Date.now(); sock.send(JSON.stringify({ type: "hello", init_data: initData(), start: startLink() })); };
-    sock.onmessage = (e) => {
+    const take = (data) => {
       lastMsgAt = Date.now();
+      due = 0;
       let msg;
-      try { msg = JSON.parse(e.data); } catch { return; }
+      try { msg = JSON.parse(data); } catch { return; }
       onMessage(msg);
+      if (ON_HOME.includes(msg.type)) remember();
     };
+    lastMsgAt = Date.now();
+    due = lastMsgAt + Math.min(40000, 9000 * 2 ** retry); // ulanishning o'zi ham osilib qolishi mumkin
+    sock.onmessage = (e) => { if (ws === sock) take(e.data); };
     sock.onclose = () => {
       if (ws !== sock) return;
       ws = null;
+      due = 0;
       S.conn = "closed";
-      S.busy = null;
+      if (S.busy) S.busy.lost = true;
       if (S.authError) { render(); return; }
-      const wait = Math.min(15000, 600 * 2 ** retry) + Math.random() * 400;
+      const wait = (retry ? Math.min(15000, 600 * 2 ** retry) : 0) + Math.random() * 400;
       retry = Math.min(retry + 1, 6);
       retryTimer = setTimeout(connect, wait);
+      if (!S.me && (retry > 1 || Date.now() - born > 6000)) toast(t("offline"), true); // hali kirmagan odam ham nega kutayotganini biladi
       render();
     };
+    sock.early.splice(0).forEach(take); // dastur yuklanguncha kelgan javoblar
   }
 
+  // Server javobiga shuncha vaqt beriladi: yurish xotirada bajariladi, qolganlari bazaga, ba'zilari Telegram'ga boradi.
+  const patience = (type) => (type === "ping" ? 4000 : type === "action" ? 5000 : ["share_invite", "check_task", "call_friend", "admin_add_channel", "admin_set_channel"].includes(type) ? 22000 : 12000);
   function send(msg) {
+    // Bosh sahifa xotiradan chizilgan, server hali tanimagan: bosilgani navbatda turadi va kirish bilan yuboriladi.
+    if (!S.live && S.me) {
+      const key = JSON.stringify(msg);
+      if (msg.type !== "ping" && !outbox.some((x) => x.key === key)) outbox.push({ key, msg, at: Date.now() });
+      return true;
+    }
     if (!ws || ws.readyState !== WebSocket.OPEN) return false;
     // Majburiy kanalga qo'shilgach shu so'rov qayta yuboriladi.
     if (["create_table", "join_table", "join_tour"].includes(msg.type)) S.lastPlay = msg;
     ws.send(JSON.stringify(msg));
+    if (!due) due = Date.now() + patience(msg.type);
     return true;
   }
 
-  setInterval(() => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    if (Date.now() - lastMsgAt > 70000) { ws.close(); return; }
+  // Telefon tarmoqni almashtirganda yoki signal yo'qolganda soket uzoq vaqt «ochiq» ko'rinib turadi, aslida esa
+  // o'lik: o'yin qotib qolardi. Javob vaqtida kelmasa uni tashlab, darhol yangisini ochamiz.
+  function hangUp() {
+    const sock = ws;
+    if (!sock) return;
+    sock.onclose();
+    try { sock.close(); } catch { /* */ }
+  }
+  // Ulanish tirikmi: javob ms ichida kelishi kerak.
+  function check(ms) {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !S.live) return;
+    due = 0;
     send({ type: "ping" });
-  }, 30000);
+    due = Date.now() + ms;
+  }
+  setInterval(() => {
+    if (document.hidden || !ws) return; // fonda turgan ilova qaytganda tekshiriladi
+    if (due && Date.now() > due) { hangUp(); return; }
+    // O'yinda raqib yurishini kutayotganda ham aloqa tez-tez tekshiriladi.
+    const quiet = !S.table ? 25000 : S.table.stage === "playing" ? 6000 : 12000;
+    if (!due && ws.readyState === WebSocket.OPEN && Date.now() - lastMsgAt > quiet) send({ type: "ping" });
+  }, 1000);
+  function reconnect(ms) {
+    if (S.authError || !KXN.initData()) return;
+    if (!ws || ws.readyState === WebSocket.CLOSED) { retry = 0; connect(); } else check(ms);
+  }
+  addEventListener("online", () => reconnect(2500));
+  addEventListener("offline", () => check(1500));
+
+  // ---------- darhol ochilish ----------
+  // Oxirgi ko'rilgan bosh sahifa telefonda saqlanadi va ilova ochilishi bilan chiziladi, server javobi kutilmaydi.
+  // Faqat ko'rsatish uchun: javob kelgach hammasi yangilanadi, har bir amalni esa server tekshiradi.
+  const ON_HOME = ["welcome", "wallet", "balance", "shop", "profile", "xp", "friends", "ref_progress", "friend_reward", "quest_done", "task_done"];
+  const owner = () => String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || query.get("dev") || "");
+  let saveTimer = 0;
+  function remember() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!S.live || !S.me || !S.wallet) return;
+      const f = S.friends || (store.get("home") || {}).friends;
+      store.set("home", { build: BUILD, owner: owner(), me: S.me, wallet: S.wallet, profile: S.profile, admin: S.admin, ref: S.ref, friends: f && Object.assign({}, f, { list: f.list.slice(0, 30) }) });
+    }, 1000);
+  }
+  function recall() {
+    const h = store.get("home");
+    // Havola bilan kirgan yoki o'yiniga qaytayotgan odam bosh sahifaga emas, stolga boradi.
+    if (!h || !h.me || !h.wallet || typeof h.wallet.balance !== "number" || h.build !== BUILD || h.owner !== owner() || store.get("table")
+      || startParam() || ["join", "tour", "go"].some((k) => query.get(k))) return;
+    const f = h.friends;
+    Object.assign(S, { me: h.me, wallet: h.wallet, profile: h.profile, admin: h.admin, ref: h.ref, friends: f && Date.now() < f.at + f.week_left_s * 1000 ? f : null });
+    try {
+      applySkins();
+      render();
+      setTimeout(render, 2600); // hali ulanmagan bo'lsa yozuv chiqadi
+    } catch {
+      Object.assign(S, { me: null, wallet: null, profile: null, admin: null, ref: null, friends: null });
+      store.del("home");
+    }
+  }
 
   // Zal ochiq turganda yangi stollar o'zi chiqib turadi; bosh sahifada faqat ularning soni yangilanadi.
   let lobbyTick = 0;
   setInterval(() => {
     lobbyTick++;
-    if (S.table || document.hidden || !S.me) return;
+    if (S.table || document.hidden || !S.live) return;
     if ((S.screen === "open" && S.lobbyTab !== "tours") || (S.screen === "home" && lobbyTick % 4 === 0)) send({ type: "open_tables" });
   }, 4000);
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (!S.authError && (!ws || ws.readyState === WebSocket.CLOSED)) {
-      retry = 0;
-      connect();
-    }
+    reconnect(3500);
     backToApp();
   });
-  if (tg && tg.onEvent) tg.onEvent("activated", () => backToApp());
+  if (tg && tg.onEvent) {
+    tg.onEvent("activated", () => { reconnect(3500); backToApp(); });
+    tg.onEvent("homeScreenAdded", iconDone);
+  }
 
   // Kanaldan qaytdi: vazifa (yoki o'yin uchun majburiy obuna) tugma bosilmasdan tekshiriladi.
   // Hali qo'shilmagan bo'lsa xato chiqmaydi, «Tekshirish» tugmasi turaveradi.
   function backToApp() {
+    if (S.iconAsk && Date.now() - S.iconAsk > 1500) checkIcon();
     const v = S.visit;
     if (!v || Date.now() - v.at < 1500) return;
     S.visit = null;
@@ -417,12 +492,14 @@
   function onMessage(m) {
     switch (m.type) {
       case "welcome": {
+        if (outdated(m.web)) return;
         S.me = m.player;
+        S.live = true;
         S.conn = "open";
         setWallet(m.wallet);
         S.admin = m.admin || null;
         S.ref = m.ref || null;
-        retry = 0;
+        retry = authFails = 0;
         const first = !linkUsed;
         linkUsed = true;
         const join = first && (m.invite || cleanCode(query.get("join") || ""));
@@ -441,6 +518,10 @@
         else refresh();
         // Birinchi marta kirgan: kim chaqirgani va qaysi o'yin (taklif havolasida darhol stol ochiladi).
         if (m.new && !join && !tour) S.modal = { kind: "hello" };
+        // Kirishni kutib turgan tugmalar. Uzoq kutilgani bajarilmaydi: odam allaqachon boshqa ishda.
+        S.opening = 0;
+        if (first) setTimeout(checkIcon, 2500);
+        outbox.splice(0).forEach((x) => { if (Date.now() - x.at < 10000) send(x.msg); });
         render();
         break;
       }
@@ -494,6 +575,8 @@
         S.quests = m.quests || [];
         S.questsAt = Date.now() + (m.quests_reset_s || 0) * 1000;
         S.questReady = S.quests.filter((q) => !q.claimed && q.progress >= q.goal).length;
+        S.iconTask = m.icon || null;
+        if (S.iconOffer) offerIcon(true);
         render();
         break;
       case "quest_ready":
@@ -611,7 +694,7 @@
   // Do'stdan xabar: yuz, gap va bitta tugma, tepadan tushadi. sub: tayyor HTML.
   function banner(o) {
     if (S.table && S.table.stage === "playing" && !o.act) { toast(o.title); return; } // o'yin ustini yopmaydi
-    $banner.innerHTML = `${face(o.who)}<div class="grow"><b class="cut">${esc(o.title)}</b><small>${o.sub}</small></div>
+    $banner.innerHTML = `${o.pic ? Big(o.pic) : face(o.who)}<div class="grow"><b class="cut">${esc(o.title)}</b><small>${o.sub}</small></div>
       ${o.act ? `<button class="btn slim green" data-act="${o.act[0]}" data-v="${esc(o.act[1])}">${esc(o.act[2])}</button>` : ""}`;
     $banner.className = "show";
     placeBanner();
@@ -802,7 +885,8 @@
   }
 
   function onError(m) {
-    if (m.code === "auth" && !S.me) {
+    // Kirish ma'lumoti eskirgan bo'lsa (ilova bir kundan ortiq ochiq turgan) qayta ulanish ham foyda bermaydi.
+    if (m.code === "auth" && (!S.live || ++authFails > 1)) {
       S.authError = m.message || t("e_auth");
       render();
       return;
@@ -864,6 +948,39 @@
     const h = S.hold;
     if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
     if (S.me && S.conn === "open") refresh();
+    offerIcon();
+  }
+
+  // ---------- telefon ekranidagi belgi ----------
+  // Telegram (8.0 dan) o'yin belgisini telefon ekraniga qo'yib beradi: keyin oddiy ilovadek bir bosishda ochiladi.
+  // Qo'yilganini Telegram aytadi; ayta olmaydigan telefonlarda ("unknown") so'rovdan qaytishning o'zi yetarli.
+  const iconAble = () => ["missed", "unknown", "added"].includes(S.icon);
+  function checkIcon() {
+    if (!tg || !tg.checkHomeScreenStatus || !tg.isVersionAtLeast("8.0")) return;
+    const asked = S.iconAsk;
+    S.iconAsk = 0;
+    try {
+      tg.checkHomeScreenStatus((st) => {
+        S.icon = st;
+        if (asked && (st === "added" || st === "unknown")) iconDone(); else render();
+      });
+    } catch { /* bu Telegram'da yo'q */ }
+  }
+  function iconDone() {
+    S.icon = "added";
+    S.iconAsk = 0;
+    S.iconGot = true;
+    if (!S.iconTask || !S.iconTask.done) send({ type: "icon_added" });
+    render();
+  }
+  // Uchinchi o'yindan keyin, bosh sahifaga qaytganda bir marta taklif qilinadi (keyin Vazifalarda turadi).
+  function offerIcon(fresh) {
+    if (!["missed", "unknown"].includes(S.icon) || (store.get("games") || 0) < 3 || store.get("iconAsked")) return;
+    if (!fresh) { S.iconOffer = true; send({ type: "tasks" }); return; }
+    S.iconOffer = false;
+    if (!S.iconTask || S.iconTask.done || S.table || S.modal || S.screen !== "home") return;
+    store.set("iconAsked", 1);
+    banner({ pic: "phone", title: t("icon_t"), sub: coin(S.iconTask.reward), act: ["icon-add", "", t("add")], ms: 10000 });
   }
 
   // ---------- raqib kutayotganda bot bilan o'ynab turish ----------
@@ -977,7 +1094,7 @@
     S.tableAt = Date.now() - (S.shownAt - (tbl._at || S.shownAt));
     preloadCards();
     store.set("table", tbl.code);
-    if (S.busy && (tbl.rev > S.busy.rev || tbl.your_req >= S.busy.req)) S.busy = null;
+    settleBusy(tbl);
     S.lastReq = Math.max(S.lastReq, tbl.your_req || 0);
 
     // Taymer: bir yurish uchun to'liq vaqtni eslab qolamiz.
@@ -992,9 +1109,10 @@
     // Onlayn stol to'ldi: o'yin boshlanishigacha sanoq.
     S.startAt = tbl.stage === "waiting" && tbl.start_in_ms != null ? tbl._at + tbl.start_in_ms : 0;
 
-    // Tanlangan kartalar hali qo'lda bo'lsa qoladi.
+    // Tanlangan kartalar hali qo'lda va hozir yurib bo'ladigan bo'lsa qoladi.
     const hand = myHand(tbl);
     S.sel = S.sel.filter((c) => hand.includes(c));
+    if (S.sel.length && isMyTurn(tbl)) S.sel = playableSel(tbl);
 
     const mine = isMyTurn(tbl) && !(prev && isMyTurn(prev));
     if (mine) { haptic("turn"); sfx("turn"); }
@@ -1066,7 +1184,8 @@
   };
   // Tor joyda uzun ismning faqat birinchi so'zi (kesilgan yozuv chiqmasin).
   const nick = (name, max = 12) => { const s = String(name || "").trim(); return [...s].length <= max ? s : s.split(/\s+/)[0]; };
-  const initial = (name) => esc((name || "?").trim().charAt(0).toUpperCase() || "?");
+  // Birinchi belgi: emoji bilan boshlangan ism ham buzilmaydi.
+  const initial = (name) => esc(([...String(name || "").trim()][0] || "?").toUpperCase());
   const gameName = (g) => t(g === "durak" ? "durak" : "bura");
 
   // Taklif: Telegram 8.0+ da bot tayyorlagan tugmali xabar (`shareMessage`) — tugma
@@ -1087,7 +1206,12 @@
     S.shareFallback = w.fallback;
     try { tg.shareMessage(id); } catch { w.fallback(); }
   }
-  if (tg && tg.onEvent) tg.onEvent("shareMessageFailed", () => { const f = S.shareFallback; S.shareFallback = null; if (f) f(); });
+  // Odam oynani o'zi yopgan bo'lsa (USER_DECLINED) ikkinchi oyna ochilmaydi; haqiqiy xatoda oddiy havola chiqadi.
+  if (tg && tg.onEvent) tg.onEvent("shareMessageFailed", (e) => {
+    const f = S.shareFallback;
+    S.shareFallback = null;
+    if (f && (!e || e.error !== "USER_DECLINED")) f();
+  });
   function shareLink(link, text) {
     if (tg && tg.openTelegramLink && S.config.bot) tg.openTelegramLink(`https://t.me/share/url?url=${enc(link)}&text=${enc(text)}`);
     else if (navigator.share) navigator.share({ title: "KartaXona", text, url: link }).catch(() => {});
@@ -1114,17 +1238,38 @@
     }
     const req = Math.max(tbl.your_req || 0, S.lastReq) + 1;
     S.lastReq = req;
-    if (!send({ type: "action", code: tbl.code, rev: tbl.rev, req, move })) {
+    const msg = { type: "action", code: tbl.code, rev: tbl.rev, req, move };
+    if (!send(msg)) {
       toast(t("offline"), true);
       return;
     }
-    S.busy = { req, rev: tbl.rev, cards: moveCards(move) };
+    S.busy = { req, rev: tbl.rev, cards: moveCards(move), msg, play: JSON.stringify(tbl.play), at: Date.now() };
     haptic("medium");
     // Ikki marta o'zi yurdi: barmoq ko'rsatgich boshqa kerak emas.
     if (!store.get("tut") && ++S.taught >= 2) store.set("tut", 1);
+    // Javob kelmasa karta qo'lga qaytadi. Aloqa uzilgan bo'lsa qayta ulanish kutiladi: yurish o'zi qayta yuboriladi.
     const busy = S.busy;
-    setTimeout(() => { if (S.busy === busy) { S.busy = null; render(); } }, 6000);
+    const free = () => {
+      if (S.busy !== busy) return;
+      if (Date.now() - busy.at < (S.conn === "open" ? 5900 : 20000)) { setTimeout(free, 500); return; }
+      S.busy = null;
+      render();
+    };
+    setTimeout(free, 6000);
     render();
+  }
+  // Yangi holat keldi: yurish qabul qilindimi. Aloqa uzilib yo'lda qolgan bo'lsa va stolda hech narsa
+  // o'zgarmagan bo'lsa qayta yuboriladi (raqami o'sha: server bitta yurishni ikki marta bajarmaydi).
+  function settleBusy(tbl) {
+    const b = S.busy;
+    if (!b) return;
+    if (b.lost && b.msg.code === tbl.code && (tbl.your_req || 0) < b.req && isMyTurn(tbl) && JSON.stringify(tbl.play) === b.play) {
+      b.lost = false;
+      b.at = Date.now();
+      b.rev = b.msg.rev = tbl.rev;
+      if (send(b.msg)) return;
+    }
+    if (b.lost || tbl.rev > b.rev || tbl.your_req >= b.req) S.busy = null;
   }
 
   const moveCards = (m) => m.cards || (m.action && (m.action.attack || m.action.transfer || (m.action.beat && [m.action.beat.with]))) || [];
@@ -1155,7 +1300,7 @@
   // Ekran HTML matni va uning belgisi. Belgi o'zgarmasa sahifada faqat farqi yangilanadi (dom.js).
   function view() {
     if (S.authError) return ["auth", authScreen()];
-    if (!initData()) return ["tg", openInTelegram()];
+    if (!KXN.initData()) return ["tg", openInTelegram()];
     if (!S.me) return ["splash", splash()];
     const tbl = S.table;
     if (tbl && tbl.stage === "waiting") return ["wait:" + tbl.code, waitingRoom(tbl)];
@@ -1164,15 +1309,19 @@
     return f ? [S.screen, f()] : ["home", homeScreen()];
   }
   const netbar = () => {
-    const off = !!S.me && S.conn !== "open";
+    // Birinchi ulanish odatda bir zumda bo'ladi: yozuv faqat cho'zilsa yoki tugma bosib kutilsa chiqadi.
+    const lost = S.live || retry > 0;
+    const off = !!S.me && !S.authError && S.conn !== "open" && (lost || outbox.length > 0 || Date.now() - born > 2500);
     document.body.classList.toggle("off", off);
-    return off ? `<div class="netbar" data-key="net">${esc(t("offline"))}</div>` : "";
+    return off ? `<div class="netbar ${lost ? "" : "soft"}" data-key="net">${esc(t(lost ? "offline" : "connecting"))}</div>` : "";
   };
 
   function render() {
     document.documentElement.lang = lang;
     let [id, html] = view();
     const game = id.startsWith("game:");
+    if (id === "splash" && !S.drawnOnce) return; // sahifadagi ochilish ekrani o'z holicha turadi (animatsiyasi uzilmaydi)
+    S.drawnOnce = true;
     document.documentElement.classList.toggle("sub", !game && !["home", "splash", "auth", "tg"].includes(id)); // ro'yxatli ekranlarda fon to'qroq
     // Kartalar faqat stol holati o'zgarganda uchadi; tanlash va shunga o'xshash yangilanishlar yengil.
     const moved = game && S.drawn !== S.table;
@@ -1273,9 +1422,8 @@
     };
   }
 
-  function splash() {
-    return `<div class="splash">${ART.logo(LOGO)}<div class="spinner"></div></div>`;
-  }
+  const SPLASH = $app.innerHTML; // ochilish ekrani index.html da: dastur yuklanguncha ham ko'rinadi
+  const splash = () => SPLASH;
 
   function authScreen() {
     return `<div class="splash">${ART.logo(LOGO)}<p class="muted">${esc(t("e_auth"))}</p>
@@ -1417,9 +1565,9 @@
   function stakeSlider(current) {
     const bal = balance();
     const idx = Math.max(0, STAKES.indexOf(current));
-    const pct = (idx / (STAKES.length - 1)) * 100;
+    const part = (idx / (STAKES.length - 1)).toFixed(4);
     return `<div class="slider"><div class="sl-h"><span>${esc(t("stake"))}</span>${coin(current || STAKES[0])}</div>
-      <div class="track"><span class="fill" style="width:calc(${pct}% * .94 + 14px)"></span>${STAKES.map((v) => `<button class="${v === current ? "on" : ""}" data-act="opt" data-k="stake" data-v="${v}" ${v > bal ? "disabled" : ""} aria-label="${fmt(v)}"></button>`).join("")}</div>
+      <div class="track"><span class="fill" style="width:calc((100% - 30px) * ${part} + 15px)"></span>${STAKES.map((v) => `<button class="${v === current ? "on" : ""}" data-act="opt" data-k="stake" data-v="${v}" ${v > bal ? "disabled" : ""} aria-label="${fmt(v)}"></button>`).join("")}</div>
       <div class="ticks">${STAKES.map((v, i) => `<span class="${v === current ? "on" : v > bal ? "off" : ""}${idx % 2 && Math.abs(i - idx) === 1 ? " hid" : ""}">${short(v)}</span>`).join("")}</div></div>`;
   }
   function limitRow() {
@@ -1443,16 +1591,19 @@
   // ---------- vazifalar ----------
   function tasksScreen() {
     const list = S.tasks;
-    const body = !list ? spin() : !list.length ? `<div class="empty"><i class="art">${ART.big("tasks")}</i>${esc(t("no_tasks"))}</div>`
-      : list.map((x) => `<div class="row ${x.done ? "done" : ""}" data-key="k${x.id}">${Big(x.kind === "channel" ? "bolt" : "friends")}
+    // Kanal vazifalari bo'lmasa bo'limning o'zi ham chiqmaydi.
+    const subs = !list ? spin() : !list.length ? "" : `<div class="sec">${esc(t("subs_title"))}</div>` + list.map((x) => `<div class="row ${x.done ? "done" : ""}" data-key="k${x.id}">${Big(x.kind === "channel" ? "bolt" : "friends")}
         <div class="grow"><b class="cut">${esc(x.title)}</b><small>${coin(x.reward)}</small></div>
         ${x.done ? `<span class="badge green">✓</span>` : S.opened[x.id] ? `<button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>` : `<button class="btn slim green" data-act="task-open" data-v="${x.id}" data-k="${esc(x.link)}">${esc(t("join_group"))}</button>`}</div>`).join("");
     const w = S.wallet;
     const gift = w ? `<button class="row ${w.daily_ready ? "hot" : ""}" data-act="daily">${Big("gift")}<div class="grow"><b>${esc(t("calendar"))}</b><small>${w.daily_ready ? esc(t("day_of", { n: w.daily_day })) : esc(t("in_t", { t: dailyLeft() }))}</small></div>
         ${w.daily_ready ? `<span class="btn slim green">+${fmt(w.daily_amount)}</span>` : `<span class="badge green">✓</span>`}</button>` : "";
     const inv = `<button class="row" data-act="friends">${Big("friends")}<div class="grow"><b>${esc(t("fr_invite"))}</b><small>${esc(t("fr_both"))}</small></div>${coin(refReward())}</button>`;
+    const ic = S.iconTask;
+    const icon = ic && (ic.done ? S.iconGot : iconAble()) ? `<div class="row ${ic.done ? "done" : ""}" data-key="icon">${Big("phone")}<div class="grow"><b>${esc(t("icon_t"))}</b><small>${coin(ic.reward)}</small></div>
+        ${ic.done ? `<span class="badge green">✓</span>` : `<button class="btn slim green" data-act="icon-add">${esc(t("add"))}</button>`}</div>` : "";
     return `<div class="page">${head(t("tasks"))}<div class="cols"><div class="panel col"><div class="scroll">${questsBlock()}</div></div>
-      <div class="panel col"><div class="scroll">${gift}${inv}<div class="sec">${esc(t("subs_title"))}</div>${body}</div></div></div></div>`;
+      <div class="panel col"><div class="scroll">${gift}${inv}${icon}${subs}</div></div></div></div>`;
   }
   // Kundalik vazifalar: har kuni Toshkent vaqti bilan 00:00 da yangilanadi.
   function questTitle(id) {
@@ -1848,6 +1999,21 @@
     return S.sel.length === trick.plays[0].count;
   }
 
+  // Navbatni kutayotganda oldindan tanlangan kartalar: yurish menga o'tganda to'g'ri kelmaydigani tushib qoladi.
+  // Aks holda yurish tugmasi chiqmay, ortiqcha kartani qo'lda bekor qilishga to'g'ri kelardi.
+  function playableSel(tbl) {
+    const b = buraView(tbl);
+    if (b) {
+      const trick = b.deal.trick;
+      return (trick ? S.sel.length <= trick.plays[0].count : buraReady(tbl)) ? S.sel : [];
+    }
+    const o = durakOptions(tbl, durakView(tbl));
+    if (o.lead) return o.canAttack(S.sel) ? S.sel : [];
+    if (o.fits) return S.sel.filter(o.fits).slice(0, Math.max(0, o.room));
+    if (o.open) return (S.sel.length === 1 && o.canBeat(S.sel[0])) || (o.canTransfer && o.canTransfer(S.sel)) ? S.sel : [];
+    return S.sel;
+  }
+
   function dealSummary(tbl, g) {
     const r = g.last_deal;
     const teams = g.deal.teams && r.points.length === 4;
@@ -1989,7 +2155,7 @@
       tip,
       lineText: t("limit", { n: v.limit }) + (v.passing ? " · " + t("passing") : ""),
       status: statusPill(tbl), hint: myTurn ? hint : "",
-      me: meBar(tbl, v.out[you] ? `<div class="r"><b>${esc(t("out"))}</b></div>` : `<div class="r big"><b>${v.hand.length}</b><small>${esc(t("cards_n"))}</small></div>${myRole === "def" || myRole === "atk" ? `<div class="r"><small>${esc(t(myRole === "def" ? "role_defend" : "role_attack"))}</small></div>` : ""}`, roleMark(myRole)),
+      me: meBar(tbl, v.out[you] ? `<div class="r"><b class="w">${esc(t("out"))}</b></div>` : `<div class="r big"><b>${v.hand.length}</b><small>${esc(t("cards_n"))}</small></div>${myRole === "def" || myRole === "atk" ? `<div class="r"><small>${esc(t(myRole === "def" ? "role_defend" : "role_attack"))}</small></div>` : ""}`, roleMark(myRole)),
       hand: handHtml(hand, { trump: trumpSuit, dim: myTurn ? dim : null, wait: !myTurn, tip }),
     });
   }
@@ -2522,6 +2688,13 @@
       else window.open(link, "_blank", "noopener");
       render();
     },
+    "icon-add"() {
+      hideBanner();
+      haptic("light");
+      if (S.icon === "added") { iconDone(); return; }
+      S.iconAsk = Date.now();
+      try { tg.addToHomeScreen(); } catch { S.iconAsk = 0; }
+    },
     "quest-claim"(v) { send({ type: "claim_quest", id: v }); haptic("light"); },
     "task-check"(v) { send({ type: "check_task", id: parseInt(v, 10) }); haptic("light"); },
 
@@ -2743,12 +2916,11 @@
         const combo = isMyTurn(tbl) ? comboCards(b.deal.hand, suit(b.deal.trump_card)) : null;
         if (combo && combo.includes(c) && !S.sel.length) { S.sel = combo.slice(); render(); return; }
         // Yurish: bosilgan mastdagi hamma kartalar birdan tanlanadi (keyin keraksizini bosib olib tashlaysiz).
-        if (S.sel.length && suit(S.sel[0]) === suit(c)) S.sel.push(c);
+        if (S.sel.length && S.sel.every((x) => suit(x) === suit(c))) S.sel.push(c);
         else S.sel = b.deal.hand.filter((x) => suit(x) === suit(c)).slice(0, 4);
       } else {
         const k = trick.plays[0].count;
-        if (S.sel.length >= k) S.sel.shift();
-        S.sel.push(c);
+        S.sel = S.sel.concat(c).slice(-k);
       }
       render();
       return;
@@ -2761,8 +2933,7 @@
       const sameRankSel = S.sel.length && S.sel.every((x) => rank(x) === rank(c)) && transferable;
       S.sel = sameRankSel ? S.sel.concat(c) : [c];
     } else if (o.lead) {
-      if (S.sel.length && rank(S.sel[0]) !== rank(c)) S.sel = [];
-      S.sel.push(c);
+      S.sel = S.sel.filter((x) => rank(x) === rank(c)).concat(c);
     } else {
       S.sel.push(c);
     }
@@ -2868,6 +3039,8 @@
     }
   }
   document.addEventListener("pointerdown", (ev) => {
+    // Yangi barmoq tegdi, demak oldingi surish tugagan (qo'yib yuborilgani kelmay qolgan bo'lsa ham).
+    if (drag && ev.isPrimary) endDrag(false, ev);
     const el = ev.target.closest(".hand .card");
     if (!el || !S.table || S.busy || S.queued || drag) return;
     const p = KXV.pt(ev.clientX, ev.clientY);
@@ -2984,11 +3157,18 @@
       S.config = { bot: c.bot || null, app: c.app || null };
       render();
     }).catch(() => {});
+    recall();
     render();
-    if (initData()) connect();
-    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preloadCards), 1200);
+    if (KXN.initData()) connect();
+    // Fon rasmi dasturdan keyin yuklanadi (u bilan internetni talashmasin) va silliq paydo bo'ladi.
+    const html = document.documentElement, bg = new Image();
+    bg.onload = bg.onerror = () => html.classList.add("bgon");
+    bg.src = html.classList.contains("port") ? "assets/bg-v.webp" : "assets/bg.webp";
+    // Stol va kartalar bosh sahifa to'liq chiqqandan keyin: o'yinga kirganda tayyor turadi.
+    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { if (window.ART) ART.warm(); preloadCards(); }), 1200);
     if (document.readyState === "complete") later(); else addEventListener("load", later, { once: true });
   }
+  window.KX_ON = true; // ilova ishga tushdi (index.html dagi himoya shunga qaraydi)
   // Faqat mahalliy sinov (?dev=...) uchun: skrinshot skriptlari holatni ko'ra oladi.
   if (query.get("dev")) window.KX_DEBUG = { S, render, busy: flowBusy };
   boot();

@@ -56,6 +56,17 @@ pub struct Task {
     pub done: bool,
 }
 
+/// O'yin belgisini telefon ekraniga qo'ygani uchun bir martalik mukofot. Qo'yilganini faqat Telegram
+/// ilovasi biladi, server tekshira olmaydi: shuning uchun mukofot kichik.
+pub const ICON_REWARD: i64 = 1_000;
+
+/// Telefon ekraniga belgi qo'yish vazifasi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct IconTask {
+    pub reward: i64,
+    pub done: bool,
+}
+
 /// Telegram'dan tekshirib olingan yangi kanal yoki guruh.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewChannel {
@@ -117,6 +128,10 @@ pub(crate) struct MemAdmin {
 
 fn task_key(channel: i64, player: i64) -> String {
     format!("task:{channel}:{player}")
+}
+
+fn icon_key(player: i64) -> String {
+    format!("icon:{player}")
 }
 
 /// Qidiruv so'rovi: raqam, `@username` yoki ism bo'lagi.
@@ -463,6 +478,25 @@ impl Bank {
         }
     }
 
+    pub async fn icon_task(&self, player: i64) -> Result<IconTask, BankError> {
+        let key = icon_key(player);
+        let done = match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").keys.contains(&key),
+            Store::Pg(pool) => {
+                sqlx::query_scalar("select exists(select 1 from ledger where key = $1)")
+                    .bind(&key)
+                    .fetch_one(pool)
+                    .await?
+            }
+        };
+        Ok(IconTask { reward: ICON_REWARD, done })
+    }
+
+    /// Belgi telefon ekraniga qo'yildi. Qaytadi: yangi balans yoki `None` (oldin olingan).
+    pub async fn claim_icon(&self, player: i64) -> Result<Option<i64>, BankError> {
+        self.grant(&icon_key(player), "icon", player, ICON_REWARD, None).await
+    }
+
     pub async fn record_game(&self, g: &GameRecord) -> Result<(), BankError> {
         match &self.store {
             Store::Memory(m) => {
@@ -536,7 +570,7 @@ impl Bank {
                        (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
                        (select coalesce(sum(amount), 0) from ledger
                           where kind = 'fee' and created_at > now() - interval '1 day')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend'))::bigint,
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon'))::bigint,
                        (select count(*) from ledger where kind = 'task')::bigint,
                        (select count(*) from ledger where kind = 'task' and created_at > now() - interval '1 day')::bigint,
                        (select count(*) from referrals)::bigint,

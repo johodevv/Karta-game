@@ -34,7 +34,9 @@ pub const COMMISSION_PERCENT: i64 = 5;
 /// Tikish qatorlari.
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
 /// `gift`: ega admin paneldan bergan tanga. `friend`: do'st taklif qilish mukofoti.
-pub const MINTED: [&str; 9] = ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend"];
+/// `icon`: o'yin belgisini telefon ekraniga qo'ygani uchun.
+pub const MINTED: [&str; 10] =
+    ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon"];
 /// Ega bir martada beradigan eng ko'p tanga.
 pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
@@ -56,7 +58,13 @@ pub(crate) const DAY: u64 = 86_400;
 /// Kun Toshkent vaqti (UTC+5) bilan 00:00 da almashadi.
 pub(crate) const DAY_SHIFT: u64 = 5 * 3_600;
 
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+/// Migratsiyalar. Server oldingi versiyaga qaytarilsa, bazada u bilmaydigan (yangiroq) migratsiya
+/// turadi: bu xato emas, chunki migratsiyalarimiz faqat qo'shadi.
+fn migrator() -> sqlx::migrate::Migrator {
+    let mut m = sqlx::migrate!("./migrations");
+    m.set_ignore_missing(true);
+    m
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Wallet {
@@ -250,7 +258,7 @@ impl Bank {
             .connect_with(opts)
             .await
             .map_err(|e| format!("bazaga ulanib bo'lmadi: {e}"))?;
-        let done = MIGRATOR.run(&pool).await.map_err(|e| format!("migratsiya xatosi: {e}"));
+        let done = migrator().run(&pool).await.map_err(|e| format!("migratsiya xatosi: {e}"));
         pool.close().await;
         done
     }
@@ -679,7 +687,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;

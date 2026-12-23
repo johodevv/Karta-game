@@ -11,11 +11,13 @@ use crate::bank::{unix_secs, Bank};
 use crate::friends::{Person, RefPaid, RefProgress, Start, REF_GOAL, REF_REWARD, REF_STEPS};
 use crate::hub::Hub;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableSummary};
-use crate::telegram::{thousands, Lang, Telegram};
+use crate::telegram::{plain_name, thousands, Lang, Telegram};
 
 /// Bitta do'stni qayta chaqirish oralig'i: ilovadagi va bot xabari bilan.
 const CALL_GAP_ONLINE: Duration = Duration::from_secs(20);
 const CALL_GAP_CHAT: Duration = Duration::from_secs(3 * 60);
+/// Bitta odamga chaqiruv xabari (kim chaqirsa ham) shundan tez-tez yuborilmaydi.
+const CALLED_GAP: Duration = Duration::from_secs(60);
 /// «Do'stingiz kirdi» bot xabari shundan tez-tez yuborilmaydi.
 const JOINED_GAP: Duration = Duration::from_secs(3_600);
 
@@ -36,7 +38,22 @@ pub struct Social {
     hub: Arc<Hub>,
     telegram: Option<Arc<Telegram>>,
     calls: Mutex<HashMap<(i64, i64), Instant>>,
+    called: Mutex<HashMap<i64, Instant>>,
     joined: Mutex<HashMap<i64, Instant>>,
+}
+
+/// Bot xabaridagi ism (havolasiz); bo'sh chiqsa «do'stingiz».
+fn friend_name(name: &str, lang: Lang) -> String {
+    let name = plain_name(name, 32);
+    if !name.is_empty() {
+        return name;
+    }
+    match lang {
+        Lang::Uz => "Do‘stingiz",
+        Lang::Ru => "Ваш друг",
+        Lang::En => "Your friend",
+    }
+    .into()
 }
 
 /// Vaqt oralig'ini tekshirish va belgilash. Eskirgan yozuvlar o'chiriladi.
@@ -54,7 +71,14 @@ fn pass<K: std::hash::Hash + Eq + Copy>(map: &Mutex<HashMap<K, Instant>>, key: K
 
 impl Social {
     pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Arc<Social> {
-        Arc::new(Social { bank, hub, telegram, calls: Mutex::default(), joined: Mutex::default() })
+        Arc::new(Social {
+            bank,
+            hub,
+            telegram,
+            calls: Mutex::default(),
+            called: Mutex::default(),
+            joined: Mutex::default(),
+        })
     }
 
     /// Kirish: havola egasi bilan do'st bo'lish va (yangi o'yinchi bo'lsa) taklifni yozish.
@@ -82,29 +106,32 @@ impl Social {
         if self.hub.send(inviter, &msg) || !pass(&self.joined, inviter, JOINED_GAP) {
             return;
         }
-        let (name, coins) = (&player.name, thousands(REF_REWARD));
-        self.write(inviter, |lang| match lang {
-            Lang::Uz => (
-                format!(
-                    "🎉 {name} sizning havolangiz bilan o‘yinga kirdi!\n\n\
+        let coins = thousands(REF_REWARD);
+        self.write(inviter, |lang| {
+            let name = friend_name(&player.name, lang);
+            match lang {
+                Lang::Uz => (
+                    format!(
+                        "🎉 {name} sizning havolangiz bilan o‘yinga kirdi!\n\n\
                      U {REF_GOAL} ta o‘yin o‘ynasa, ikkalangizga {coins} tangadan beriladi. Birga o‘ynab ko‘ring."
+                    ),
+                    "🃏 Birga o‘ynash",
                 ),
-                "🃏 Birga o‘ynash",
-            ),
-            Lang::Ru => (
-                format!(
-                    "🎉 {name} теперь в игре по вашей ссылке!\n\n\
+                Lang::Ru => (
+                    format!(
+                        "🎉 {name} теперь в игре по вашей ссылке!\n\n\
                      После {REF_GOAL} партий каждый из вас получит по {coins} монет. Сыграйте вместе."
+                    ),
+                    "🃏 Сыграть вместе",
                 ),
-                "🃏 Сыграть вместе",
-            ),
-            Lang::En => (
-                format!(
-                    "🎉 {name} joined the game with your link!\n\n\
+                Lang::En => (
+                    format!(
+                        "🎉 {name} joined the game with your link!\n\n\
                      After {REF_GOAL} games you both get {coins} coins. Play together."
+                    ),
+                    "🃏 Play together",
                 ),
-                "🃏 Play together",
-            ),
+            }
         })
         .await;
     }
@@ -124,8 +151,9 @@ impl Social {
         let extra: i64 = paid.steps.iter().map(|s| s.coins).sum();
         let gift = paid.steps.iter().any(|s| s.item.is_some());
         let next = REF_STEPS.iter().find(|s| s.n > paid.count).map(|s| (s.n - paid.count, thousands(s.coins)));
-        let (name, coins, count, bonus) = (&who.name, thousands(REF_REWARD), paid.count, thousands(extra));
+        let (coins, count, bonus) = (thousands(REF_REWARD), paid.count, thousands(extra));
         self.write(inviter, |lang| {
+            let name = friend_name(&who.name, lang);
             let mut t = match lang {
                 Lang::Uz => format!("🎁 {name} {REF_GOAL} ta o‘yin o‘ynadi: sizga {coins} tanga!"),
                 Lang::Ru => format!("🎁 {name}: {REF_GOAL} партии сыграны, вам {coins} монет!"),
@@ -207,11 +235,12 @@ impl Social {
             }
         }
         let Some(tg) = self.telegram.as_ref() else { return Ok("no") };
-        if !pass(&self.calls, (from.id, to), CALL_GAP_CHAT) {
+        if !pass(&self.calls, (from.id, to), CALL_GAP_CHAT) || !pass(&self.called, to, CALLED_GAP) {
             return Err(early());
         }
-        let (name, stake) = (&from.name, thousands(i64::from(s.stake)));
-        let (text, button) = match (Lang::from_code(lang.as_deref()), s.game) {
+        let lang = Lang::from_code(lang.as_deref());
+        let (name, stake) = (friend_name(&from.name, lang), thousands(i64::from(s.stake)));
+        let (text, button) = match (lang, s.game) {
             (Lang::Uz, g) => (
                 format!(
                     "🃏 {name} sizni {} o‘ynashga chaqiryapti!\n\n🪙 Tikish: {stake} tanga",

@@ -18,4 +18,5 @@ pub mod social;
 pub mod table;
 pub mod telegram;
 pub mod tour;
+pub mod webjs;
 pub mod ws;

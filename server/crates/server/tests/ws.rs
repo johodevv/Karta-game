@@ -590,6 +590,28 @@ async fn shop_equip_chat_and_xp() {
 /// Kutish xonasidan ilovani yopib ketgan va qaytmagan o'yinchi o'rnidan chiqariladi:
 /// tikishi qaytadi, odam qolmagan stol yopiladi va ochiq ro'yxatdan yo'qoladi.
 #[tokio::test]
+async fn icon_on_the_phone_screen_pays_once() {
+    let addr = start().await;
+    let mut a = login(addr, 71, "Belgi").await;
+    let had = wallet_balance(&mut a).await;
+    send(&mut a, json!({"type": "tasks"})).await;
+    let t = recv_until(&mut a, "vazifalar", |m| m["type"] == "tasks").await;
+    assert_eq!(t["icon"], json!({"reward": 1000, "done": false}));
+
+    send(&mut a, json!({"type": "icon_added"})).await;
+    let d = recv_until(&mut a, "mukofot", |m| m["type"] == "task_done").await;
+    assert_eq!((d["reward"].as_i64(), d["balance"].as_i64()), (Some(1_000), Some(had + 1_000)));
+    let t = recv_until(&mut a, "vazifalar", |m| m["type"] == "tasks").await;
+    assert_eq!(t["icon"]["done"], true);
+
+    // Takror: mukofot yo'q, faqat ro'yxat keladi.
+    send(&mut a, json!({"type": "icon_added"})).await;
+    let next = recv_until(&mut a, "javob", |m| m["type"] == "task_done" || m["type"] == "tasks").await;
+    assert_eq!(next["type"], "tasks");
+    assert_eq!(wallet_balance(&mut a).await, had + 1_000);
+}
+
+#[tokio::test]
 async fn waiting_room_frees_seats_of_players_who_left_the_app() {
     let bank = Bank::memory();
     let addr = start_with(Duration::from_secs(10), bank.clone()).await;

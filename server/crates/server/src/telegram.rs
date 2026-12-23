@@ -189,7 +189,7 @@ fn expired(list: &mut Vec<(i64, std::time::Instant)>, now: std::time::Instant) -
 
 fn welcome_one(chat_id: i64, user: &User) -> Welcome {
     let lang = Lang::from_code(user.language_code.as_deref());
-    let who: String = user.first_name.trim().chars().take(32).collect();
+    let who = plain_name(&user.first_name, 32);
     let bonus = thousands(crate::bank::WELCOME_BONUS);
     let text = match lang {
         Lang::Uz => format!(
@@ -239,7 +239,7 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
         return None;
     }
     let lang = Lang::from_code(msg.from.as_ref().and_then(|u| u.language_code.as_deref()));
-    let name: String = msg.from.as_ref().map(|u| u.first_name.trim()).unwrap_or("").chars().take(32).collect();
+    let name = plain_name(msg.from.as_ref().map_or("", |u| &u.first_name), 32);
     let (cmd, arg) = first_word(text);
     let cmd = cmd.split('@').next().unwrap_or("").to_lowercase();
     // Kutib olish xabaridagi «Qoidalar» tugmasi botni `/start help` bilan ochadi: to'liq qoidalar.
@@ -302,9 +302,9 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
         "/rules" => (rules_text(lang), play),
         "/help" => (
             match lang {
-                Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki Durakni tanlang.\n3. «Bot bilan» — darhol mashq. «Do‘stlar bilan» — stol ochib, havolani do‘stingizga yuboring.\n\nKartani bosib tanlaysiz va stolga surasiz (yoki o‘ng pastdagi tugmani bosasiz).",
-                Lang::Ru => "Как играть:\n1. Нажмите «Играть».\n2. Выберите Буру или Дурака.\n3. «С ботом» — сразу тренировка. «С друзьями» — откройте стол и отправьте ссылку другу.\n\nНажмите карту, чтобы выбрать, и перетащите на стол (или нажмите кнопку справа внизу).",
-                Lang::En => "How to play:\n1. Tap «Play».\n2. Choose Bura or Durak.\n3. «With a bot» starts practice at once. «With friends» opens a table; send the link to a friend.\n\nTap cards to select them, then drag them to the table (or use the button at the bottom right).",
+                Lang::Uz => "Qanday o‘ynaladi:\n1. «O‘ynash» tugmasini bosing.\n2. Bura yoki Durakni tanlang.\n3. «Bot bilan» — tekin mashq. «Onlayn» — tirik raqiblar. «Do‘st bilan» — stol ochib, do‘stingizni chaqiring.\n\nKartani bosib tanlaysiz va stolga surasiz (yoki stol o‘rtasini bosasiz).",
+                Lang::Ru => "Как играть:\n1. Нажмите «Играть».\n2. Выберите Буру или Дурака.\n3. «С ботом» — бесплатная тренировка. «Онлайн» — живые соперники. «С другом» — откройте стол и позовите друга.\n\nНажмите карту, чтобы выбрать, и перетащите на стол (или нажмите на середину стола).",
+                Lang::En => "How to play:\n1. Tap «Play».\n2. Choose Bura or Durak.\n3. «Play a bot» is free practice. «Online» finds live players. «With a friend» opens a table for you two.\n\nTap cards to select them, then drag them to the table (or tap the middle of the table).",
             }
             .to_string(),
             play,
@@ -352,21 +352,17 @@ pub fn wants_top(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
     })
 }
 
-/// Ro'yxatdagi ism: qisqa va zararsiz. Ism ichidagi `@nom` yoki sayt manzili guruhda
-/// havolaga aylanib qolmasin (reklama uchun ism qo'yib chiqadiganlar bor).
-fn plain_name(name: &str) -> String {
+/// Bot xabaridagi ism: qisqa va zararsiz. Ism ichidagi `@nom`, `#teg` yoki sayt manzili
+/// bizning xabarda bosiladigan havolaga aylanib qolmasin (reklama uchun ism qo'yib oladiganlar
+/// bor), yozuv yo'nalishini o'zgartiradigan belgilar esa matnni buzmasin. Bo'sh chiqishi mumkin.
+pub(crate) fn plain_name(name: &str, max: usize) -> String {
     let clean: String = name
         .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '@' | '/' | '\\' | '#'))
-        .map(|c| if c == '.' { ' ' } else { c })
+        .filter(|c| !c.is_control() && !matches!(c, '@' | '#' | '$' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .map(|c| if matches!(c, '.' | '/' | '\\' | ':') { ' ' } else { c })
         .collect();
-    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(20).collect();
-    let short = short.trim();
-    if short.is_empty() {
-        "—".into()
-    } else {
-        short.into()
-    }
+    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect();
+    short.trim_end().to_string()
 }
 
 /// `/top` javobi: birinchi uchtalik medal bilan, oxirida so'ragan odamning o'rni.
@@ -386,7 +382,8 @@ fn top_text(lang: Lang, top: &WeekTop) -> String {
     });
     for (i, (name, points)) in top.rows.iter().enumerate() {
         let place = ["🥇", "🥈", "🥉"].get(i).map_or_else(|| format!("{}.", i + 1), |m| m.to_string());
-        out.push_str(&format!("{place} {} — {points}\n", plain_name(name)));
+        let name = Some(plain_name(name, 20)).filter(|n| !n.is_empty()).unwrap_or_else(|| "…".into());
+        out.push_str(&format!("{place} {name} — {points}\n"));
     }
     out.push_str(&match (lang, top.me) {
         (Lang::Uz, Some((place, points))) => format!("\n👤 Siz: {place}-o‘rin, {points} ochko"),
@@ -975,14 +972,31 @@ mod tests {
     fn top_text_has_medals_and_own_place() {
         let rows = vec![("Ali".into(), 48), ("t.me/spam @kanal".into(), 40), ("Vali".into(), 9), ("Soli".into(), 3)];
         let text = top_text(Lang::Uz, &WeekTop { rows: rows.clone(), me: Some((14, 2)) });
-        assert!(text.contains("🥇 Ali — 48\n🥈 t mespam kanal — 40\n🥉 Vali — 9\n4. Soli — 3\n"), "{text}");
+        assert!(text.contains("🥇 Ali — 48\n🥈 t me spam kanal — 40\n🥉 Vali — 9\n4. Soli — 3\n"), "{text}");
         assert!(text.contains("Siz: 14-o‘rin, 2 ochko"), "{text}");
         for lang in [Lang::Uz, Lang::Ru, Lang::En] {
             let empty = top_text(lang, &WeekTop::default());
             assert!(!empty.contains('—') && empty.starts_with("🏆"), "{empty}");
             assert!(top_text(lang, &WeekTop { rows: rows.clone(), me: None }).contains("👤"));
         }
-        assert_eq!((plain_name("  @@ "), plain_name("A. Karimov")), ("—".to_string(), "A Karimov".to_string()));
+        let odd = top_text(Lang::En, &WeekTop { rows: vec![(" @@ ".into(), 5)], me: None });
+        assert!(odd.contains("🥇 … — 5\n"), "{odd}");
+    }
+
+    #[test]
+    fn names_never_become_links() {
+        let p = |s: &str| plain_name(s, 32);
+        assert_eq!((p("A. Karimov").as_str(), p("  @@ ").as_str()), ("A Karimov", ""));
+        assert_eq!(p("https://kazino.uz/x #aksiya"), "https kazino uz x aksiya");
+        assert_eq!(p("Ali\u{202e}ilaV"), "AliilaV");
+        assert_eq!(p("Ali 👨‍👩‍👧"), "Ali 👨‍👩‍👧", "belgi butun qoladi");
+        let spam = |text: &str| {
+            let mut u = update("group", Some("uz"), text);
+            u.message.as_mut().unwrap().from.as_mut().unwrap().first_name = "@kazino t.me/kazino".into();
+            u
+        };
+        let hi = reply_for(&spam("kartaxona"), Some("Kartaxona_bot")).unwrap().text;
+        assert!(hi.starts_with("Salom, kazino t me kazino!"), "{hi}");
     }
 
     #[test]

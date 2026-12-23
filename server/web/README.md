@@ -6,13 +6,18 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 
 | Fayl | Vazifa |
 |---|---|
-| `index.html` | Sahifa skeleti, Telegram `telegram-web-app.js` ulanadi |
+| `index.html` | Sahifa skeleti va jonli ochilish ekrani (dastur yuklanguncha ham ko‘rinadi). Telegram skripti o‘z serverimizdan olinadi (`telegram-web-app.js`). Birinchi skript himoya: fayllardan biri kelmay qolsa aloqa qaytishi bilan sahifa o‘zi qayta ochiladi (ko‘pi bilan 3 marta) |
+| `table.css` | O‘yin stoli uslubi. Harakatlar faqat `transform` va `opacity` bilan, xira shisha yo‘q: kadrlar uzilmaydi |
+| `dom.js` | Ekranni boshidan chizmasdan yangilash: yangi HTML oldingisi bilan solishtiriladi, sahifada faqat o‘zgargan joylar almashadi (`data-key`, `data-live`) |
+| `flow.js` | O‘yin ritmi: serverning bitta xabari haqiqiy stoldagidek qadamlarga bo‘linadi (karta tushdi, kim nima bilan kesgani ko‘rinib turdi, g‘olib yig‘di, dastadan to‘ldirildi). Vaqtlar serverdagi `Timing` bilan bir xil bo‘lishi shart |
 | `screen.js` | Ekran: telefonda Telegram to‘liq ekran rejimi (`requestFullscreen`, Bot API 8.0, tepadagi qora sarlavha yo‘qoladi), telefon tik turganda ilova 90° burilib doim yotiq ko‘rsatiladi (`html.rot`), haqiqiy yotiqda yo‘nalish qulflanadi (`lockOrientation`). Ekran o‘lchamini `--vw`/`--vh` ga, Telegram tugmalari joyini `--sx-*` ga yozadi, `html.land`/`port`/`short`/`narrow`/`tiny` sinflarini qo‘yadi. `KXV.pt`/`KXV.rect` burilgan ekranda koordinatalarni aylantiradi. Telegram tugmalari faqat tepa burchaklarda: `--safe-*` ular bilan, `--sys-*` faqat tizim paneli (o‘rtadagi narsalar uchun). Sinash: `?rot=1` yoki `?rot=0` |
 | `app.css` | Uslub (egasining Google Stitch dizayni): kartalar yoyilgan yog‘och stol foni, to‘q jigarrang shisha panellar, oltin va yashil tugmalar, Playfair Display (sarlavha), Poppins (matn), Spline Sans Mono (raqamlar); tik va yotiq ekran |
 | `fonts/*.woff2` | Shriftlar ilova ichida (Google Fonts, SIL OFL): Playfair Display 700 (lotin va kirill), Poppins 500/600/700 va Spline Sans Mono 700 (lotin). Poppins’da kirill yo‘q, ruscha matn tizim shriftida |
 | `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) |
 | `tools/stitch.py` | Stitch eksportidagi stol, karta orqasi, karta yuzi va fon rasmlarini WebP ga o‘tkazadi: `python3 -I tools/stitch.py <stitch-papka> .`. Keyin `art.js` dagi `ART_V` va `app.js` dagi `CARD_V` oshiriladi |
 | `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 8 karta orqasi (tik va yotiq `-h`) |
+| `assets/share/*.jpg` | Do‘stga yuboriladigan taklif va g‘alaba xabarlarining rasmi |
+| `assets/cup.svg` | G‘alaba kubogi |
 | `assets/bg.webp`, `assets/bg-v.webp` | Menyu foni: kartalar yoyilgan yog‘och stol (yotiq va tik) |
 | `fx.js` | Effektlar: kartalar kolodadan tarqatiladi, stolga o‘yinchi tomonidan uchib tushadi, Burada qo‘l g‘olib tomonga supuriladi, Durakda «Bito» chiqindiga, stolga tashlangan karta yoyiq bo‘lib boshqa kartalar ustidan uchib tushadi (`throwIn`; raqib kartasi havoda ochiladi, Burada yopgan karta yoniga tushib tagiga suriladi), kesilgan qo‘l ~2.5 s ko‘rinib turadi, keyin yig‘iladi va qo‘llar dastadan birin-ketin to‘ldiriladi (shu payt tashlangan karta navbatda turadi, `FX.busy`), olingan kartalar oluvchiga uchadi; g‘alabada konfetti, tangalar sochiladi, tanga hisobi sanab ko‘rsatiladi, tugmalarda yorug‘ to‘lqin |
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
@@ -25,7 +30,10 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 
 | Ekran | Nima bor |
 |---|---|
-| Bosh menyu | Salomlashish, til (UZ/RU/EN), o‘yin tanlash (Bura, Durak), «Bot bilan o‘ynash», «Do‘stlar bilan», «Ochiq stollar», «Kod bilan kirish», qoidalar |
+| Bosh sahifa | O‘yin tanlash (Bura, Durak), bir bosishda uch xil o‘yin (bot bilan, onlayn, do‘st bilan), «Do‘stni chaqirish» kartochkasi, pastda bo‘limlar. Til, ovoz, qoidalar, kod bilan kirish «Sozlamalar» da |
+| Xush kelibsiz | Birinchi kirishda boshlang‘ich sovg‘a va o‘yin tanlash; birinchi o‘yinda barmoq qaysi kartani bosishni ko‘rsatadi |
+| Do‘stlar | Taklif havolasi va mukofot bosqichlari (3, 5, 10, 20 do‘st), haftalik reyting, o‘zaro hisob, bir bosishda stolga chaqirish |
+| O‘yinchi kartochkasi | Daraja, o‘yinlar va g‘alabalar, liga, o‘zaro hisob |
 | Stol ochish | O‘yinchilar 2–4. Bura: jarima chegarasi 6/8/12, yopiq tashlash. Durak: o‘tkazish. Do‘stlar uchun: faqat havola bilan yoki hammaga ochiq |
 | Kutish xonasi | Katta stol kodi, «Do‘stni chaqirish» (Telegram ulashish oynasi), o‘rinlar |
 | O‘yin stoli | Raqiblar (avatar, karta soni, taymer halqasi, bot/ulanmagan/avtopilot belgisi, jarima yoki rol), kozir va dasta, stol markazi, o‘z qo‘l kartalari, vaziyatga qarab tugmalar |
@@ -39,14 +47,22 @@ Tugmalar:
 
 - Bura: 1–4 ta bir mastli karta tanlab «Yurish». Javobda kerakli sondagi karta tanlanadi, tugmada «yopadi» yoki «tashlaydi» ko‘rinadi (mijoz serverdagi qoida bilan bir xil hisoblaydi). Kombinatsiya bo‘lsa navbatsiz yurish haqida eslatma chiqadi. Qo‘l yopilgach (kesildi yoki yopildi) kartalar to‘liq kattalikda ~1,5 soniya ko‘rinib turadi (server ham botlarni 1,8 soniya to‘xtatadi), keyin g‘olib tomonga olib ketiladi va stol bo‘shaydi.
 - Stol (Burkozeldagidek, ortiqcha tugmasiz): kartani bosib tanlaysiz (Bura yurishida shu mastdagi hamma kartalar birdan tanlanadi), tanlangan kartani bossangiz faqat o‘sha bekor bo‘ladi. Yurish: kartani stolga surish yoki o‘ng pastdagi bitta tugma (u tanlov tayyor bo‘lganda chiqadi). Tanlov tayyor bo‘lsa stol o‘rtasini bosish ham yurish (Bura va Durak); chala bo‘lsa nima yetishmasligi aytiladi; navbatingiz bo‘lmasa tanlov olinadi.
-- Bura: yurish markazda; kesgan javob ustiga biroz siljib tushadi, kesolmagan (yopgan) javob tagiga kiradi, yopiq tashlashda orqasi bilan.
+- Bura: yurish markazda ustunlar bo‘lib turadi. Kesgan karta aynan o‘zi kesgan kartaning ustiga tushadi, kesolmagan (yopgan) javob tagiga kiradi va xira turadi, yopiq tashlashda orqasi bilan. Hozir yutib turgan kartalar oltin ramkada, yonida kim yurgani (kichik yuz). Stol o‘rtasini bosib oxirgi qo‘lni qayta ko‘rish mumkin (3 s).
+- Raqib yuzini bosib: kartochkasi va otiladigan narsalar (pomidor, tuxum, gul, bo‘sa, choy, toj). Botlar ham javob qaytaradi.
+- Do‘st kutilayotganda «Bot bilan o‘ynash»: o‘rin va tikish saqlanadi, stol to‘lganda ilova o‘zi qaytaradi.
 - Durak: yopadigan kartani tanlab «Yopish» tugmasi yoki surish (bir nechta nishon bo‘lsa stoldagisini bosing). Asosiy tugma bitta: «Olaman» yoki «Bito»/«Tamom». Ishlatib bo‘lmaydigan kartalar xiralashadi.
 
 ## Server bilan ishlash
 
 - Kirish: `Telegram.WebApp.initData` `hello` xabarida yuboriladi, imzoni server tekshiradi.
 - Har yurishda `rev` (ko‘rilgan holat) va `req` (oshib boruvchi raqam) yuboriladi. Javob kelguncha tugmalar bosilmaydi, `stale` yoki `duplicate` xatosida mijoz jim kutadi va yangi holatni oladi.
-- Ulanish uzilsa 0,6 soniyadan 15 soniyagacha oraliq bilan qayta ulanadi va oxirgi stolga qaytadi (stol kodi `localStorage` da). Ilova qayta ochilganda ham shunday.
+- Ulanish `screen.js` da, dastur (`app.js`) hali yuklanayotgan paytda ochiladi; `app.js` tayyor bo‘lgach shu ulanishni va kelib bo‘lgan javoblarni oladi (`KXN.socket`). Fon, stol va karta rasmlari bosh sahifa chiqqandan keyin yuklanadi.
+- `welcome.web` sahifadagi versiyadan boshqa bo‘lsa sahifa bir marta o‘zi yangilanadi (yangilanishdan keyin eski ilova ochiq qolib ketmasin).
+- Bosh sahifa darhol chiqadi: oxirgi balans, profil va do‘stlar ro‘yxati `localStorage` da (`kx.home`: egasi va ilova versiyasi bilan) saqlanadi va server javobigacha shundan chiziladi. Shu paytda bosilgan tugmalar navbatda turadi va ulangach bir marta yuboriladi. Stol yoki havola bilan ochilsa, boshqa odam kirsa yoki ilova versiyasi almashsa xotira ishlatilmaydi.
+- Ulanish uzilsa darhol, keyin 0,6 soniyadan 15 soniyagacha oraliq bilan qayta ulanadi va oxirgi stolga qaytadi (stol kodi `localStorage` da). Ilova qayta ochilganda ham shunday.
+- Jim uzilgan aloqa ham seziladi: o‘yinda 6 soniya xabar bo‘lmasa `ping` yuboriladi, 4 soniyada javob kelmasa ulanish yangilanadi. Yo‘lda qolgan yurish shu `req` bilan qayta yuboriladi (server bitta yurishni ikki marta bajarmaydi).
+- Navbat kutayotganda karta oldindan tanlansa, yurish kelganda mos kelmagani o‘zi tushadi (`playableSel`).
+- Telefon ekraniga belgi (`addToHomeScreen`, Telegram 8.0): Vazifalarda turadi, uchinchi o‘yindan keyin bosh sahifada bir marta taklif qilinadi. Qo‘yilgani `homeScreenAdded` hodisasidan yoki `checkHomeScreenStatus` dan bilinadi.
 - Taklif: havoladagi `startapp=join_KOD` (server `welcome.invite` da qaytaradi) yoki `?join=KOD`. Turnir: `startapp=tour_ID` (`welcome.tour`) yoki `?tour=ID`.
 - Taklif havolasi: `MINI_APP_NAME` bo‘lsa `https://t.me/<bot>/<nom>?startapp=join_KOD`, bo‘lmasa `https://t.me/<bot>?start=join_KOD` (bot «Stolga qo‘shilish» tugmasini yuboradi).
 - Telegram imkoniyatlari: orqaga tugmasi, tebranish (haptic), o‘yin paytida yopishdan oldin so‘rash, sarlavha rangi, pastga surib yopishni o‘chirish.

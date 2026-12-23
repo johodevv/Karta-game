@@ -188,4 +188,32 @@
   addEventListener("resize", layout);
   addEventListener("orientationchange", () => setTimeout(layout, 120));
   layout();
+
+  // ---------- serverga ulanish ----------
+  // Ulanish dastur (app.js) hali yuklanayotgan paytda boshlanadi: sekin internetda bosh sahifa bir
+  // soniyagacha tezroq chiqadi. app.js tayyor bo'lgach shu ulanishni va kelib bo'lgan javoblarni oladi.
+  function initData() {
+    if (tg && tg.initData) return tg.initData;
+    const dev = q.get("dev");
+    if (dev) {
+      const [id, ...name] = dev.split(":");
+      return `dev:${parseInt(id, 10) || 1}:${name.join(":") || "Mehmon"}`;
+    }
+    return "";
+  }
+  function open() {
+    // Bot tugmasi orqali ochilganda taklif qilgan do'st sahifa manzilida keladi (?ref=15).
+    const ref = parseInt(q.get("ref") || "", 10);
+    const s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    s.early = [];
+    s.onopen = () => s.send(JSON.stringify({ type: "hello", init_data: initData(), start: ref ? "ref_" + ref : undefined }));
+    s.onmessage = (e) => s.early.push(e.data);
+    return s;
+  }
+  let first = initData() ? open() : null;
+  window.KXN = {
+    initData,
+    // Sahifa ochilganda boshlangan ulanish bir marta beriladi, keyin har safar yangisi.
+    socket() { const s = first; first = null; return s && s.readyState <= 1 ? s : open(); },
+  };
 })();

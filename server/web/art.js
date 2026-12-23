@@ -187,6 +187,7 @@
   const BIG = {
     gift: G(`<path d="M8 22h32v17a3 3 0 01-3 3H11a3 3 0 01-3-3z" fill="#c9233f"/><path d="M8 22h16v20H11a3 3 0 01-3-3z" fill="#ee4560"/><rect x="5" y="15" width="38" height="9" rx="2.5" fill="#ff6b7f"/><path d="M20.5 15h7v27h-7z" fill="#ffd25e"/><path d="M24 15C18 3.5 8 7 12 12.5c2 2.5 7 2.5 12 2.5zM24 15C30 3.5 40 7 36 12.5c-2 2.5-7 2.5-12 2.5z" fill="none" stroke="#ffd25e" stroke-width="3.2" stroke-linejoin="round"/>`),
     friends: G(`<circle cx="31.5" cy="17" r="7.5" fill="#f2c193"/><path d="M24 15c0-6 4-9 8-8.5 5 .5 7.5 4 7 9-3-1-5-2.5-6.5-4.5-2 2.5-5 4-8.5 4z" fill="#6b3a1c"/><path d="M18 42c0-10 5.5-15.5 13.5-15.5S45 32 45 42z" fill="#f59e0b"/><circle cx="17" cy="19" r="8" fill="#ffd9a8"/><path d="M8.6 18.5C8 11 12 8.5 17.5 8.7c5.5.2 9 3.8 8 9.8-3-2-4.5-3-5.5-4.5-3 2.5-7 3.5-11.4 4.5z" fill="#2b2019"/><path d="M2.5 43c0-10 6-15.5 14.5-15.5S31.5 33 31.5 43z" fill="#17b8a2"/>`),
+    phone: G(`<rect x="10" y="2" width="25" height="43" rx="6.5" fill="#3a2a1c"/><rect x="13" y="6.5" width="19" height="33" rx="2.5" fill="#79c7f2"/><path d="M13 25l19-9v21a2.5 2.5 0 01-2.5 2.5h-14A2.5 2.5 0 0113 37z" fill="#4fa6db"/><rect x="16" y="13" width="13" height="17" rx="2.5" fill="#fff"/><path d="M22.5 15.8c2.200 2.200 4 3.500 4 5.300a2.100 2.100 0 01-3.300 1.600c.1.800.4 1.400.9 1.900h-3.200c.5-.5.8-1.100.9-1.900a2.100 2.100 0 01-3.300-1.600c0-1.800 1.800-3.100 4-5.300z" fill="#1d1712"/><circle cx="35.5" cy="36.5" r="9" fill="#1fb457"/><path d="M35.5 32v9M31 36.5h9" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`),
     tasks: G(`<rect x="8" y="7" width="32" height="37" rx="5" fill="#fff3d6"/><path d="M8 12a5 5 0 015-5h6v37h-6a5 5 0 01-5-5z" fill="#ffe3ad"/><rect x="16" y="3" width="16" height="8.5" rx="3" fill="#c98a2b"/><path d="M13.5 20.5l3.2 3.2 5.3-6.5M13.5 33l3.2 3.2 5.3-6.5" fill="none" stroke="#1fa45a" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 21.5h8M27 34h8" stroke="#c3a679" stroke-width="3.2" stroke-linecap="round"/>`),
     league: G(`<path d="M13 3h9l4 13h-8z" fill="#e5484d"/><path d="M35 3h-9l-4 13h8z" fill="#3b82f6"/><circle cx="24" cy="29" r="15.5" fill="#e2951a"/><circle cx="24" cy="29" r="12" fill="#ffd25e"/><path d="M24 20l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L24 33.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" fill="#c77c0c"/>`),
     trophy: G(`<path d="M12 11H5c0 8 3 12 9 13M36 11h7c0 8-3 12-9 13" fill="none" stroke="#d98d10" stroke-width="3.6" stroke-linecap="round"/><path d="M11 6h26v12a13 13 0 01-26 0z" fill="#ffc22e"/><path d="M11 6h9v24.3A13 13 0 0111 18z" fill="#ffe08a"/><path d="M20.5 30h7v8h-7z" fill="#d98d10"/><rect x="13" y="37" width="22" height="7" rx="2.5" fill="#8a5c16"/>`),
@@ -304,9 +305,13 @@
       st.setProperty("--back-bg", this.backUrl(backId || "girih"));
       st.setProperty("--back-bg-h", this.backUrlH(backId || "girih"));
       st.setProperty("--back-bg-tun", this.backUrl("tun"));
-      // Stol rasmi oldindan yuklanadi: o'yinga kirganda bo'sh fon ko'rinmasin.
-      const v = matchMedia("(orientation: portrait)").matches;
-      const m = this.tableUrl(tableId || "firuza", v).match(/url\('(.+)'\)/);
+      if (this.table !== (tableId || "firuza")) { this.table = tableId || "firuza"; if (this.warmed) this.warm(); }
+    },
+    // Tanlangan stol rasmi oldindan yuklanadi: o'yinga kirganda bo'sh fon ko'rinmasin.
+    // Tik nusxa faqat tor oynada kerak (telefon tik tursa ham ilova yotiq chiziladi).
+    warm() {
+      this.warmed = true;
+      const m = this.tableUrl(this.table, document.documentElement.classList.contains("port")).match(/url\('(.+)'\)/);
       if (m) new Image().src = m[1];
     },
   };

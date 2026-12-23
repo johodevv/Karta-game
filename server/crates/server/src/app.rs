@@ -20,6 +20,7 @@ use crate::registry::Registry;
 use crate::social::Social;
 use crate::telegram::{same_secret, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
+use crate::webjs::WebAppJs;
 use crate::ws;
 
 pub struct AppState {
@@ -34,6 +35,10 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     pub social: Arc<Social>,
     pub tours: Tours,
+    /// Mini App versiyasi: `index.html` dagi `app.js?v=…`.
+    pub web: Option<String>,
+    /// Telegram skripti nusxasi (`/telegram-web-app.js`).
+    pub web_app_js: Arc<WebAppJs>,
     /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (Telegram'ga har safar so'ramaslik uchun).
     pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
 }
@@ -65,8 +70,16 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         hub,
         social,
         tours,
+        web: config.static_dir.as_deref().and_then(web_version),
+        web_app_js: Default::default(),
         members: Default::default(),
     })
+}
+
+fn web_version(dir: &std::path::Path) -> Option<String> {
+    let page = std::fs::read_to_string(dir.join("index.html")).ok()?;
+    let v: String = page.split_once("app.js?v=")?.1.chars().take_while(char::is_ascii_alphanumeric).collect();
+    (!v.is_empty()).then_some(v)
 }
 
 /// UptimeRobot va Render tekshiruvi uchun. Maxfiy narsa qaytarmaydi.
@@ -86,6 +99,10 @@ async fn client_config(State(app): State<Arc<AppState>>) -> Json<serde_json::Val
         "bot": tg.and_then(|t| t.username()),
         "app": tg.and_then(|t| t.mini_app()),
     }))
+}
+
+async fn web_app_js(State(app): State<Arc<AppState>>, headers: HeaderMap) -> axum::response::Response {
+    app.web_app_js.respond(&headers)
 }
 
 /// Telegram xabarlari. Maxfiy sarlavha mos kelmasa 401. Javob darhol
@@ -113,6 +130,7 @@ pub fn router(app: Arc<AppState>, config: &Config) -> Router {
         .route("/health", get(health))
         .route("/ws", get(ws::handler))
         .route("/api/config", get(client_config))
+        .route("/telegram-web-app.js", get(web_app_js))
         .route("/telegram/webhook", post(webhook).layer(DefaultBodyLimit::max(256 * 1024)));
     match &config.static_dir {
         Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
@@ -143,4 +161,17 @@ async fn cache_policy(req: axum::extract::Request, next: axum::middleware::Next)
     };
     res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_version_is_read_from_index() {
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
+        let v = web_version(&web).expect("index.html da app.js?v=… bor");
+        assert!(v.parse::<u32>().is_ok_and(|n| n >= 31), "{v}");
+        assert_eq!(web_version(std::path::Path::new("/yoq")), None);
+    }
 }

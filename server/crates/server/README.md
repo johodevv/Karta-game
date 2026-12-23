@@ -21,6 +21,8 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `friends.rs` | Do‘stlar: taklif havolasi va mukofoti, haftalik reyting, o‘zaro hisob, o‘yinchi kartochkasi |
 | `social.rs` | Do‘stlar xabarlari: do‘st kirdi, mukofot, stolga chaqirish (ilovada yoki bot orqali), o‘yindan keyingi hisob |
 | `config.rs` | Muhit o‘zgaruvchilarini o‘qish |
+| `progress.rs`, `quests.rs` | Daraja va tajriba, 30 kunlik kalendar, bezaklar; kundalik vazifalar |
+| `webjs.rs` | Telegram’ning `telegram-web-app.js` skripti nusxasi: ilova `telegram.org` ga bog‘liq bo‘lmasin |
 | `app.rs`, `main.rs` | HTTP marshrutlar va ishga tushirish |
 
 ## Sozlama (muhit o‘zgaruvchilari)
@@ -51,6 +53,7 @@ Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil i
 | `GET /health` | `{"ok":true,"version":"0.1.0","tables":N}`. UptimeRobot va Render tekshiruvi uchun |
 | `GET /ws` | WebSocket |
 | `GET /api/config` | `{"bot":"KartaXonaBot","app":null}`: Mini App taklif havolasini yasash uchun. Maxfiy narsa yo‘q |
+| `GET /telegram-web-app.js` | Telegram skriptining o‘zimizdagi nusxasi (6 soatda bir yangilanadi, `ETag`). Nusxa hali olinmagan bo‘lsa `telegram.org` ga yo‘naltiradi (307) |
 | `POST /telegram/webhook` | Telegram yangilanishlari. `X-Telegram-Bot-Api-Secret-Token` sarlavhasi tekshiriladi, noto‘g‘ri bo‘lsa 401. Bot o‘chiq bo‘lsa 404 |
 | `GET /` | `STATIC_DIR` bo‘lsa Mini App, bo‘lmasa qisqa matn |
 
@@ -62,7 +65,7 @@ Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozl
 
 1. `getMe`: bot nomi (`/api/config` uchun).
 2. `setWebhook`: `<PUBLIC_URL>/telegram/webhook`, maxfiy kalit tokendan hosil qilinadi (`sha256("kartaxona-webhook:" + token)` ning boshi), tokenning o‘zi yuborilmaydi.
-3. `setMyCommands`: `/start`, `/help`, o‘zbek (standart), rus va ingliz tillarida.
+3. `setMyCommands`: `/start`, `/top`, `/help`, o‘zbek (standart), rus va ingliz tillarida.
 4. `setChatMenuButton`: chat pastidagi «KartaXona» tugmasi Mini App’ni ochadi.
 
 Shaxsiy chatda bot har xabarga javob beradi. Guruhda (bot qo‘shilgan bo‘lsa) faqat unga qaratilgan xabarga: `/start`, `/play`, `/help` (boshqa botga atalmagan), `@bot` deb chaqirish yoki matnda «kartaxona» so‘zi («start kartaxona bot»). Guruhdagi javob o‘sha xabarga bog‘lanadi, tugma esa havola: `t.me/<bot>/<MINI_APP>` (guruhda `web_app` tugmasi ishlamaydi). Botga guruhdagi oddiy xabarlar kelishi uchun u guruhda admin bo‘lishi yoki BotFather’da Privacy o‘chiq bo‘lishi kerak; buyruq va `@bot` chaqiruvi har holda keladi.
@@ -76,11 +79,14 @@ Shaxsiy chatdagi javoblar:
 | `/start` | Salomlashish va «🃏 O‘ynash» tugmasi (Mini App) |
 | `/start join_AB23CD` | «Sizni AB23CD stoliga taklif qilishdi» va «Stolga qo‘shilish» tugmasi. Tugma Mini App’ni `?join=AB23CD` bilan ochadi |
 | `/start ref_15`, `/start join_AB23CD_15` | Do‘st havolasi: sovg‘alar aytiladi, tugma manzilida `ref=15` ketadi |
+| `/top` (guruhda ham) | Haftaning eng kuchli o‘yinchilari va so‘ragan odamning o‘rni. Guruhda ketma-ket so‘ralsa bir marta javob beradi |
 | `/help` | Qisqa yordam va tugma |
 | `/rules`, `/start help` | Bura va Durakning to‘liq qoidalari (Mini App’dagi matn) |
 | Boshqa matn | «Tugmani bosing» degan eslatma |
 
 Til Telegram’dagi `language_code` bo‘yicha: `ru` → rus, `uz` yoki noma’lum → o‘zbek, qolgani → ingliz. Xatolar jurnalga tokensiz yoziladi.
+
+Bot xabarlaridagi o‘yinchi ismi `plain_name` dan o‘tadi: `@nom`, sayt manzili yoki `#teg` ko‘rinishidagi ismlar bosiladigan reklama havolasiga aylanmaydi.
 
 ## Protokol
 
@@ -124,6 +130,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `wallet` | — | Hamyonni qayta so‘rash |
 | `history` | — | Oxirgi 30 ta yozuv |
 | `tasks` | — | Obuna vazifalari (faol kanal va guruhlar) va bugungi kundalik vazifalar |
+| `icon_added` | — | O‘yin belgisi telefon ekraniga qo‘yildi: 1 000 tanga, faqat bir marta (`task_done`, `id` 0) |
 | `claim_quest` | `id` | Bajarilgan kundalik vazifa mukofotini olish (kuniga bir marta). Bajarilmagan bo‘lsa faqat `tasks` qaytadi |
 | `check_task` | `id` | Obunani Telegram orqali tekshirish; a’zo bo‘lsa mukofot bir marta |
 | `admin` | — | Admin panel: statistika, adminlar, kanallar (faqat admin) |
@@ -169,7 +176,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 
 | `type` | Ma’nosi |
 |---|---|
-| `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`). `new`: birinchi kirish. `ref`: do‘st taklifi va mukofotgacha qolgan o‘yinlar (`from`, `games`, `goal`, `reward`) |
+| `welcome` | Kirish muvaffaqiyatli. `wallet`: `balance`, `daily_amount`, `daily_ready`, `daily_in_s` (daftar ishlamasa `null`). `new`: birinchi kirish. `ref`: do‘st taklifi va mukofotgacha qolgan o‘yinlar (`from`, `games`, `goal`, `reward`). `web`: serverdagi Mini App versiyasi (`index.html` dagi `app.js?v=`); eski sahifa ochiq qolgan bo‘lsa mijoz bir marta o‘zi yangilanadi |
 | `friends` | `invited`, `pending`, `steps`, `list` (haftalik ochko bo‘yicha, o‘zim ham: `me`), `week_left_s`, `calls` |
 | `friend_joined` | Havolam bilan yangi o‘yinchi kirdi: `who`, `goal`, `reward` |
 | `ref_progress` | Taklif qilingan o‘yinchiga: `games`/`goal`; mukofot berilganda `balance` |
@@ -179,7 +186,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `card` | O‘yinchi kartochkasi: `seat`, `name`, `photo`, `level`, `games`, `wins`, `best`, `league`, `rating`, `score` |
 | `game_done` | O‘yin tugadi: `games`, `wins`, `streak`, `best`, `points` (haftalik ochko), ikki do‘st o‘yinida `score` |
 | `wallet` | Hamyon; kunlik sovg‘a berilgan bo‘lsa `gift` |
-| `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done`; `quests`: `id`, `goal`, `progress`, `reward`, `claimed`; `quests_reset_s` |
+| `tasks` | `tasks`: `id`, `kind`, `title`, `link`, `reward`, `done`; `quests`: `id`, `goal`, `progress`, `reward`, `claimed`; `quests_reset_s`; `icon`: `reward`, `done` |
 | `quest_done` | `id`, `reward`, `balance` |
 | `quest_ready` | `ready` (olinmagan mukofotlar soni), `new` (shu o‘yin bilan bajarilganlar). Kirishda (agar bor bo‘lsa) va o‘yin tugaganda |
 | `task_done` | `id`, `reward`, `balance` |
@@ -187,7 +194,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `admin` | `role` (`owner`/`admin`), `stats`, `admins`, `channels` |
 | `players` | Qidiruv natijasi |
 | `balance` | Stolda balans o‘zgardi: tikish muzlatildi, qaytdi yoki yutuq tushdi |
-| `history` | `entries`: `kind` (`welcome`/`daily`/`stake`/`refund`/`win`), `amount`, `balance`, `table`, `at` |
+| `history` | `entries`: `kind` (`welcome`, `daily`, `stake`, `refund`, `win`, `prize`, `season`, `level`, `quest`, `task`, `icon`, `friend`, `gift`, `shop`), `amount`, `balance`, `table`, `at` |
 | `league` | `game`, `season`, `ends_in_s`, `leagues`, `me`, `top` |
 | `rating` | O‘yin tugagach `xp` (`gain`: `gained`, `profile`, yangi darajada `level_up` va `balance`). Tikishli o‘yindan keyin reyting o‘zgarishi: `change` (`old`, `new`, `league`) |
 | `tours` | `tours`: turnirlar ro‘yxati |
@@ -231,7 +238,7 @@ Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘z
 
 | Holat | Server nima qiladi |
 |---|---|
-| Stol to‘ldi | O‘yin darhol boshlanadi |
+| Stol to‘ldi | Onlayn stolda 5 soniyalik sanoq (`Timing::start_countdown`), bot stolida darhol boshlanadi |
 | Bot stoli | Qolgan o‘rinlar botlar bilan to‘ladi, boshqa odam kira olmaydi |
 | Yurish vaqti tugadi | Server xavfsiz yurish qiladi: Bura’da eng arzon kartalar, Durak’da himoyachi oladi, hujumchilar «tamom» deydi |
 | Ketma-ket 2 marta vaqt tugadi | O‘rinni bot boshqaradi (`autopilot`). O‘yinchi yurishi yoki qaytib kirishi bilan o‘chadi |
@@ -241,7 +248,7 @@ Stol holatida `stake` va tugagan o‘yinda `result`: har o‘rin uchun sof o‘z
 | Stolda odam qolmadi yoki 10 daqiqa hech kim ulanmadi | Stol yopiladi |
 | Kutish xonasida o‘yinchining ulanishi uzildi (ilovani yopdi) | Stol darhol ochiq ro‘yxatdan yashiriladi (hech kim ulanmagan bo‘lsa). 2 daqiqada qaytsa o‘rni saqlanadi; qaytmasa o‘rnidan chiqariladi va tikishi qaytadi (`Timing::wait_grace`). Odam qolmasa stol yopiladi. Ochgan odam ketsa ro‘yxatda qolgan birinchi odam nomi ko‘rinadi |
 
-Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
+Pauzalar (`Timing`, mijozdagi `web/flow.js` bilan bir xil bo‘lishi shart): bot yurishidan oldin 0,9–1,6 s; Bura’da qo‘l yopilgach 2,7 s (karta tushadi, kim nima bilan kesgani ko‘rinadi, g‘olib yig‘adi) va dastadan har karta uchun 0,14 s; tarqatishlar orasida 2,9 s; Durak’da raund tugagach 0,95 s va dastadan to‘ldirish.
 
 ## Tanga daftari (`src/bank.rs`)
 
@@ -251,6 +258,7 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 - Har yozuv noyob kalit bilan: takroriy so‘rov ikki marta yozilmaydi. Taqsimot `select … for update` bilan, ikki marta bajarilmaydi.
 - Stol yopilsa uning muzlatilgan tikishlari qaytadi. Server o‘chganda o‘zinikini qaytaradi va yangi tikish qabul qilmaydi.
 - Tangalar pulga yoki Stars’ga almashtirilmaydi (TZ K16, K19).
+- Baza o‘zgarishlari (`migrations/`) faqat qo‘shadi, eskisini o‘chirmaydi. Server o‘zi bilmagan yangi migratsiyani ko‘rsa ham ishlaydi (`migrator`), shuning uchun yangi versiyadan oldingisiga qaytish mumkin. 2026-12-23 da ikkala yo‘nalish sinab ko‘rildi: v30 → yangi va yangi → v30 → yangi, o‘yin o‘rtasida, tangalar yig‘indisi mos keldi.
 
 ## Kundalik vazifalar (`src/quests.rs`)
 
@@ -295,7 +303,6 @@ Bot yurishidan oldin 0,9 soniya, Bura tarqatishlari orasida 2,5 soniya pauza.
 
 - Stars bilan turnir chiptasi (10-bosqich).
 - Stollar xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
-- Do‘st taklifi bonusi.
 - Kuzatuvchi rejimi.
 
 ## Ishga tushirish va test
@@ -317,6 +324,8 @@ Testlar:
 - `tests/ws.rs` (tangalar) — kirish bonusi, kunlik sovg‘a, tikishli stol, `funds`, chiqqan o‘yinchi bankni yo‘qotishi, «yana o‘ynaymiz» tikishi.
 - `tests/bank.rs` (admin) — admin qo‘shish, qidiruv, kanal qo‘shish va yangilash, mukofot bir marta, statistika.
 - `tests/ws.rs` (admin) — ega va admin huquqlari, qidiruv, statistika.
+- `tests/bank.rs` va `src/friends.rs` (do‘stlar) — taklif bir marta yozilishi, ikkala tomonga mukofot, bosqichlar, haftalik reyting, o‘zaro hisob.
+- `tests/static_cache.rs` — kesh qoidalari va Telegram skriptining o‘zimizdagi nusxasi (`ETag`, 304, nusxa yo‘qligida 307).
 - `tests/telegram.rs` (kanallar) — soxta Bot API bilan: bot admin bo‘lmagan kanal rad etiladi, a’zo mukofot oladi, a’zo bo‘lmagan `not_member`.
 - `tests/telegram.rs` — soxta Bot API serveri bilan: sozlash chaqiruvlari tartibi, webhook manzili va maxfiy kaliti, `/api/config`, noto‘g‘ri kalitga 401, `/start join_KOD` javobidagi Mini App havolasi; token yo‘q bo‘lsa webhook o‘chiq.
 

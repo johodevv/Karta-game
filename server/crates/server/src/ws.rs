@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
 
 use crate::actor::{Conn, TableCmd};
-use crate::admin::Stats;
+use crate::admin::{Stats, ICON_REWARD};
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
@@ -60,7 +60,8 @@ impl RateLimit {
 async fn tasks_msg(app: &AppState, pid: i64) -> Result<ServerMsg, ApiError> {
     let tasks = app.bank.tasks(pid).await?;
     let (quests, quests_reset_s) = app.bank.quests(pid, now_unix()).await?;
-    Ok(ServerMsg::Tasks { tasks, quests, quests_reset_s })
+    let icon = app.bank.icon_task(pid).await?;
+    Ok(ServerMsg::Tasks { tasks, quests, quests_reset_s, icon })
 }
 
 fn now_unix() -> u64 {
@@ -136,6 +137,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         admin,
         referral,
         new,
+        web: app.web.clone(),
     });
     if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
         conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
@@ -416,6 +418,14 @@ async fn handle(
         ClientMsg::ClaimQuest { id } => {
             if let Some((reward, balance)) = app.bank.claim_quest(pid, &id, now_unix()).await? {
                 conn.send(&ServerMsg::QuestDone { id, reward, balance });
+            }
+            conn.send(&tasks_msg(app, pid).await?);
+            Ok(())
+        }
+        ClientMsg::IconAdded => {
+            app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            if let Some(balance) = app.bank.claim_icon(pid).await? {
+                conn.send(&ServerMsg::TaskDone { id: 0, reward: ICON_REWARD, balance });
             }
             conn.send(&tasks_msg(app, pid).await?);
             Ok(())

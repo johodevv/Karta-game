@@ -8,8 +8,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 async fn get(addr: std::net::SocketAddr, path: &str) -> String {
+    get_with(addr, path, "").await
+}
+
+async fn get_with(addr: std::net::SocketAddr, path: &str, header: &str) -> String {
     let mut s = TcpStream::connect(addr).await.unwrap();
-    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+    let ask = format!("GET {path} HTTP/1.1\r\nHost: x\r\n{header}Connection: close\r\n\r\n");
+    s.write_all(ask.as_bytes()).await.unwrap();
     let mut out = Vec::new();
     s.read_to_end(&mut out).await.unwrap();
     let text = String::from_utf8_lossy(&out).to_string();
@@ -53,4 +58,57 @@ async fn versioned_files_are_cached_long_pages_are_revalidated() {
     assert!(missing.starts_with("http/1.1 404"));
     assert_eq!(cache(&missing), "no-cache", "topilmagan fayl keshlanmaydi");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Telegram skripti: nusxa bo'lmasa Telegram manziliga yo'naltiriladi, bo'lsa o'zimizdan beriladi.
+#[tokio::test]
+async fn telegram_script_is_served_from_our_own_copy() {
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: None,
+    };
+    let state = app::state(&config);
+    let router = app::router(state.clone(), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let path = "/telegram-web-app.js";
+
+    let first = get(addr, path).await;
+    assert!(first.starts_with("http/1.1 307") && first.contains("location: https://telegram.org/js/"), "{first}");
+    assert_eq!(cache(&first), "no-store", "yo'naltirish keshda qolmaydi");
+
+    // Xato sahifasi va chala fayl qabul qilinmaydi.
+    assert!(!state.web_app_js.put("<html>502 Bad Gateway</html>".into()));
+    assert!(!state.web_app_js.put("x".repeat(50_000).into()));
+    assert!(get(addr, path).await.starts_with("http/1.1 307"));
+
+    // Manba o'rnida kichik server: nusxani server o'zi olib keladi.
+    let script = format!("/* Telegram WebApp receiveEvent postEvent */{}", " ".repeat(30_000));
+    let source = axum::Router::new().route("/tg.js", axum::routing::get(move || async move { script }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let from = format!("http://{}/tg.js", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, source).await.unwrap() });
+    tokio::spawn(state.web_app_js.clone().keep_fresh(from));
+    let mut own = String::new();
+    for _ in 0..100 {
+        own = get(addr, path).await;
+        if own.starts_with("http/1.1 200") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    }
+    assert!(own.starts_with("http/1.1 200") && own.contains("content-type: text/javascript"), "{own}");
+    assert!(cache(&own).starts_with("public, max-age=345600"), "{own}");
+
+    // O'zgarmagan bo'lsa qayta yuklanmaydi (siqilgan javobdagi `W/` belgi bilan ham).
+    let etag = own.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap();
+    let again = get_with(addr, path, &format!("If-None-Match: W/{etag}\r\n")).await;
+    assert!(again.starts_with("http/1.1 304"), "{again}");
+    assert!(get_with(addr, path, "If-None-Match: \"boshqa\"\r\n").await.starts_with("http/1.1 200"));
 }
