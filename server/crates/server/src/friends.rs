@@ -224,6 +224,13 @@ pub(crate) struct MemPair {
     last: i64,
 }
 
+/// Haftalik ro'yxat: (ism, ochko) va so'ragan odamning (o'rni, ochkosi).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WeekTop {
+    pub rows: Vec<(String, i32)>,
+    pub me: Option<(i64, i32)>,
+}
+
 #[derive(Default)]
 pub(crate) struct MemFriends {
     refs: HashMap<i64, MemRef>,
@@ -674,6 +681,51 @@ impl Bank {
             week_left_s: week_left(now),
             calls,
         })
+    }
+
+    /// Haftaning eng kuchlilari (botdagi `/top`): ismi va ochkosi, so'ragan odamning o'rni.
+    pub async fn week_top(&self, me: i64, limit: i64, now: u64) -> Result<WeekTop, BankError> {
+        let week = week_of(now);
+        match &self.store {
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                let mut all: Vec<(i32, i64)> = m
+                    .friends
+                    .week
+                    .iter()
+                    .filter(|((_, w), p)| *w == week && **p > 0)
+                    .map(|((id, _), p)| (*p, *id))
+                    .collect();
+                all.sort_by_key(|(points, id)| (-points, *id));
+                let me = all.iter().position(|(_, id)| *id == me).map(|i| (i as i64 + 1, all[i].0));
+                let rows = all
+                    .iter()
+                    .take(limit as usize)
+                    .filter_map(|(points, id)| Some((m.players.get(id)?.name.clone(), *points)))
+                    .collect();
+                Ok(WeekTop { rows, me })
+            }
+            Store::Pg(pool) => {
+                let rows: Vec<(String, i32)> = sqlx::query_as(
+                    "select p.name, k.points from week_points k join players p on p.id = k.player_id
+                     where k.week = $1 and k.points > 0 order by k.points desc, k.player_id limit $2",
+                )
+                .bind(week)
+                .bind(limit)
+                .fetch_all(pool)
+                .await?;
+                let me: Option<(i64, i32)> = sqlx::query_as(
+                    "select (select count(*) + 1 from week_points o where o.week = k.week
+                               and (o.points > k.points or (o.points = k.points and o.player_id < k.player_id))), k.points
+                     from week_points k where k.player_id = $1 and k.week = $2 and k.points > 0",
+                )
+                .bind(me)
+                .bind(week)
+                .fetch_optional(pool)
+                .await?;
+                Ok(WeekTop { rows, me })
+            }
+        }
     }
 
     /// Stoldagi raqib kartochkasi: `viewer` ko'rmoqda.

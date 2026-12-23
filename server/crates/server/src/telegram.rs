@@ -1,4 +1,4 @@
-//! Telegram bot: webhook, `/start`, `/help` va Mini App tugmasi.
+//! Telegram bot: webhook, `/start`, `/top`, `/help` va Mini App tugmasi.
 //!
 //! Bot alohida jarayon emas: server ishga tushganda Telegram'ga webhook
 //! manzilini aytadi, Telegram esa xabarlarni `POST /telegram/webhook` ga
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::admin::NewChannel;
-use crate::friends::{parse_start, Start, REF_GOAL, REF_REWARD};
+use crate::friends::{parse_start, Start, WeekTop, REF_GOAL, REF_REWARD};
 
 #[derive(Clone)]
 pub struct TelegramConfig {
@@ -323,6 +323,87 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
     Some(Reply { chat_id: msg.chat.id, text, button: button.to_string(), link, reply_to })
 }
 
+/// `/top` so'rovi: haftaning eng kuchlilari kimga va qayerga yuboriladi.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TopAsk {
+    pub chat_id: i64,
+    pub from: i64,
+    pub lang: Lang,
+    pub reply_to: Option<i64>,
+}
+
+/// `/top` buyrug'i (guruhda boshqa botga atalgani hisobga olinmaydi).
+pub fn wants_top(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
+    let msg = update.message.as_ref()?;
+    let group = match msg.chat.kind.as_str() {
+        "private" => false,
+        "group" | "supergroup" => true,
+        _ => return None,
+    };
+    let (cmd, _) = first_word(msg.text.as_deref()?);
+    let (name, target) = cmd.split_once('@').unwrap_or((cmd, ""));
+    let ours = target.is_empty() || bot.is_some_and(|b| b.eq_ignore_ascii_case(target));
+    let from = msg.from.as_ref()?;
+    (ours && name.eq_ignore_ascii_case("/top")).then(|| TopAsk {
+        chat_id: msg.chat.id,
+        from: from.id,
+        lang: Lang::from_code(from.language_code.as_deref()),
+        reply_to: group.then_some(msg.message_id).filter(|&id| id > 0),
+    })
+}
+
+/// Ro'yxatdagi ism: qisqa va zararsiz. Ism ichidagi `@nom` yoki sayt manzili guruhda
+/// havolaga aylanib qolmasin (reklama uchun ism qo'yib chiqadiganlar bor).
+fn plain_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '@' | '/' | '\\' | '#'))
+        .map(|c| if c == '.' { ' ' } else { c })
+        .collect();
+    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(20).collect();
+    let short = short.trim();
+    if short.is_empty() {
+        "—".into()
+    } else {
+        short.into()
+    }
+}
+
+/// `/top` javobi: birinchi uchtalik medal bilan, oxirida so'ragan odamning o'rni.
+fn top_text(lang: Lang, top: &WeekTop) -> String {
+    if top.rows.is_empty() {
+        return match lang {
+            Lang::Uz => "🏆 Yangi hafta boshlandi, ro‘yxat hali bo‘sh. Birinchi bo‘ling!",
+            Lang::Ru => "🏆 Началась новая неделя, список пока пуст. Будьте первыми!",
+            Lang::En => "🏆 A new week has started and the list is empty. Be the first!",
+        }
+        .to_string();
+    }
+    let mut out = String::from(match lang {
+        Lang::Uz => "🏆 Hafta kuchlilari\n\n",
+        Lang::Ru => "🏆 Лучшие за неделю\n\n",
+        Lang::En => "🏆 Best of the week\n\n",
+    });
+    for (i, (name, points)) in top.rows.iter().enumerate() {
+        let place = ["🥇", "🥈", "🥉"].get(i).map_or_else(|| format!("{}.", i + 1), |m| m.to_string());
+        out.push_str(&format!("{place} {} — {points}\n", plain_name(name)));
+    }
+    out.push_str(&match (lang, top.me) {
+        (Lang::Uz, Some((place, points))) => format!("\n👤 Siz: {place}-o‘rin, {points} ochko"),
+        (Lang::Ru, Some((place, points))) => format!("\n👤 Вы: {place}-е место, очков: {points}"),
+        (Lang::En, Some((place, points))) => format!("\n👤 You: place {place}, {points} points"),
+        (Lang::Uz, None) => "\n👤 Siz hali ro‘yxatda yo‘qsiz: bitta g‘alaba kifoya!".into(),
+        (Lang::Ru, None) => "\n👤 Вас пока нет в списке: хватит одной победы!".into(),
+        (Lang::En, None) => "\n👤 You are not on the list yet: one win is enough!".into(),
+    });
+    out.push_str(match lang {
+        Lang::Uz => "\n\nOdamlar bilan g‘alaba 3 ochko, bot bilan 1. Dushanba kuni hammasi noldan.",
+        Lang::Ru => "\n\nПобеда над людьми — 3 очка, над ботом — 1. В понедельник всё с нуля.",
+        Lang::En => "\n\nA win over people is 3 points, over a bot 1. Everything resets on Monday.",
+    });
+    out
+}
+
 /// Do'st havolasi bilan kelgan odamga birinchi xabar.
 fn friend_text(lang: Lang, name: &str) -> String {
     let (hi, gift, both) = (comma(name), thousands(crate::bank::WELCOME_BONUS), thousands(REF_REWARD));
@@ -406,7 +487,11 @@ pub struct Telegram {
     /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
     /// guruh bir xil xabarlar bilan to'lib ketmasin.
     welcomes: Mutex<HashMap<i64, Vec<(i64, std::time::Instant)>>>,
+    /// Guruhda `/top` oxirgi marta qachon javob olgani: ketma-ket bosilsa bir marta yetadi.
+    tops: Mutex<HashMap<i64, std::time::Instant>>,
 }
+
+const TOP_EVERY: Duration = Duration::from_secs(20);
 
 impl Telegram {
     pub fn new(config: TelegramConfig) -> Arc<Telegram> {
@@ -417,6 +502,7 @@ impl Telegram {
             http,
             username: RwLock::new(None),
             welcomes: Mutex::default(),
+            tops: Mutex::default(),
         })
     }
 
@@ -554,13 +640,14 @@ impl Telegram {
             }),
         )
         .await?;
-        for (lang, start, help) in [
-            (None, "O‘yinni ochish", "Qanday o‘ynaladi"),
-            (Some("ru"), "Открыть игру", "Как играть"),
-            (Some("en"), "Open the game", "How to play"),
+        for (lang, start, top, help) in [
+            (None, "O‘yinni ochish", "Hafta kuchlilari", "Qanday o‘ynaladi"),
+            (Some("ru"), "Открыть игру", "Лучшие за неделю", "Как играть"),
+            (Some("en"), "Open the game", "Best of the week", "How to play"),
         ] {
             let mut body = json!({"commands": [
                 {"command": "start", "description": start},
+                {"command": "top", "description": top},
                 {"command": "help", "description": help},
             ]});
             if let Some(l) = lang {
@@ -604,7 +691,40 @@ impl Telegram {
             }
             return;
         }
-        let Some(reply) = reply_for(&update, bot.as_deref()) else { return };
+        if let Some(reply) = reply_for(&update, bot.as_deref()) {
+            self.send_reply(reply, false).await;
+        }
+    }
+
+    /// `/top` javobi. Guruhda ketma-ket so'ralsa jim turamiz: ro'yxat hozirgina chiqqan.
+    pub async fn send_top(&self, ask: TopAsk, top: &WeekTop) {
+        if ask.reply_to.is_some() {
+            let now = std::time::Instant::now();
+            let mut last = self.tops.lock().expect("qulf");
+            if last.get(&ask.chat_id).is_some_and(|at| now.duration_since(*at) < TOP_EVERY) {
+                return;
+            }
+            last.retain(|_, at| now.duration_since(*at) < TOP_EVERY);
+            last.insert(ask.chat_id, now);
+        }
+        let button = match ask.lang {
+            Lang::Uz => "🃏 O‘ynash",
+            Lang::Ru => "🃏 Играть",
+            Lang::En => "🃏 Play",
+        };
+        let reply = Reply {
+            chat_id: ask.chat_id,
+            text: top_text(ask.lang, top),
+            button: button.into(),
+            link: Start::default(),
+            reply_to: ask.reply_to,
+        };
+        self.send_reply(reply, true).await;
+    }
+
+    /// Matn va bitta tugma. `title`: birinchi qator qalin.
+    async fn send_reply(&self, reply: Reply, title: bool) {
+        let bot = self.username();
         let button = match reply.reply_to {
             // Guruhda Mini App faqat havola orqali ochiladi: t.me/<bot>/<app>.
             Some(_) => {
@@ -621,6 +741,10 @@ impl Telegram {
             "text": reply.text,
             "reply_markup": {"inline_keyboard": [[button]]},
         });
+        if title {
+            let len = reply.text.lines().next().unwrap_or("").encode_utf16().count();
+            body["entities"] = json!([{"type": "bold", "offset": 0, "length": len}]);
+        }
         if let Some(id) = reply.reply_to {
             body["reply_parameters"] = json!({"message_id": id, "allow_sending_without_reply": true});
         }
@@ -833,6 +957,32 @@ mod tests {
             let t = reply_for(&update("private", Some(lang), "/start ref_77"), None).unwrap().text;
             assert!(t.contains("5 000") && t.contains("3 000"), "{t}");
         }
+    }
+
+    #[test]
+    fn top_is_recognised_only_when_meant_for_us() {
+        let bot = Some("Kartaxona_bot");
+        let ask = wants_top(&update("group", Some("ru"), "/top@kartaxona_bot"), bot).unwrap();
+        assert_eq!((ask.lang, ask.reply_to.is_some()), (Lang::Ru, true));
+        assert_eq!(wants_top(&update("private", Some("uz"), "/top"), bot).unwrap().reply_to, None);
+        for text in ["/top@boshqa_bot", "top", "/topla", "/start", "salom /top"] {
+            assert_eq!(wants_top(&update("group", Some("uz"), text), bot), None, "{text}");
+        }
+        assert_eq!(wants_top(&update("channel", Some("uz"), "/top"), bot), None);
+    }
+
+    #[test]
+    fn top_text_has_medals_and_own_place() {
+        let rows = vec![("Ali".into(), 48), ("t.me/spam @kanal".into(), 40), ("Vali".into(), 9), ("Soli".into(), 3)];
+        let text = top_text(Lang::Uz, &WeekTop { rows: rows.clone(), me: Some((14, 2)) });
+        assert!(text.contains("🥇 Ali — 48\n🥈 t mespam kanal — 40\n🥉 Vali — 9\n4. Soli — 3\n"), "{text}");
+        assert!(text.contains("Siz: 14-o‘rin, 2 ochko"), "{text}");
+        for lang in [Lang::Uz, Lang::Ru, Lang::En] {
+            let empty = top_text(lang, &WeekTop::default());
+            assert!(!empty.contains('—') && empty.starts_with("🏆"), "{empty}");
+            assert!(top_text(lang, &WeekTop { rows: rows.clone(), me: None }).contains("👤"));
+        }
+        assert_eq!((plain_name("  @@ "), plain_name("A. Karimov")), ("—".to_string(), "A Karimov".to_string()));
     }
 
     #[test]

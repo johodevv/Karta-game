@@ -101,7 +101,7 @@
     lose() { [392, 330, 262].forEach((f, i) => voice({ f, at: i * 0.17, dur: 0.34, vol: 0.16, type: "triangle", rise: 0.02 })); },
     coin() { voice({ f: 988, dur: 0.08, vol: 0.09, type: "square" }); voice({ f: 1319, at: 0.07, dur: 0.2, vol: 0.09, type: "square" }); },
     chat() { bell(740, 0, 0.12, 0.12); },
-    tick() { voice({ f: 1200, dur: 0.035, vol: 0.12, type: "triangle" }); },
+    tick() { voice({ f: 1200, dur: 0.04, vol: 0.3, type: "triangle" }); },
     error() { voice({ f: 170, to: 120, dur: 0.2, vol: 0.16, type: "sawtooth" }); },
     // otilgan narsalar: uchishi, pachoqlanishi, bo'sa, gul va toj
     whoosh() { voice({ noise: "bandpass", f: 500, to: 2100, dur: 0.26, vol: 0.22, q: 0.7, rise: 0.1 }); },
@@ -2941,6 +2941,10 @@
     // Vaqtni yuz atrofidagi halqa ko'rsatadi; soniyalar faqat oxirgi o'n soniyada chiqadi.
     const txt = S.deadlineAt && left < 10500 ? String(Math.ceil(left / 1000)) : "";
     for (const el of $app.querySelectorAll("[data-countdown]")) el.textContent = txt;
+    // Yurishimga besh soniya qoldi: har soniya «tik».
+    const sec = left > 0 && left < 5000 && isMyTurn(S.table) && !S.busy ? Math.ceil(left / 1000) : 0;
+    if (sec && sec !== S.lastSec) { sfx("tick"); haptic("light"); }
+    S.lastSec = sec;
     // Turnir taymerlari.
     for (const el of $app.querySelectorAll("[data-tour-left]")) {
       const id = el.dataset.tourLeft;

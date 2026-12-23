@@ -693,6 +693,13 @@ async fn friends_flow(bank: Bank) {
     assert_eq!((v.list[0].who.id, v.list[0].me, v.list[0].points), (ali, true, 10));
     assert_eq!((v.list[1].who.id, v.list[1].points, v.list[1].wins, v.list[1].losses), (vali, 3, 1, 2));
     assert!(v.list.iter().filter(|f| f.me).count() == 1 && v.week_left_s > 0);
+    // Botdagi `/top`: ochko kamayib boradi, o'rnim ro'yxatdagi joyimga mos (bazada boshqa sinovlar ham bor).
+    let top = bank.week_top(ali, 5000, NOW).await.unwrap();
+    let (place, points) = top.me.unwrap();
+    assert_eq!((points, top.rows[place as usize - 1].1), (10, 10));
+    assert!(top.rows.windows(2).all(|w| w[0].1 >= w[1].1) && top.rows.iter().all(|r| r.1 > 0));
+    assert_eq!(bank.week_top(ali, 1, NOW).await.unwrap().rows.len(), 1);
+    assert_eq!(bank.week_top(ali, 10, NOW + 7 * DAY).await.unwrap().me, None);
     // Yangi haftada ochko noldan, o'zaro hisob qoladi.
     let v = bank.friends(ali, NOW + 7 * DAY).await.unwrap();
     assert!(v.list.iter().all(|f| f.points == 0));

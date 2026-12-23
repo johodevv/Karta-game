@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::social::Social;
-use crate::telegram::{same_secret, Telegram, Update};
+use crate::telegram::{same_secret, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::ws;
 
@@ -97,7 +97,13 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
         return StatusCode::UNAUTHORIZED;
     }
     if let Ok(update) = serde_json::from_slice::<Update>(&body) {
-        tokio::spawn(async move { tg.handle(update).await });
+        tokio::spawn(async move {
+            let Some(ask) = wants_top(&update, tg.username().as_deref()) else { return tg.handle(update).await };
+            match app.bank.week_top(ask.from, 10, crate::bank::unix_secs()).await {
+                Ok(top) => tg.send_top(ask, &top).await,
+                Err(e) => tracing::warn!(error = ?e, "haftalik ro'yxat olinmadi"),
+            }
+        });
     }
     StatusCode::OK
 }

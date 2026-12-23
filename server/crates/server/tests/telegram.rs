@@ -183,6 +183,31 @@ async fn setup_webhook_and_start_reply() {
     assert!(msg["text"].as_str().unwrap().starts_with("Salom, Vali!"));
     assert_eq!(msg["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
 
+    // `/top` guruhda: ketma-ket so'ralsa bitta javob, sarlavha qalin, tugma havola.
+    let top = |id: i64| {
+        json!({
+            "update_id": id,
+            "message": {"message_id": id, "chat": {"id": -100555, "type": "supergroup"},
+                        "from": {"id": 98, "first_name": "Vali", "language_code": "uz"}, "text": "/top@KartaXonaTestBot"}
+        })
+        .to_string()
+    };
+    for id in [43, 44] {
+        assert!(http(addr, "POST", "/telegram/webhook", &header, &top(id)).await.starts_with("HTTP/1.1 200"));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    let tops: Vec<Value> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, b)| m == "sendMessage" && b["text"].as_str().is_some_and(|t| t.starts_with("🏆")))
+        .map(|(_, b)| b.clone())
+        .collect();
+    assert_eq!(tops.len(), 1, "{tops:?}");
+    assert_eq!(tops[0]["reply_parameters"]["message_id"], 43);
+    assert_eq!(tops[0]["entities"][0]["type"], "bold");
+    assert_eq!(tops[0]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+
     // Guruhga yangi kelgan: kutib olish xabari, ikki tugma; keyingisida eskisi o'chiriladi.
     let join = |id: i64, name: &str| {
         json!({
