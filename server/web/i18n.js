@@ -4,7 +4,7 @@ window.I18N = {
     // bosh sahifa va birinchi kirish
     m_bot: "Bot bilan", m_free: "Tekin mashq", m_net: "Tirik raqiblar", m_open: "{n} ta ochiq stol", m_people: "{n} kishi onlayn", m_friend: "Do‘st bilan", d_gift: "Sovg‘a",
     friends: "Do‘stlar", close: "Yopish", next: "Davom etish", save: "Saqlash", left: "{t} qoldi", in_t: "{t}dan keyin", days_n: "{n} kun", hello_title: "Xush kelibsiz, {name}!",
-    hello_ref: "{name} sizni chaqirdi!", hello_gift: "Sizga sovg‘a:", hello_bura: "Kesing va ochko yig‘ing", hello_durak: "Kartangizni tezroq tugating",
+    hello_ref: "{name} sizni chaqirdi!", hello_gift: "Sizga sovg‘a:", hello_bura: "Kesing va ochko yig‘ing", hello_durak: "Kartadan tez qutuling",
     // do'stlar
     fr_both: "Ikkalangizga ham", fr_rule: "Do‘stingiz kirib {n} ta o‘yin o‘ynasa, ikkalangizga ham", fr_invite: "Do‘st chaqirish", fr_steps: "Katta sovg‘alar", fr_n: "{n} do‘st",
     fr_pending: "Kutilmoqda", fr_week: "Haftalik reyting", fr_score: "o‘zaro {a}:{b}", fr_empty: "Do‘stlaringiz kelsa, kim kuchli ekani shu yerda ko‘rinadi", fr_joined: "{name} keldi!",

@@ -441,6 +441,8 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .hero .cup { width: 128%; height: 128%; margin: -14%; display: block; }
 .res .hero .art { width: 66px; height: 66px; margin: 0; animation: heroIn .6s cubic-bezier(.2,1.4,.4,1) both; }
 .res .btns .btn { white-space: nowrap; padding: 4px 12px; }
+.res .btns .faces { display: inline-flex; margin-left: -5px; } .res .btns .faces .ava { width: 25px; height: 25px; font-size: 12px; } .res .btns .faces .ava + .ava { margin-left: -5px; }
+.res .btns .btn.eager { animation: eager 1.1s ease-in-out infinite; } @keyframes eager { 50% { transform: scale(1.03); } }
 .res .two > div:last-child { justify-content: center; }
 .res .hero h2 { font-size: 24px; text-align: center; animation: heroIn .5s .08s cubic-bezier(.2,1.4,.4,1) both; }
 .res.lose .hero h2 { color: #f0cfc0; }
@@ -594,7 +596,7 @@ html.port .week { grid-template-columns: repeat(4, 1fr); }
 html.port .wait .cols { flex-direction: column; }
 html.narrow .who .nm { max-width: calc(34 * var(--vw)); }
 html.narrow .foot .btn.slim span { display: none; } html.narrow .head h2 { font-size: 17.5px; }
-html.narrow .res > .btns { flex-wrap: wrap; } html.narrow .res > .btns .btn.green { flex: 1 1 100%; order: -1; }
+html.narrow .res > .btns { flex-wrap: wrap; } html.narrow .res > .btns .btn.green { flex: 1 1 100%; order: -1; } html.narrow .res > .btns .btn.gold { flex: 1 1 0; min-width: 0; }
 html.narrow .foot .btn.big { font-size: 16px; }
 
 /* ---------- doim yotiq: telefon tik bo'lsa ilova 90° burib chiziladi (screen.js) ---------- */

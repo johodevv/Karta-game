@@ -319,7 +319,7 @@
 
   // Suzib chiqadigan yozuv («+14»).
   function pop(el, text, cls) {
-    if (reduced() || !el.isConnected) return;
+    if (reduced() || !el.isConnected || document.querySelector("#modal-root .sheet")) return; // oyna ustiga chiqmaydi
     const g = geoRect(rectOf(el));
     const d = document.createElement("b");
     d.className = "fx-pop " + (cls || "");

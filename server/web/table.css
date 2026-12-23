@@ -43,7 +43,7 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .ava .mk { position: absolute; z-index: 2; right: -7px; bottom: -5px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #334155; box-shadow: 0 0 0 2px #1e1510; }
 .ava .mk svg { width: 13px; height: 13px; }
 .ava .mk.bad { background: #e11d48; right: auto; left: -7px; bottom: auto; top: -5px; } .ava .mk.ok { background: #16a34a; right: auto; left: -7px; bottom: auto; top: -5px; }
-.ava .mk.role.def { background: #2563eb; } .ava .mk.role.atk { background: #ffc93c; color: #2a1700; } .ava .mk.role.take { background: #e11d48; } .ava .mk.role.done { background: #16a34a; }
+.ava .mk.role.def { background: #2563eb; } .ava .mk.role.atk { background: #ffc93c; color: #2a1700; } .ava .mk.role.take { background: #e11d48; } .ava .mk.role.done, .ava .mk.role.free { background: #16a34a; } .ava .mk.role.lost { background: #e11d48; }
 .ava .cnt { position: absolute; z-index: 2; left: -7px; bottom: -5px; min-width: 21px; height: 21px; padding: 0 4px; border-radius: 11px; display: grid; place-items: center;
   font: 700 12px/1 var(--mono); color: #2a1700; background: #fff3d6; box-shadow: 0 0 0 2px #1e1510; text-shadow: none; }
 .ava .pen { position: absolute; z-index: 2; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 2px 7px 3px; border-radius: 9px; font: 700 11px/1 var(--mono); color: #ffe39a; background: #1e1510; box-shadow: 0 0 0 1px #ffc93c80; white-space: nowrap; text-shadow: none; }
@@ -60,7 +60,6 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .ofan.left .card + .card, .ofan.right .card + .card { margin-top: calc(var(--tw) * -.5); }
 .opp { position: absolute; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 9px; width: 92px; }
 .opp .name { max-width: 100%; padding: 2px 8px 3px; border-radius: 9px; background: #1e1510c4; font: 600 12px/1.25 var(--sans); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opp .outb { color: #ffb3c0; font-size: 10px; }
 .opp.partner .name { background: #14532dd9; }
 .opp.top { top: calc(5px + var(--sys-t)); right: calc(50% + var(--tw) * var(--fan) + 2px); }
 .opp.left, .opp.right { top: max(25%, calc(56px + var(--safe-t))); }
@@ -130,6 +129,7 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .dealsum .tm { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
 .dealsum .tm .st { grid-column: 1; } .dealsum .tm .sum { grid-column: 2; grid-row: 1 / 3; align-self: center; font: 700 22px/1 var(--mono); color: #ffc93c; }
 .dealsum .tm + .tm { border-top: 1px solid #f5dfc826; padding-top: 5px; margin-top: 1px; }
+html.low .dealsum { padding: 4px 8px 7px; } html.low .dealsum .st { padding: 1px 7px 1px 3px; } html.low .dealsum .ava { width: 24px; height: 24px; }
 
 /* ---------- o'zim ---------- */
 .me { position: absolute; z-index: 5; left: calc(12px + var(--safe-l)); bottom: calc(11px + var(--safe-b)); display: flex; align-items: center; gap: 10px; }

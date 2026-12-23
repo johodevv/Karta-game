@@ -947,6 +947,7 @@
       if (!S.over) { S.over = true; gameOver(tbl); }
       // Bank biroz keyin, alohida holatda bo'linadi: tangalar shunda uchadi.
       if (tbl.result && !S.paid) { S.paid = true; payday(tbl); }
+      if (prev && prev.stage === "finished" && tbl.seats.some((s, i) => s && !s.bot && i !== tbl.you && s.ready && prev.seats[i] && !prev.seats[i].ready)) { sfx("call"); haptic("medium"); }
     } else {
       S.over = S.paid = false;
       if (S.modal && S.modal.kind === "result") S.modal = null;
@@ -977,6 +978,7 @@
   function gameOver(tbl) {
     S.modal = { kind: "result", at: performance.now() };
     S.chatOpen = false;
+    document.querySelectorAll(".fx-pop").forEach((x) => x.remove());
     store.set("games", (store.get("games") || 0) + 1);
     const won = outcome(tbl) === "win";
     haptic(won ? "success" : "medium");
@@ -1553,18 +1555,18 @@
     const s = tbl.seats[i];
     const k = Math.min(counts, 8);
     const fan = k ? `<div class="ofan ${pos}" data-key="f${i}" data-fan="${i}">${`<i class="card back"></i>`.repeat(k)}</div>` : "";
-    const think = tbl.stage === "playing" && (tbl.pending || []).includes(i) ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
+    const think = tbl.stage === "playing" && (tbl.pending || []).includes(i) && (s.bot || s.connected) ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
     const marks = (meta.partner ? `<span class="mk ok" title="${esc(t("partner"))}">${ART.icon("hands")}</span>` : "")
-      + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.role)
+      + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
       + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + think;
     return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-key="s${i}" data-seat="${i}" data-n="${counts}" data-act="seat" data-v="${i}">${avatar(tbl, i, meta.out ? "gone" : "", marks)}
-      <div class="name">${meta.out ? `<b class="outb">${esc(t("out"))}</b> ` : ""}${esc(nick(s.name, 11))}</div></div>`;
+      <div class="name">${esc(nick(s.name, 11))}</div></div>`;
   }
-  // Durak: kim hujumda, kim himoyada — so'z emas, belgi.
+  // Kim hujumda, kim himoyada, kim o'yindan chiqdi — so'z emas, belgi.
   function roleMark(role) {
     if (!role) return "";
-    const ico = { def: "shield", atk: "sword", take: "down", done: "check" }[role];
-    return `<span class="mk role ${role}" title="${esc(t({ def: "role_defend", atk: "role_attack", take: "role_taking", done: "d_bito" }[role]))}">${ART.icon(ico)}</span>`;
+    const ico = { def: "shield", atk: "sword", take: "down", done: "check", free: "check", lost: "close" }[role];
+    return `<span class="mk role ${role}" title="${esc(t({ def: "role_defend", atk: "role_attack", take: "role_taking", done: "d_bito", free: "out", lost: "out" }[role]))}">${ART.icon(ico)}</span>`;
   }
 
   // ---------- stol geometriyasi ----------
@@ -1580,7 +1582,7 @@
     const G = box(g), F = box(g.querySelector(".felt")), H = box(g.querySelector(".hand")), M = g.querySelector(".me") ? box(g.querySelector(".me")) : { l: 0, t: G.b, r: 0, b: G.b };
     const side = box(g.querySelector(".side"));
     const obst = [...g.querySelectorAll(".opp .ava, .opp .name, .ofan, .g-corner > *, .say")].map(box).filter((r) => r.r > r.l);
-    obst.push(M, { l: side.l, r: side.r, t: G.b - 118, b: G.b });
+    obst.push(M, { l: side.l, r: side.r, t: G.b - (document.documentElement.classList.contains("low") ? 130 : 118), b: G.b });
     S.geo = { key, cx: (F.l + F.r) / 2, cy: (F.t + F.b) / 2, t: F.t - 6, b: F.b, obst, hw: H.r - H.l };
     return true;
   }
@@ -2252,8 +2254,10 @@
     const ready = humans.filter((s) => s.ready).length;
     const meReady = you != null && tbl.seats[you] && tbl.seats[you].ready;
     const poor = tbl.stake > balance() && !meReady;
+    // Raqib revanshga tayyor bo'lsa uning yuzi tugmada ko'rinadi.
+    const eager = meReady ? [] : tbl.seats.filter((s, i) => s && !s.bot && i !== you && s.ready);
     const again = poor ? `<button class="btn gold big" data-act="leave-tasks">${esc(t("get_coins"))}</button>`
-      : `<button class="btn green big" data-act="ready" ${meReady ? "disabled" : ""}>${meReady && humans.length > 1 ? esc(t("ready_n", { n: ready, m: humans.length })) : I("refresh") + esc(t("play_again"))}${tbl.stake && !meReady ? ` · <i class="coin"></i>${short(tbl.stake)}` : ""}</button>`;
+      : `<button class="btn green big ${eager.length ? "eager" : ""}" data-act="ready" ${meReady ? "disabled" : ""}>${meReady && humans.length > 1 ? esc(t("ready_n", { n: ready, m: humans.length })) : (eager.length ? `<span class="faces">${eager.map((s) => face(s, "xs")).join("")}</span>` : I("refresh")) + esc(t("play_again"))}${tbl.stake && !meReady ? ` · <i class="coin"></i>${short(tbl.stake)}` : ""}</button>`;
     return `<div class="two"><div>${hero}${facts.length ? `<div class="facts">${facts.join("")}</div>` : ""}</div><div><div class="standings">${rows}</div>${duel}</div></div>
       <div class="btns"><button class="btn ghost big sq" data-act="leave-yes" aria-label="${esc(t("home"))}">${I("home")}</button>
         ${end === "win" ? `<button class="btn gold big" data-act="share-win">${I("share")}${esc(t("share_win"))}</button>` : ""}${again}</div>`;
