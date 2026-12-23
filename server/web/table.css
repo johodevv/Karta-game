@@ -147,7 +147,7 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .side .btn.big { min-height: 48px; font-size: 17px; border-radius: 16px; padding: 4px 10px; line-height: 1.1; }
 .status { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 12px; border-radius: 16px; font: 700 12.5px/1.15 var(--sans); color: #fff; white-space: nowrap; background: #1e1510d9; }
 .status.mine { background: linear-gradient(#34d368, #16a34a); box-shadow: 0 0 0 1px #d1fae5a6, 0 4px 16px #22c55e80; }
-.status .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #fff; animation: blink 1s infinite; }
+.status .pulse { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #fff; animation: blink 1s infinite; }
 .status b { font: 700 15px/1 var(--mono); min-width: 18px; text-align: right; }
 .status b:empty { display: none; }
 @keyframes blink { 50% { opacity: .2; } }
@@ -185,11 +185,12 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 @keyframes tapHint { 0%, 100% { transform: translate(var(--x, 0px), 12px); } 45% { transform: translate(var(--x, 0px), 0) scale(.9); } 60% { transform: translate(var(--x, 0px), 0) scale(.9); } }
 
 /* ---------- suhbat: tayyor gaplar va smayllar ---------- */
-.chatp { position: absolute; z-index: 20; left: calc(50% - min(220px, 46 * var(--vw))); bottom: calc(var(--ch) * .78 + 10px + var(--safe-b)); width: min(440px, calc(92 * var(--vw))); max-height: calc(100% - var(--ch) * .78 - 18px - var(--sys-t)); overflow-y: auto; scrollbar-width: none; padding: 9px; display: flex; flex-direction: column; gap: 8px; animation: pop .16s ease-out; }
+.chatp { position: absolute; z-index: 20; left: calc(50% - min(237px, 50 * var(--vw) - 100px)); bottom: calc(var(--ch) * .78 + 10px + var(--safe-b)); width: min(474px, calc(100 * var(--vw) - 200px)); max-height: calc(100% - var(--ch) * .78 - 18px - var(--sys-t)); overflow-y: auto; scrollbar-width: none; padding: 9px; display: flex; flex-direction: column; gap: 8px; animation: pop .16s ease-out; }
+html.port .chatp { left: calc(4 * var(--vw)); width: calc(92 * var(--vw)); }
 .chatp .emo { display: flex; justify-content: space-between; gap: 2px; }
 .chatp .emo button { flex: 1; font-size: 25px; line-height: 1; height: 40px; transition: transform .1s; } .chatp .emo button:active { transform: scale(1.25); }
 .chatp .phr { display: grid; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 6px; }
-.chatp .phr button { min-height: 34px; padding: 3px 5px; border-radius: 11px; background: var(--cell); border: 1px solid var(--line2); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatp .phr button { min-height: 34px; padding: 3px 2px; border-radius: 11px; background: var(--cell); border: 1px solid var(--line2); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chatp .inline { flex-wrap: nowrap; }
 
 /* ---------- xabar pufagi ---------- */
@@ -213,7 +214,7 @@ html.port .side { bottom: calc(var(--ch) * .8 + 14px); }
 html.port .me { bottom: calc(var(--ch) * .8 + 14px); }
 html.port .say { bottom: calc(var(--ch) * .8 + 26px + var(--av)); }
 html.port .felt { bottom: calc(var(--ch) * .8 + 90px); }
-@media (prefers-reduced-motion: reduce) { .status .dot, .think i, .pair.target .a { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .status .pulse, .think i, .pair.target .a { animation: none !important; } }
 
 /* ---------- effektlar qatlami (fx.js) ---------- */
 #fx { position: fixed; inset: 0; z-index: 80; pointer-events: none; overflow: hidden; }
