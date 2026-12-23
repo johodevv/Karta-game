@@ -74,6 +74,8 @@ Server tanga daftarini shu bazada yuritadi (`DATABASE_URL`, pooler manzil). Migr
 
 Jadvallar: `players`, `wallets`, `ledger` (har yozuv noyob kalit bilan, aynan bir marta), `escrows` (muzlatilgan tikishlar). Stollar xotirada; server yangilanganda (SIGTERM) `saved_tables` orqali yangi nusxaga o‘tadi, tikishlar muzlagancha qoladi. Yangi nusxa kutib turmagan bo‘lsa (`table_heirs`) tikishlar darhol qaytadi; server qulab tushgan bo‘lsa keyingi ishga tushishdan 2 daqiqa o‘tib qaytariladi.
 
+Bepul reja chegarasi ([hujjat](https://neon.com/docs/introduction/plans)): loyihaga oyiga 100 CU-soat, ya’ni 0,25 CU bilan 400 soat; tugasa baza keyingi oygacha to‘xtaydi. Baza 5 daqiqa so‘rovsiz qolsa uxlaydi va hisoblanmaydi, shuning uchun server uni bekorga bezovta qilmaydi: fon vazifalari bazaga faqat kerak paytda murojaat qiladi. 2026-12-23 holati: 3,25 kunda 6 CU-soat, oyiga ~56. O‘yinchilar kechayu kunduz kiradigan bo‘lsa oyiga 180 CU-soat kerak bo‘ladi: unda Launch rejasi (ishlatilganiga to‘lanadi, 0,106 $/CU-soat, ko‘pi bilan ~19 $/oy). Sarf Neon konsolidagi Projects sahifasida ko‘rinadi.
+
 Tekshirish: `select sum(balance) from wallets` + muzlatilgan + komissiya = berilgan bonuslar yig‘indisi (`Bank::audit`).
 
 ## Redis

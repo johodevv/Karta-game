@@ -6,7 +6,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 
 | Fayl | Vazifa |
 |---|---|
-| `index.html` | Sahifa skeleti va jonli ochilish ekrani (dastur yuklanguncha ham ko‘rinadi). Telegram skripti o‘z serverimizdan olinadi (`telegram-web-app.js`). Birinchi skript himoya: fayllardan biri kelmay qolsa aloqa qaytishi bilan sahifa o‘zi qayta ochiladi (ko‘pi bilan 3 marta) |
+| `index.html` | Sahifa skeleti va jonli ochilish ekrani (dastur yuklanguncha ham ko‘rinadi). Telegram skripti o‘z serverimizdan olinadi (`telegram-web-app.js`). Birinchi skript himoya: fayllardan biri kelmay qolsa aloqa qaytishi bilan sahifa o‘zi qayta ochiladi (ko‘pi bilan 3 marta). Shu yerning o‘zida `api/config` so‘raladi (`KX_CFG`): bot nomi erta keladi, server esa bazani uyg‘otib turadi |
 | `table.css` | O‘yin stoli uslubi. Harakatlar faqat `transform` va `opacity` bilan, xira shisha yo‘q: kadrlar uzilmaydi |
 | `dom.js` | Ekranni boshidan chizmasdan yangilash: yangi HTML oldingisi bilan solishtiriladi, sahifada faqat o‘zgargan joylar almashadi (`data-key`, `data-live`) |
 | `flow.js` | O‘yin ritmi: serverning bitta xabari haqiqiy stoldagidek qadamlarga bo‘linadi (karta tushdi, kim nima bilan kesgani ko‘rinib turdi, g‘olib yig‘di, dastadan to‘ldirildi). Vaqtlar serverdagi `Timing` bilan bir xil bo‘lishi shart |
@@ -62,9 +62,11 @@ Tugmalar:
 - Ulanish uzilsa darhol, keyin 0,4 soniyadan 12 soniyagacha oraliq bilan qayta ulanadi va oxirgi stolga qaytadi (stol kodi `localStorage` da). Ilova qayta ochilganda ham shunday.
 - 1,2 soniyadan qisqa uzilish ko‘rsatilmaydi (server yangilanganda shunday bo‘ladi). Shu paytda bosilgan karta qo‘ldan chiqib kutadi va ulanish bilan yuboriladi, boshqa tugmalar 10 soniyagacha navbatda turadi.
 - Jim uzilgan aloqa ham seziladi: o‘yinda 6 soniya xabar bo‘lmasa `ping` yuboriladi, 4 soniyada javob kelmasa ulanish yangilanadi. Yo‘lda qolgan yurish shu `req` bilan qayta yuboriladi (server bitta yurishni ikki marta bajarmaydi).
+- Ismlar kesilmaydi: eni shriftning o‘zida o‘lchanadi (`sized`, `--em`), CSS harfni joyga qarab biroz kichraytiradi (`--room` yoki `.fitc` ustuni).
 - Navbat kutayotganda karta oldindan tanlansa, yurish kelganda mos kelmagani o‘zi tushadi (`playableSel`).
 - Telefon ekraniga belgi (`addToHomeScreen`, Telegram 8.0): Vazifalarda turadi, uchinchi o‘yindan keyin bosh sahifada bir marta taklif qilinadi. Qo‘yilgani `homeScreenAdded` hodisasidan yoki `checkHomeScreenStatus` dan bilinadi.
 - Taklif: havoladagi `startapp=join_KOD` (server `welcome.invite` da qaytaradi) yoki `?join=KOD`. Turnir: `startapp=tour_ID` (`welcome.tour`) yoki `?tour=ID`.
+- Bot nomi (`api/config`) `localStorage` da ham turadi (`kx.cfg`). Kelmay qolgan yoki server hali bilmagan bo‘lsa kirishda yana so‘raladi: busiz taklif havolasi Telegram’da ochilmaydi.
 - Taklif havolasi: `MINI_APP_NAME` bo‘lsa `https://t.me/<bot>/<nom>?startapp=join_KOD`, bo‘lmasa `https://t.me/<bot>?start=join_KOD` (bot «Stolga qo‘shilish» tugmasini yuboradi).
 - Telegram imkoniyatlari: orqaga tugmasi, tebranish (haptic), o‘yin paytida yopishdan oldin so‘rash, sarlavha rangi, pastga surib yopishni o‘chirish.
 

@@ -39,8 +39,11 @@ pub struct AppState {
     pub web: Option<String>,
     /// Telegram skripti nusxasi (`/telegram-web-app.js`).
     pub web_app_js: Arc<WebAppJs>,
-    /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (Telegram'ga har safar so'ramaslik uchun).
+    /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (qachongacha hisobga olinadi):
+    /// Telegram'dan har safar so'ralmaydi.
     pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
+    /// Kirishda a'zolikni oldindan tekshirish: bir vaqtda shuncha odam uchun.
+    pub precheck: Arc<tokio::sync::Semaphore>,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -73,6 +76,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         web: config.static_dir.as_deref().and_then(web_version),
         web_app_js: Default::default(),
         members: Default::default(),
+        precheck: Arc::new(tokio::sync::Semaphore::new(4)),
     })
 }
 
@@ -92,8 +96,10 @@ async fn health(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
     }))
 }
 
-/// Mini App uchun ochiq sozlama: taklif havolasini yasashga bot nomi kerak.
+/// Mini App uchun ochiq sozlama: taklif havolasini yasashga bot nomi kerak. Sahifa ochilishi bilan
+/// so'raladi, shuning uchun bazani ham shu uyg'otadi (holat tekshiruvi `/health` esa uyg'otmaydi).
 async fn client_config(State(app): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    app.bank.wake();
     let tg = app.telegram.as_ref();
     Json(json!({
         "bot": tg.and_then(|t| t.username()),

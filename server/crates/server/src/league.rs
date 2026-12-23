@@ -182,15 +182,25 @@ pub(crate) struct MemLeague {
     closed: Vec<i32>,
 }
 
-/// Fon vazifasi: har 10 daqiqada tugagan mavsumlarni yopadi.
+/// Fon vazifasi: tugagan mavsumlarni yopadi. Bazaga faqat server ishga tushganda va mavsum almashganda
+/// murojaat qilinadi: har 10 daqiqada so'ralsa Neon hech qachon uxlamaydi va bepul limiti oy oxirigacha yetmaydi.
 pub async fn season_worker(bank: Bank) {
     let mut every = tokio::time::interval(std::time::Duration::from_secs(600));
+    let mut closed_before = 0;
     loop {
         every.tick().await;
         let now = crate::bank::unix_now() as u64;
+        let (season, _) = season_at(now);
+        if season == closed_before {
+            continue;
+        }
         match bank.close_seasons(now).await {
-            Ok(r) if !r.is_empty() => tracing::info!(rewards = r.len(), "mavsum mukofotlari berildi"),
-            Ok(_) => {}
+            Ok(r) => {
+                closed_before = season;
+                if !r.is_empty() {
+                    tracing::info!(rewards = r.len(), "mavsum mukofotlari berildi");
+                }
+            }
             Err(e) => tracing::warn!(error = ?e, "mavsumni yopib bo'lmadi"),
         }
     }

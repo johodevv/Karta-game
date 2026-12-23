@@ -25,7 +25,19 @@ async fn fake_telegram(calls: Calls) -> String {
         Json(body): Json<Value>,
     ) -> Json<Value> {
         assert_eq!(bot, "bot123:TEST", "token yo'lda bo'lishi kerak");
-        calls.lock().unwrap().push((method.clone(), body.clone()));
+        let same = {
+            let mut calls = calls.lock().unwrap();
+            calls.push((method.clone(), body.clone()));
+            calls.iter().filter(|(m, b)| *m == method && b["user_id"] == body["user_id"]).count()
+        };
+        // Osilib qolgan aloqa: -70 haqidagi dastlabki ikki savolga, -80 ga yozilgan xabarga va «OSILGAN»
+        // rasmli taklifga javob kelmaydi.
+        let hangs = (body["user_id"] == -70 && same <= 2)
+            || body["chat_id"] == -80
+            || body["result"]["caption"].as_str().is_some_and(|c| c.contains("OSILGAN"));
+        if hangs {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
         let result = match method.as_str() {
             "getMe" => json!({"id": 123, "username": "KartaXonaTestBot"}),
             // Soxta kanallar: @kanal_test (bot admin), @begona (bot oddiy a'zo).
@@ -42,7 +54,7 @@ async fn fake_telegram(calls: Calls) -> String {
                 let status = match (chat, user) {
                     (-100777, 123) => "administrator",
                     (-100888, 123) => "member",
-                    (_, -1) => "member",
+                    (_, -1 | -70) => "member",
                     _ => "left",
                 };
                 json!({"status": status, "user": {"id": user}})
@@ -502,6 +514,7 @@ async fn friends_get_messages_from_the_bot() {
     for _ in 0..4 {
         state.social.game_over(&game).await;
     }
+    tokio::time::sleep(Duration::from_millis(200)).await; // xabar fonda ketadi
     let msgs: Vec<Value> =
         calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").skip(sent).map(|(_, b)| b.clone()).collect();
     assert_eq!(msgs.len(), 1, "faqat shart bajarilganda, bir marta");
@@ -515,4 +528,92 @@ async fn friends_get_messages_from_the_bot() {
     state.social.game_over(&left).await;
     let card = state.bank.player_card(-2, -1, "bura", 1).await.unwrap().unwrap();
     assert_eq!((card.games, card.wins, card.best), (5, 4, 4));
+}
+
+/// Telegram javob bermay osilib qolsa ham odam kutib qolmaydi: savol yangi ulanish bilan qayta so'raladi,
+/// xabarlar esa fonda ketadi.
+#[tokio::test]
+async fn slow_telegram_does_not_hold_players() {
+    use std::time::Instant;
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![-1],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let router = app::router(state, &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let within = |from: Instant, ms: u128, what: &str| {
+        let took = from.elapsed().as_millis();
+        assert!(took < ms, "{what}: {took} ms");
+    };
+
+    // Do'sti ilovada yo'q, unga ketayotgan «kirdi» xabari osilib qoldi: yangi o'yinchi baribir darhol kiradi.
+    drop(login(addr, 80).await);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (mut guest, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    let t = Instant::now();
+    send(&mut guest, json!({"type": "hello", "init_data": "dev:81:Vali", "start": "ref_-80"})).await;
+    assert_eq!(recv(&mut guest, "welcome").await["type"], "welcome");
+    within(t, 700, "kirish");
+    // Chaqiruv xabari ham osildi: chaqirgan odam stoldan bemalol chiqadi.
+    send(&mut guest, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "friends", "stake": 500}))
+        .await;
+    let code = recv(&mut guest, "state").await["table"]["code"].as_str().unwrap().to_string();
+    let t = Instant::now();
+    send(&mut guest, json!({"type": "call_friend", "player": -80, "code": code})).await;
+    send(&mut guest, json!({"type": "leave", "code": code})).await;
+    assert_eq!(recv(&mut guest, "left").await["type"], "left");
+    within(t, 700, "chiqish");
+    assert!(calls.lock().unwrap().iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == -80).count() >= 1);
+
+    // Majburiy kanal: a'zolik savoli osilib qolsa qayta so'raladi va stol ochiladi.
+    let (mut owner, _) = login(addr, 1).await;
+    send(&mut owner, json!({"type": "admin_add_channel", "chat": "@kanal_test", "reward": 1000})).await;
+    let id = recv(&mut owner, "admin").await["channels"][0]["id"].as_i64().unwrap();
+    let must = json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 1000, "required": true});
+    send(&mut owner, must).await;
+    assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);
+    let asked = |calls: &Calls| calls.lock().unwrap().iter().filter(|(_, b)| b["user_id"] == -70).count();
+    let member = async {
+        let (mut ws, _) = login(addr, 70).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(asked(&calls), 1, "a'zolik kirishda oldindan tekshiriladi");
+        let table = json!({"type": "create_table", "game": "bura", "mode": "bot", "players": 2});
+        let t = Instant::now();
+        send(&mut ws, table.clone()).await;
+        assert_eq!(recv(&mut ws, "state").await["type"], "state");
+        within(t, 4000, "stol ochish");
+        let n = asked(&calls);
+        let t = Instant::now();
+        send(&mut ws, table).await;
+        assert_eq!(recv(&mut ws, "state").await["type"], "state");
+        within(t, 500, "ikkinchi stol");
+        assert_eq!(asked(&calls), n, "tasdiqlangan a'zolik qayta so'ralmaydi");
+    };
+    // Rasmli taklif osildi: ilova voz kechguncha (5 soniya) oddiysi tayyor bo'ladi.
+    let share = async {
+        let (mut ws, _) = login(addr, 90).await;
+        let t = Instant::now();
+        send(&mut ws, json!({"type": "share_invite", "title": "a", "text": "OSILGAN", "button": "b", "pic": "win"}))
+            .await;
+        assert_eq!(recv(&mut ws, "share_ready").await["id"], "prep1");
+        within(t, 4800, "taklif");
+    };
+    tokio::join!(member, share);
 }

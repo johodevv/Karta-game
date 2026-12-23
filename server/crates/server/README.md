@@ -53,7 +53,7 @@ Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil i
 |---|---|
 | `GET /health` | `{"ok":true,"version":"0.1.0","tables":N}`. UptimeRobot va Render tekshiruvi uchun |
 | `GET /ws` | WebSocket |
-| `GET /api/config` | `{"bot":"KartaXonaBot","app":null}`: Mini App taklif havolasini yasash uchun. Maxfiy narsa yo‘q |
+| `GET /api/config` | `{"bot":"KartaXonaBot","app":null}`: Mini App taklif havolasini yasash uchun. Maxfiy narsa yo‘q. Sahifaning birinchi so‘rovi shu, server u bilan bo‘sh turganda uxlab qolgan bazani uyg‘otadi (`Bank::wake`); `/health` esa uyg‘otmaydi |
 | `GET /telegram-web-app.js` | Telegram skriptining o‘zimizdagi nusxasi (6 soatda bir yangilanadi, `ETag`). Nusxa hali olinmagan bo‘lsa `telegram.org` ga yo‘naltiradi (307) |
 | `POST /telegram/webhook` | Telegram yangilanishlari. `X-Telegram-Bot-Api-Secret-Token` sarlavhasi tekshiriladi, noto‘g‘ri bo‘lsa 401. Bot o‘chiq bo‘lsa 404 |
 | `GET /` | `STATIC_DIR` bo‘lsa Mini App, bo‘lmasa qisqa matn |
@@ -86,6 +86,12 @@ Shaxsiy chatdagi javoblar:
 | Boshqa matn | «Tugmani bosing» degan eslatma |
 
 Til Telegram’dagi `language_code` bo‘yicha: `ru` → rus, `uz` yoki noma’lum → o‘zbek, qolgani → ingliz. Xatolar jurnalga tokensiz yoziladi.
+
+Telegram ba’zan javob bermay osilib qoladi, odam esa kutmasligi kerak:
+
+- Odam javobini kutib turgan savollar (`getChatMember`, `getChat`) 2,5 soniyada javob bermasa yangi ulanish bilan qayta so‘raladi (`ask`). Taklif xabarining rasmlisi 3,2 soniyada chiqmasa rasmsizi tayyorlanadi, ikkalasi ilova kutadigan 5 soniyaga sig‘adi.
+- Xabar yuborish faqat Telegram’ga umuman yetib bormagan bo‘lsa takrorlanadi (`call`), aks holda odamga ikki marta borib qolardi.
+- Do‘stlar xabarlari va mukofot xabari fonda ketadi, chaqirish va ulashish ham alohida bajariladi (`aside`): shu paytda o‘yinchining yurishi, stoldan chiqishi yoki kirishi kutib turmaydi.
 
 Bot xabarlaridagi o‘yinchi ismi `plain_name` dan o‘tadi: `@nom`, sayt manzili yoki `#teg` ko‘rinishidagi ismlar bosiladigan reklama havolasiga aylanmaydi.
 
@@ -273,7 +279,7 @@ Pauzalar (`Timing`, mijozdagi `web/flow.js` bilan bir xil bo‘lishi shart): bot
 
 - Egalar `ADMIN_IDS` dan; ular adminlarni qo‘shadi va olib tashlaydi (`admins` jadvali). Egani panel orqali o‘chirib bo‘lmaydi.
 - Statistika: o‘yinchilar (jami, yangi, faol), o‘yinlar (`games` jadvali, har tugagan o‘yin), tangalar (hamyonlarda, muzlatilgan, komissiya, berilgan bonuslar), obunalar, hozir onlayn va ochiq stollar.
-- Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi. Admin kanalni «Majburiy» qilsa (`channels.required`), o‘yinchi stol ochish, bo‘sh stolga o‘tirish va turnirga yozilishdan oldin unga a’zo bo‘lishi kerak (`must_join`). Tasdiqlangan a’zolik 15 daqiqa eslab qolinadi; Telegram xato bersa o‘yinchi to‘xtatilmaydi; egalar (`ADMIN_IDS`) va boshlangan o‘yinga qaytish tekshirilmaydi.
+- Kanal va guruhlar (`channels`): admin manzil va mukofotni kiritadi, server `getChat` va `getChatMember` bilan tekshiradi. O‘yinchi «Tekshirish» bosganda bot uning a’zoligini tekshiradi; mukofot daftarga `task:<kanal>:<o‘yinchi>` kaliti bilan bir marta yoziladi. Admin kanalni «Majburiy» qilsa (`channels.required`), o‘yinchi stol ochish, bo‘sh stolga o‘tirish va turnirga yozilishdan oldin unga a’zo bo‘lishi kerak (`must_join`). A’zolik kirishda oldindan tekshirib qo‘yiladi (`missing_channels`), shuning uchun stol ochilganda Telegram kutilmaydi. Tasdig‘i 15 daqiqa eslab qolinadi; Telegram xato bersa o‘yinchi to‘xtatilmaydi va bir daqiqadan keyin qayta tekshiriladi; egalar (`ADMIN_IDS`) va boshlangan o‘yinga qaytish tekshirilmaydi.
 
 ## Liga (`src/league.rs`)
 
@@ -282,7 +288,7 @@ Pauzalar (`Timing`, mijozdagi `web/flow.js` bilan bir xil bo‘lishi shart): bot
 - Bir juftlik kuniga 5 o‘yingacha hisoblanadi (o‘zaro reyting oshirishga qarshi).
 - Ligalar: Bronza <1100, Kumush <1200, Oltin <1300, Platina <1400, Olmos <1550, Usta 1550+.
 - Mavsum 28 kun (birinchisi 2026-12-21 dushanba, UTC). Oxirida kamida 5 o‘yin o‘ynaganlarga liga mukofoti: 0 / 1000 / 2500 / 5000 / 10000 / 20000, eng yaxshi uchtalikka yana 10000 / 5000 / 2500. Mukofot kaliti `season:<mavsum>:<o‘yin>:<o‘yinchi>`, bir marta.
-- Keyingi mavsum `1000 + (reyting − 1000) / 2` dan boshlanadi. Tekshiruvchi har 10 daqiqada oxirgi 3 mavsumni yopadi.
+- Keyingi mavsum `1000 + (reyting − 1000) / 2` dan boshlanadi. Oxirgi 3 mavsum server ishga tushganda va mavsum almashganda yopiladi (`season_worker`), oradagi vaqtda baza bezovta qilinmaydi.
 
 ## Turnirlar (`src/tour.rs`)
 
@@ -344,6 +350,7 @@ Testlar:
 - `tests/bank.rs` va `src/friends.rs` (do‘stlar) — taklif bir marta yozilishi, ikkala tomonga mukofot, bosqichlar, haftalik reyting, o‘zaro hisob.
 - `tests/static_cache.rs` — kesh qoidalari va Telegram skriptining o‘zimizdagi nusxasi (`ETag`, 304, nusxa yo‘qligida 307).
 - `tests/telegram.rs` (kanallar) — soxta Bot API bilan: bot admin bo‘lmagan kanal rad etiladi, a’zo mukofot oladi, a’zo bo‘lmagan `not_member`.
+- `tests/telegram.rs` (osilgan aloqa) — soxta Bot API javob bermay turganda: kirish va stoldan chiqish kutmaydi, stol ochish va taklif 4–5 soniyadan oshmaydi, a’zolik bir marta so‘raladi.
 - `tests/telegram.rs` — soxta Bot API serveri bilan: sozlash chaqiruvlari tartibi, webhook manzili va maxfiy kaliti, `/api/config`, noto‘g‘ri kalitga 401, `/start join_KOD` javobidagi Mini App havolasi; token yo‘q bo‘lsa webhook o‘chiq.
 
 Mini App’ni mahalliy ko‘rish:

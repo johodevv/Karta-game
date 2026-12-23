@@ -191,6 +191,8 @@ pub struct Bank {
     instance: Arc<str>,
     /// Server o'chmoqda: yangi tikish qabul qilinmaydi.
     closing: Arc<AtomicBool>,
+    /// Baza hozir uyg'otilyapti (`wake`).
+    waking: Arc<AtomicBool>,
 }
 
 /// Jadvallar nega tayyor bo'lmadi.
@@ -235,7 +237,11 @@ fn new_instance() -> Arc<str> {
 impl Bank {
     /// Xotiradagi daftar: server qayta ishga tushsa balanslar yo'qoladi.
     pub fn memory() -> Bank {
-        Bank { store: Store::Memory(Arc::default()), instance: new_instance(), closing: Arc::default() }
+        Bank::with(Store::Memory(Arc::default()))
+    }
+
+    fn with(store: Store) -> Bank {
+        Bank { store, instance: new_instance(), closing: Arc::default(), waking: Arc::default() }
     }
 
     /// PostgreSQL daftari. Ulanish dangasa: baza keyinroq tayyor bo'lsa ham
@@ -247,7 +253,7 @@ impl Bank {
             .acquire_timeout(Duration::from_secs(10))
             .idle_timeout(Duration::from_secs(240))
             .connect_lazy_with(opts);
-        Ok(Bank { store: Store::Pg(pool), instance: new_instance(), closing: Arc::default() })
+        Ok(Bank::with(Store::Pg(pool)))
     }
 
     pub fn is_persistent(&self) -> bool {
@@ -271,7 +277,20 @@ impl Bank {
     /// Xuddi shu daftar bilan ishlaydigan boshqa server nusxasi (yangilanish sinovi uchun).
     #[doc(hidden)]
     pub fn peer(&self) -> Bank {
-        Bank { store: self.store.clone(), instance: new_instance(), closing: Arc::default() }
+        Bank::with(self.store.clone())
+    }
+
+    /// Ilova ochilyapti: bo'sh turganda uxlab qolgan baza (Neon) odam kirguncha uyg'onib bo'ladi.
+    pub fn wake(&self) {
+        let Store::Pg(pool) = &self.store else { return };
+        if self.waking.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (pool, waking) = (pool.clone(), Arc::clone(&self.waking));
+        tokio::spawn(async move {
+            let _ = sqlx::query("select 1").execute(&pool).await;
+            waking.store(false, Ordering::Release);
+        });
     }
 
     /// Migratsiyalarni bajarish. Neon'ning pooler manzili sessiya qulfini

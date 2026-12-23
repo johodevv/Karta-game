@@ -205,15 +205,16 @@ pub async fn hand_over(registry: &Registry, bank: &Bank) {
 }
 
 /// Server ishga tushdi: eski nusxa qoldirgan stollar yig'ib olinadi. Avval har soniyada; eski nusxa
-/// kutilganidan kech o'chsa ham stol va tikish qolib ketmasligi uchun keyin ham ora-orada qaraladi.
+/// kutilganidan kech o'chsa ham stol va tikish qolib ketmasligi uchun yana bir soat ora-orada qaraladi.
+/// Undan keyin to'xtaydi: bo'sh turgan baza bekorga uyg'otilmaydi.
 pub async fn take_over(registry: Arc<Registry>, bank: Bank) {
     let start = Instant::now();
     let mut wait = POLL;
-    while !bank.is_closing() {
+    while !bank.is_closing() && wait < Duration::from_secs(3600) {
         registry.revive(None).await;
         sleep(wait).await;
         if start.elapsed() > WATCH {
-            wait = (wait * 2).clamp(Duration::from_secs(60), Duration::from_secs(6 * 3600));
+            wait = (wait * 2).max(Duration::from_secs(60));
         }
     }
 }

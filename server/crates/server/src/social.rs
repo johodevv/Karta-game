@@ -198,10 +198,14 @@ impl Social {
             _ => return,
         };
         let (text, button) = text(lang);
-        let link = Start { friends: true, ..Start::default() };
-        if let Err(e) = tg.send_app_message(player, &text, button, &link).await {
-            tracing::debug!(error = %e, "do'stlar xabari yuborilmadi");
-        }
+        let tg = Arc::clone(tg);
+        // Telegram sekin bo'lsa ham hech kim kutmaydi: na kirayotgan yangi do'st, na o'yini tugagan stol.
+        tokio::spawn(async move {
+            let link = Start { friends: true, ..Start::default() };
+            if let Err(e) = tg.send_app_message(player, &text, button, &link).await {
+                tracing::debug!(error = %e, "do'stlar xabari yuborilmadi");
+            }
+        });
     }
 
     /// Do'stni stolga chaqirish. Qaytadi: `online`, `telegram` yoki `no`.

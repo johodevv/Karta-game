@@ -1,6 +1,7 @@
 //! WebSocket ulanishi: kirish, xabarlarni o'qish va stol aktorlariga uzatish.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,6 +9,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
@@ -152,6 +154,14 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     }
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     app.hub.add(&conn);
+    // Kanal a'zoligi oldindan tekshirib qo'yiladi: «Stol ochish» bosilganda Telegram javobi kutilmaydi.
+    if let Ok(slot) = Arc::clone(&app.precheck).try_acquire_owned() {
+        let app = Arc::clone(&app);
+        tokio::spawn(async move {
+            let _ = missing_channels(&app, player.id).await;
+            drop(slot);
+        });
+    }
 
     // 3. O'quvchi sikl.
     let mut joined: HashMap<String, mpsc::Sender<TableCmd>> = HashMap::new();
@@ -201,10 +211,10 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     }
     app.online.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     app.hub.remove(&conn);
+    tracing::debug!(player = conn.player_id, "uzildi");
     drop(conn);
     drop(tx);
     writer.abort();
-    tracing::debug!(player = player.id, "uzildi");
 }
 
 /// Kirishda daftar javob bermadi: tayyor bo'lishi bilan balans o'zi yuboriladi.
@@ -256,8 +266,9 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
     })
 }
 
-/// A'zolik tasdig'i shuncha vaqt eslab qolinadi.
+/// A'zolik tasdig'i shuncha vaqt eslab qolinadi; Telegram javob bermagan bo'lsa qisqaroq.
 const MEMBER_TTL: Duration = Duration::from_secs(15 * 60);
+const UNSURE_TTL: Duration = Duration::from_secs(60);
 
 /// `id` o'yinchisining kartochkasi (`viewer` uchun).
 async fn card(
@@ -280,23 +291,22 @@ async fn card(
     Ok(())
 }
 
-/// Majburiy kanal va guruhlar: o'yinchi hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
-/// Telegram javob bermasa (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi.
-async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
-    let Some(tg) = app.telegram.as_ref() else { return Ok(()) };
-    if app.owners.contains(&pid) {
-        return Ok(());
-    }
-    if app.members.lock().expect("qulf").get(&pid).is_some_and(|t| t.elapsed() < MEMBER_TTL) {
-        return Ok(());
+/// Majburiy kanal va guruhlardan o'yinchi hali a'zo bo'lmaganlari. Telegram javob bermasa
+/// (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi.
+async fn missing_channels(app: &AppState, pid: i64) -> Result<Vec<crate::admin::Task>, ApiError> {
+    let Some(tg) = app.telegram.as_ref() else { return Ok(Vec::new()) };
+    let sure = |until: &std::time::Instant| *until > std::time::Instant::now();
+    if app.owners.contains(&pid) || app.members.lock().expect("qulf").get(&pid).is_some_and(sure) {
+        return Ok(Vec::new());
     }
     let list = app.bank.required_channels().await?;
     if list.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    let mut missing = Vec::new();
-    for ch in list {
-        match tg.is_member(ch.chat_id, pid).await {
+    let answers = join_all(list.iter().map(|ch| tg.is_member(ch.chat_id, pid))).await;
+    let (mut missing, mut keep) = (Vec::new(), MEMBER_TTL);
+    for (ch, answer) in list.into_iter().zip(answers) {
+        match answer {
             Ok(true) => {}
             Ok(false) => missing.push(crate::admin::Task {
                 id: ch.id,
@@ -306,17 +316,41 @@ async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError
                 reward: ch.reward,
                 done: false,
             }),
-            Err(e) => tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi"),
+            Err(e) => {
+                keep = UNSURE_TTL;
+                tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi");
+            }
         }
     }
     if missing.is_empty() {
         let mut m = app.members.lock().expect("qulf");
-        m.retain(|_, t| t.elapsed() < MEMBER_TTL);
-        m.insert(pid, std::time::Instant::now());
+        m.retain(|_, until| sure(until));
+        m.insert(pid, std::time::Instant::now() + keep);
+    }
+    Ok(missing)
+}
+
+/// O'yinchi majburiy kanallarning hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
+async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
+    let missing = missing_channels(app, pid).await?;
+    if missing.is_empty() {
         return Ok(());
     }
     conn.send(&ServerMsg::MustJoin { channels: missing });
     Err(ApiError::new(ErrorCode::NotMember, "o'ynash uchun avval kanalga qo'shiling"))
+}
+
+/// Telegram javobini kutadigan ish alohida bajariladi: u sekinlashsa ham shu odamning yurishi yoki
+/// stoldan chiqishi kutib turmaydi.
+fn aside(app: &Arc<AppState>, conn: &Conn, work: impl Future<Output = Result<(), ApiError>> + Send + 'static) {
+    let (app, conn) = (Arc::clone(app), conn.clone());
+    tokio::spawn(async move {
+        if let Err(e) = work.await {
+            if !app.bank.is_closing() {
+                conn.send(&e.to_msg(None));
+            }
+        }
+    });
 }
 
 fn telegram_down() -> ApiError {
@@ -333,7 +367,7 @@ async fn join(tx: mpsc::Sender<TableCmd>, session: &Session, conn: &Conn) -> Res
 
 async fn handle(
     msg: ClientMsg,
-    app: &AppState,
+    app: &Arc<AppState>,
     session: &Session,
     conn: &Conn,
     joined: &mut HashMap<String, mpsc::Sender<TableCmd>>,
@@ -585,19 +619,21 @@ async fn handle(
             if title.is_empty() || text.is_empty() || button.is_empty() {
                 return Err(ApiError::new(ErrorCode::BadRequest, "taklif matni bo'sh"));
             }
-            let pic = pic.as_deref().filter(|p| crate::telegram::SHARE_PICS.contains(p));
-            let invite = crate::telegram::Invite { title: &title, text: &text, button: &button, link: &link, pic };
-            let id = match app.telegram.as_ref() {
-                Some(tg) => match tg.prepare_invite(pid, &invite).await {
-                    Ok(id) => Some(id),
-                    Err(e) => {
-                        tracing::warn!(error = %e, "taklif xabari tayyorlanmadi");
-                        None
-                    }
-                },
-                None => None,
+            let Some(tg) = app.telegram.clone() else {
+                conn.send(&ServerMsg::ShareReady { id: None });
+                return Ok(());
             };
-            conn.send(&ServerMsg::ShareReady { id });
+            let me = conn.clone();
+            aside(app, conn, async move {
+                let pic = pic.as_deref().filter(|p| crate::telegram::SHARE_PICS.contains(p));
+                let invite = crate::telegram::Invite { title: &title, text: &text, button: &button, link: &link, pic };
+                let id = tg.prepare_invite(pid, &invite).await;
+                if let Err(e) = &id {
+                    tracing::warn!(error = %e, "taklif xabari tayyorlanmadi");
+                }
+                me.send(&ServerMsg::ShareReady { id: id.ok() });
+                Ok(())
+            });
             Ok(())
         }
         ClientMsg::Friends => {
@@ -612,8 +648,12 @@ async fn handle(
             // Faqat o'zim o'tirgan, hali boshlanmagan stolga.
             table(joined, &code)?;
             let summary = app.registry.summary(&code).ok_or_else(closed)?;
-            let how = app.social.call(&session.player, player, &summary).await?;
-            conn.send(&ServerMsg::Called { player, how });
+            let (social, from, me) = (Arc::clone(&app.social), session.player.clone(), conn.clone());
+            aside(app, conn, async move {
+                let how = social.call(&from, player, &summary).await?;
+                me.send(&ServerMsg::Called { player, how });
+                Ok(())
+            });
             Ok(())
         }
         ClientMsg::SetCalls { on } => Ok(app.bank.set_calls(pid, on).await?),

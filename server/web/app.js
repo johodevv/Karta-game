@@ -210,7 +210,7 @@
     live: false,      // server shu ochilishda meni tanidi (ungacha bosh sahifa xotiradan chizilgan bo'lishi mumkin)
     conn: "connecting",
     authError: null,
-    config: { bot: null, app: null },
+    config: store.get("cfg") || { bot: null, app: null },
     table: null,
     leftCode: null,
     screen: "home",
@@ -455,6 +455,17 @@
     }
   }
 
+  // Bot nomi: taklif havolasi shundan yasaladi. Javob kelmay qolsa yoki server endigina yonib uni hali
+  // bilmasa kirishda yana so'raladi, bungacha oxirgi ma'lum nom ishlaydi.
+  function askConfig(asked) {
+    (asked || fetch("api/config").then((r) => (r.ok ? r.json() : {}))).then((c) => {
+      if (!c.bot) return;
+      S.config = { bot: c.bot, app: c.app || null };
+      store.set("cfg", S.config);
+      render();
+    }).catch(() => {});
+  }
+
   // Zal ochiq turganda yangi stollar o'zi chiqib turadi; bosh sahifada faqat ularning soni yangilanadi.
   let lobbyTick = 0;
   setInterval(() => {
@@ -518,6 +529,7 @@
         if (m.wallet || !S.wallet) setWallet(m.wallet);
         S.admin = m.admin || null;
         S.ref = m.ref || null;
+        if (!S.config.bot) askConfig();
         retry = authFails = 0;
         const first = !linkUsed;
         linkUsed = true;
@@ -836,7 +848,7 @@
 
   function bracketHtml(tr) {
     const total = tr.rounds.length;
-    const name = (id) => (id == null ? `<i class="muted">—</i>` : esc(tourName(tr, id)) + (id === S.me.id ? " ★" : ""));
+    const name = (id) => (id == null ? `<i class="muted">—</i>` : esc(nick(tourName(tr, id), 14)) + (id === S.me.id ? " ★" : ""));
     return `<div class="bracket">${tr.rounds.map((round, r) => `<div class="bcol"><div class="col-h">${esc(roundName(r, total))}</div>
       <div class="ms">${round.map((m) => `<div class="match ${m.code && m.winner == null ? "live" : ""}">
         ${[m.a, m.b].map((p) => `<div class="pl ${m.winner != null && p === m.winner ? "win" : m.winner != null && p != null ? "out" : ""}">${name(p)}</div>`).join("")}
@@ -1212,6 +1224,20 @@
   };
   // Tor joyda uzun ismning faqat birinchi so'zi (kesilgan yozuv chiqmasin).
   const nick = (name, max = 12) => { const s = String(name || "").trim(); return [...s].length <= max ? s : s.split(/\s+/)[0]; };
+  // Uzun ism kesilib qolmasin: eni shu shriftning o'zida o'lchanadi (`--em`), CSS harfni joyga qarab biroz kichraytiradi.
+  const ems = new Map();
+  let ruler = null;
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ems.clear());
+  const sized = (name) => {
+    if (!ems.has(name)) {
+      if (!ruler) {
+        ruler = document.createElement("canvas").getContext("2d");
+        ruler.font = `600 100px ${getComputedStyle(document.documentElement).getPropertyValue("--sans")}`;
+      }
+      ems.set(name, Math.max(1, ruler.measureText(name).width / 100 + 0.05).toFixed(2));
+    }
+    return ` style="--em:${ems.get(name)}"`;
+  };
   // Birinchi belgi: emoji bilan boshlangan ism ham buzilmaydi.
   const initial = (name) => esc(([...String(name || "").trim()][0] || "?").toUpperCase());
   const gameName = (g) => t(g === "durak" ? "durak" : "bura");
@@ -1496,7 +1522,7 @@
     const fan = ["AS", "KH", "QD"].map((c) => `<i style="background-image:url(${cardSrc(c)})"></i>`).join("");
     return `<div class="home">
       <div class="home-top">
-        <button class="who" data-act="profile" aria-label="${esc(t("profile"))}"><span class="lvring" style="--xp:${xpPart(p).toFixed(2)}">${face(S.me)}<em>${p ? p.level : 1}</em></span><span class="nm"><b>${esc(S.me.name)}</b></span></button>
+        <button class="who" data-act="profile" aria-label="${esc(t("profile"))}"><span class="lvring" style="--xp:${xpPart(p).toFixed(2)}">${face(S.me)}<em>${p ? p.level : 1}</em></span><span class="nm"><b>${esc(nick(S.me.name, 17))}</b></span></button>
         <div class="end">${balChip()}<button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="home-mid"><div class="hero">
@@ -1522,7 +1548,7 @@
       const n = Math.max(1, Math.min(4, Math.floor((KXV.h() / KXV.V.z - 200 - (S.ref ? 62 : 0)) / 44)));
       const me = list.findIndex((x) => x.me), all = list.map((x, i) => [x, i]);
       const show = me < n ? all.slice(0, n) : all.slice(0, n - 1).concat([all[me]]);
-      body = `<div class="sec">${esc(t("fr_week"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut">${esc(x.me ? t("you") : nick(x.name))}</b><span class="val">${x.points}</span></button>`).join("");
+      body = `<div class="sec">${esc(t("fr_week"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc"><i${sized(x.me ? t("you") : nick(x.name))}>${esc(x.me ? t("you") : nick(x.name))}</i></b><span class="val">${x.points}</span></button>`).join("");
     } else body = `<div class="pitch">${S.ref && KXV.h() < 400 ? "" : `<i class="art">${ART.big("gift")}</i>`}<span>${esc(t("fr_both"))}</span>${coin(refReward())}</div>`;
     return `<div class="panel side-fr">${S.ref ? refBox() : ""}${body}<button class="btn gold" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div>`;
   }
@@ -1619,7 +1645,7 @@
     const list = S.tasks;
     // Kanal vazifalari bo'lmasa bo'limning o'zi ham chiqmaydi.
     const subs = !list ? spin() : !list.length ? "" : `<div class="sec">${esc(t("subs_title"))}</div>` + list.map((x) => `<div class="row ${x.done ? "done" : ""}" data-key="k${x.id}">${Big(x.kind === "channel" ? "bolt" : "friends")}
-        <div class="grow"><b class="cut">${esc(x.title)}</b><small>${coin(x.reward)}</small></div>
+        <div class="grow"><b class="cut2">${esc(x.title)}</b><small>${coin(x.reward)}</small></div>
         ${x.done ? `<span class="badge green">✓</span>` : S.opened[x.id] ? `<button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("check"))}</button>` : `<button class="btn slim green" data-act="task-open" data-v="${x.id}" data-k="${esc(x.link)}">${esc(t("join_group"))}</button>`}</div>`).join("");
     const w = S.wallet;
     const gift = w ? `<button class="row ${w.daily_ready ? "hot" : ""}" data-act="daily">${Big("gift")}<div class="grow"><b>${esc(t("calendar"))}</b><small>${w.daily_ready ? esc(t("day_of", { n: w.daily_day })) : esc(t("in_t", { t: dailyLeft() }))}</small></div>
@@ -1719,7 +1745,8 @@
     // Sheriklikda bo'sh o'rinni bosib o'sha juftga o'tiladi (sanoq boshlanmaguncha).
     const counting = tbl.start_in_ms != null;
     const canMove = tbl.teams && tbl.you != null && !counting && !tbl.tour;
-    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, "pop-in")}<div class="nm">${esc(i === tbl.you ? t("you") : nick(s.name, 10))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
+    const called = (s, i) => i === tbl.you ? t("you") : nick(s.name, 10);
+    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, "pop-in")}<div class="nm"${sized(called(s, i))}>${esc(called(s, i))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
       : canMove ? `<button class="wseat free move" data-key="m${i}" data-act="move-seat" data-v="${i}"><div class="ava none"><span class="fc">+</span></div><div class="nm">${esc(t("move_here"))}</div></button>`
         : `<div class="wseat free" data-key="e${i}"><div class="ava none"><span class="fc">?</span></div><div class="nm">…</div></div>`;
     const seats = tbl.teams
@@ -1733,7 +1760,7 @@
       ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}`;
     const fr = tbl.tour || counting ? [] : friendList().slice().sort((a, b) => b.online - a.online || b.points - a.points).slice(0, 12);
     const side = tbl.tour ? `<i class="art-l">${ART.big("trophy")}</i><div class="center" data-tour-wait data-live>${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
-      : `${fr.length ? `<div class="callrow">${fr.map((x) => { const how = S.called[x.id]; return `<button class="fcall ${how ? "sent" : ""}" data-key="c${x.id}" data-act="call" data-v="${x.id}">${face(x, "", "", x.online)}<span class="cut">${esc(nick(x.name, 8))}</span><em>${esc(how === "…" ? "…" : how && how !== "no" ? "✓" : t("call"))}</em></button>`; }).join("")}</div>` : `<i class="art-l">${ART.big("friends")}</i>`}
+      : `${fr.length ? `<div class="callrow">${fr.map((x) => { const how = S.called[x.id]; return `<button class="fcall ${how ? "sent" : ""}" data-key="c${x.id}" data-act="call" data-v="${x.id}">${face(x, "", "", x.online)}<span class="cut"${sized(nick(x.name, 8))}>${esc(nick(x.name, 8))}</span><em>${esc(how === "…" ? "…" : how && how !== "no" ? "✓" : t("call"))}</em></button>`; }).join("")}</div>` : `<i class="art-l">${ART.big("friends")}</i>`}
         <button class="btn green big shine" data-act="invite">${I("share")}${esc(t("invite"))}</button>
         <button class="codebox" data-act="copy-code">${esc(t("code"))}<b>${esc(tbl.code)}</b>${ART.icon("copy")}</button>`;
     return `<div class="page wait">${head(t(counting ? "table_full" : "waiting_players"), { back: "leave" })}
@@ -1793,7 +1820,7 @@
       + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
       + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + think;
     return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-key="s${i}" data-seat="${i}" data-n="${counts}" data-act="seat" data-v="${i}">${avatar(tbl, i, meta.out ? "gone" : "", marks)}
-      <div class="name">${esc(nick(s.name, 11))}</div></div>`;
+      <div class="name"${sized(nick(s.name, 11))}>${esc(nick(s.name, 11))}</div></div>`;
   }
   // Kim hujumda, kim himoyada, kim o'yindan chiqdi — so'z emas, belgi.
   function roleMark(role) {
@@ -2380,7 +2407,7 @@
 
   function mustJoinSheet(m) {
     return `<h2>${esc(t("must_join_title"))}</h2><div class="body">${m.channels.map((x) => `<div class="row">${Big(x.kind === "channel" ? "bolt" : "friends")}
-        <b class="grow cut">${esc(x.title)}</b><button class="btn slim green" data-act="task-open" data-v="" data-k="${esc(x.link)}">${esc(t("join_group"))}</button></div>`).join("")}</div>
+        <b class="grow cut2">${esc(x.title)}</b><button class="btn slim green" data-act="task-open" data-v="" data-k="${esc(x.link)}">${esc(t("join_group"))}</button></div>`).join("")}</div>
       <button class="btn gold big" data-act="must-recheck">${esc(t("must_join_check"))}</button>`;
   }
 
@@ -2474,8 +2501,8 @@
         : tbl.teams ? t(end === "win" ? "team_won" : "team_lost") : mine[1] === 1 ? t("won_title") : tbl.seats.length > 2 ? t("you_place", { n: mine[1] }) : t("lost_title");
     const art = end === "win" ? CUP : end === "share" ? ART.big("coins") : v && end === "lose" ? ART.big("jester") : ART.big("swords");
     const rows = order.map(([i, place]) => {
-      const s = tbl.seats[i], d = tbl.result && tbl.result[i];
-      return s ? `<div class="st ${i === you ? "self" : ""}" data-key="r${i}">${v ? "" : rankMark(place)}${face(s, "xs")}<span class="grow cut">${esc(i === you ? t("you") : nick(s.name, 14))}</span>
+      const s = tbl.seats[i], d = tbl.result && tbl.result[i], name = s && (i === you ? t("you") : nick(s.name, 14));
+      return s ? `<div class="st ${i === you ? "self" : ""}" data-key="r${i}">${v ? "" : rankMark(place)}${face(s, "xs")}<span class="grow cut fitc"><i${sized(name)}>${esc(name)}</i></span>
         ${g ? `<span class="badge ${g.penalties[i] >= tbl.penalty_limit ? "red" : ""}">${g.penalties[i]}/${tbl.penalty_limit}</span>` : place === 2 ? `<span class="badge red">${esc(t("durak"))}</span>` : `<span class="badge green">✓</span>`}
         ${d ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${short(Math.abs(d))}</span>` : ""}</div>` : "";
     }).join("");
@@ -3179,10 +3206,7 @@
         tg.disableVerticalSwipes && tg.disableVerticalSwipes();
       } catch { /* eski Telegram */ }
     }
-    fetch("api/config").then((r) => (r.ok ? r.json() : {})).then((c) => {
-      S.config = { bot: c.bot || null, app: c.app || null };
-      render();
-    }).catch(() => {});
+    askConfig(window.KX_CFG);
     recall();
     render();
     if (KXN.initData()) connect();

@@ -476,9 +476,38 @@ pub fn chat_ref(input: &str) -> Option<Value> {
     ok.then(|| json!(format!("@{name}")))
 }
 
+/// Oddiy so'rov: javob shuncha kutiladi.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// Odam javobni kutib turgan so'rov. Ulanish jim o'lib qolgan bo'lsa birinchi urinish bekorga kutadi,
+/// shuning uchun u qisqa, keyin yangi ulanish bilan yana bir marta so'raladi.
+const QUICK: Duration = Duration::from_millis(2500);
+const AGAIN: Duration = Duration::from_secs(4);
+/// Taklif xabari: ilova 5 soniya kutadi, keyin oddiy havolani ulashadi. Rasmlisi chiqmasa rasmsizi ham ulgursin.
+const WITH_PHOTO: Duration = Duration::from_millis(3200);
+const PLAIN: Duration = Duration::from_millis(1500);
+
+/// So'rov nega bajarilmadi.
+enum Fail {
+    /// Telegram'ga yetib ham bormadi.
+    Unsent(String),
+    /// Yuborildi, javob kelmadi: bajarilgan-bajarilmagani noma'lum.
+    Silent(String),
+    /// Telegram rad etdi.
+    Refused(String),
+}
+
+impl Fail {
+    fn text(self) -> String {
+        let (Fail::Unsent(s) | Fail::Silent(s) | Fail::Refused(s)) = self;
+        s
+    }
+}
+
 pub struct Telegram {
     config: TelegramConfig,
     http: reqwest::Client,
+    /// Har so'rovga yangi ulanish ochadi: qayta urinish yana o'lik ulanishga tushib qolmaydi.
+    fresh: reqwest::Client,
     secret: String,
     username: RwLock<Option<String>>,
     /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
@@ -492,11 +521,17 @@ const TOP_EVERY: Duration = Duration::from_secs(20);
 
 impl Telegram {
     pub fn new(config: TelegramConfig) -> Arc<Telegram> {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("HTTP mijoz");
+        let http = || {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(4))
+                // Uzoq bo'sh turgan ulanish yo'lda jim uzilib qoladi: undan foydalanilmaydi.
+                .pool_idle_timeout(Duration::from_secs(20))
+        };
         Arc::new(Telegram {
             secret: webhook_secret(&config.token),
             config,
-            http,
+            http: http().build().expect("HTTP mijoz"),
+            fresh: http().pool_max_idle_per_host(0).build().expect("HTTP mijoz"),
             username: RwLock::new(None),
             welcomes: Mutex::default(),
             tops: Mutex::default(),
@@ -542,16 +577,44 @@ impl Telegram {
         self.call("sendMessage", body).await.map(|_| ())
     }
 
-    async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
+    async fn request(&self, http: &reqwest::Client, method: &str, body: &Value, wait: Duration) -> Result<Value, Fail> {
         let url = format!("{}/bot{}/{method}", self.config.api_base.trim_end_matches('/'), self.config.token);
-        let resp =
-            self.http.post(url).json(&body).send().await.map_err(|e| format!("{method}: {}", e.without_url()))?;
-        let value: Value = resp.json().await.map_err(|e| format!("{method}: {}", e.without_url()))?;
+        let lost = |e: reqwest::Error| {
+            let unsent = e.is_connect();
+            // Manzilda token bor: xato matniga tushmasin.
+            let text = format!("{method}: {}", e.without_url());
+            if unsent {
+                Fail::Unsent(text)
+            } else {
+                Fail::Silent(text)
+            }
+        };
+        let resp = http.post(url).timeout(wait).json(body).send().await.map_err(lost)?;
+        let value: Value = resp.json().await.map_err(lost)?;
         if value.get("ok").and_then(Value::as_bool) == Some(true) {
             Ok(value.get("result").cloned().unwrap_or(Value::Null))
         } else {
-            Err(format!("{method}: {}", value.get("description").and_then(Value::as_str).unwrap_or("noma'lum xato")))
+            let why = value.get("description").and_then(Value::as_str).unwrap_or("noma'lum xato");
+            Err(Fail::Refused(format!("{method}: {why}")))
         }
+    }
+
+    /// Xabar yuborish va sozlash. Faqat Telegram'ga yetib bormagan so'rov takrorlanadi: xabar ikki marta ketmaydi.
+    async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
+        match self.request(&self.http, method, &body, PATIENCE).await {
+            Err(Fail::Unsent(_)) => self.request(&self.fresh, method, &body, PATIENCE).await,
+            done => done,
+        }
+        .map_err(Fail::text)
+    }
+
+    /// Odam javobini kutib turgan savol (hech narsani o'zgartirmaydi, takrorlash bezarar).
+    async fn ask(&self, method: &str, body: Value) -> Result<Value, String> {
+        match self.request(&self.http, method, &body, QUICK).await {
+            Err(Fail::Unsent(_) | Fail::Silent(_)) => self.request(&self.fresh, method, &body, AGAIN).await,
+            done => done,
+        }
+        .map_err(Fail::text)
     }
 
     /// Bot raqami: tokenning ikki nuqtagacha qismi.
@@ -561,7 +624,7 @@ impl Telegram {
 
     /// Chat ma'lumoti (kanal yoki guruh).
     pub async fn get_chat(&self, chat: Value) -> Result<ChatInfo, String> {
-        let v = self.call("getChat", json!({ "chat_id": chat })).await?;
+        let v = self.ask("getChat", json!({ "chat_id": chat })).await?;
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
         Ok(ChatInfo {
             id: v.get("id").and_then(Value::as_i64).ok_or("getChat: id yo'q")?,
@@ -574,7 +637,7 @@ impl Telegram {
 
     /// Foydalanuvchi chatda a'zomi.
     pub async fn is_member(&self, chat_id: i64, user_id: i64) -> Result<bool, String> {
-        let v = self.call("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await?;
+        let v = self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await?;
         Ok(match v.get("status").and_then(Value::as_str) {
             Some("creator" | "administrator" | "member") => true,
             Some("restricted") => v.get("is_member").and_then(Value::as_bool).unwrap_or(false),
@@ -584,7 +647,7 @@ impl Telegram {
 
     async fn bot_status(&self, chat_id: i64) -> Result<String, String> {
         let me = self.bot_id().ok_or("bot raqami noma'lum")?;
-        let v = self.call("getChatMember", json!({ "chat_id": chat_id, "user_id": me })).await?;
+        let v = self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": me })).await?;
         Ok(v.get("status").and_then(Value::as_str).unwrap_or("").to_string())
     }
 
@@ -762,17 +825,21 @@ impl Telegram {
         let photo = invite
             .pic
             .map(|p| format!("{}/assets/share/{p}.jpg?v={SHARE_ART}", self.config.public_url.trim_end_matches('/')));
-        let mut sent = Err("rasm yo'q".to_string());
+        const METHOD: &str = "savePreparedInlineMessage";
+        let mut sent = None;
         if let Some(photo) = &photo {
             let body = invite_body(user_id, &id, invite, &url, Some(photo));
-            sent = self.call("savePreparedInlineMessage", body).await;
-            if let Err(e) = &sent {
-                tracing::warn!(error = %e, "rasmli taklif tayyorlanmadi, oddiysi yuboriladi");
+            match self.request(&self.http, METHOD, &body, WITH_PHOTO).await {
+                Ok(v) => sent = Some(v),
+                Err(e) => tracing::warn!(error = %e.text(), "rasmli taklif tayyorlanmadi, oddiysi yuboriladi"),
             }
         }
         let result = match sent {
-            Ok(v) => v,
-            Err(_) => self.call("savePreparedInlineMessage", invite_body(user_id, &id, invite, &url, None)).await?,
+            Some(v) => v,
+            None => {
+                let body = invite_body(user_id, &id, invite, &url, None);
+                self.request(&self.fresh, METHOD, &body, PLAIN).await.map_err(Fail::text)?
+            }
         };
         result.get("id").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "javobda id yo'q".to_string())
     }
