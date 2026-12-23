@@ -223,6 +223,9 @@
     modal: null,
     pendingJoin: null,
     afterOpen: null,  // stol ochilgach: { share } yoki { call: o'yinchi }
+    hold: null,       // raqib kutib turgan onlayn stol (men shu paytda bot bilan o'ynayapman)
+    holdWait: null,   // qayta ulanganda shu stolga ham qaytamiz
+    peek: false,      // oxirgi qo'l qayta ko'rsatilyapti
     deadlineAt: 0,
     deadlineTotal: 0,
     deadlineKey: "",
@@ -425,8 +428,13 @@
         const join = first && (m.invite || cleanCode(query.get("join") || ""));
         const tour = first && (m.tour || cleanTour(query.get("tour") || ""));
         const resume = (S.table && S.table.code) || store.get("table");
-        if (join) joinTable(join, false);
-        else if (resume) joinTable(resume, true);
+        const hold = (S.hold && S.hold.code) || store.get("hold");
+        if (join) { joinTable(join, false); store.del("hold"); }
+        else if (resume) {
+          joinTable(resume, true);
+          S.holdWait = hold && hold !== resume ? hold : null;
+          if (S.holdWait) send({ type: "join_table", code: hold });
+        }
         send({ type: "shop" });
         if (tour) openTour(tour);
         else if (first && (query.get("go") === "friends" || startParam() === "friends")) go("friends");
@@ -581,12 +589,12 @@
     toast(t("e_funds"), true);
     go("tasks");
   }
-  function createTable(mode) {
+  function createTable(mode, game = S.game) {
     if (S.opening && Date.now() - S.opening < 1500) return; // ikki marta bosildi
     S.opening = Date.now();
     const s = S.setup;
-    const msg = { type: "create_table", game: S.game, mode, players: s.players };
-    if (S.game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
+    const msg = { type: "create_table", game, mode, players: s.players };
+    if (game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
     else msg.passing = s.passing;
     // Onlayn stol tekin bo'lmaydi: ekranda ko'ringan tikish yuboriladi.
     if (mode !== "bot") {
@@ -811,6 +819,15 @@
       render();
       return;
     }
+    // Kutib turgan stol yopilib qolgan: bot o'yini davom etadi.
+    if (S.holdWait && !S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
+      const shown = S.table && S.table.code === S.holdWait;
+      S.holdWait = S.hold = null;
+      store.del("hold");
+      if (shown) clearTable();
+      render();
+      return;
+    }
     // Majburiy kanal oynasi o'zi tushuntiradi.
     if (m.code === "not_member" && S.modal && S.modal.kind === "mustjoin") { render(); return; }
     if (m.code === "not_member" && Date.now() - (S.quiet || 0) < 8000) { S.quiet = 0; render(); return; }
@@ -840,11 +857,41 @@
     S.table = null;
     S.sel = [];
     S.busy = null;
-    S.over = S.paid = false;
+    S.over = S.paid = S.peek = false;
     S.chatOpen = false;
     store.del("table");
     if (S.modal && ["result", "leave", "player"].includes(S.modal.kind)) S.modal = null;
+    const h = S.hold;
+    if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
     if (S.me && S.conn === "open") refresh();
+  }
+
+  // ---------- raqib kutayotganda bot bilan o'ynab turish ----------
+  // Onlayn stol orqada ochiq turadi (S.hold). Stol to'lishi bilan bot o'yini yopiladi va
+  // onlayn stolning 5 soniyalik sanog'i ko'rsatiladi.
+  const seated = (tbl) => tbl.seats.filter(Boolean).length;
+  function onHold(tbl) {
+    const more = S.hold && seated(tbl) > seated(S.hold);
+    tbl._at = performance.now();
+    S.hold = tbl;
+    if (tbl.stage === "waiting" && tbl.start_in_ms == null) {
+      if (more) { sfx("call"); haptic("light"); }
+      render();
+      return;
+    }
+    S.hold = null;
+    store.del("hold");
+    quitTable();
+    onState(tbl);
+    sfx("call");
+    haptic("success");
+  }
+  // Boshqa onlayn stolga o'tilsa kutib turgani bo'shatiladi (tikishi qaytadi).
+  function dropHold() {
+    if (!S.hold) return;
+    send({ type: "leave", code: S.hold.code });
+    S.hold = null;
+    store.del("hold");
   }
 
   // ---------- o'yin ritmi ----------
@@ -857,6 +904,12 @@
   function flowReset() { clearTimeout(flowTimer); flowTimer = 0; inbox.length = 0; }
   function onState(tbl) {
     if (S.leftCode && tbl.code === S.leftCode) return;
+    if (S.pendingJoin && S.pendingJoin.code === tbl.code) S.pendingJoin = null;
+    if ((S.hold && S.hold.code === tbl.code) || S.holdWait === tbl.code) {
+      S.holdWait = null;
+      if (S.table && S.table.code !== tbl.code && S.table.mode === "bot") { onHold(tbl); return; }
+      S.hold = null;
+    }
     // Yangi o'yin boshlandi: oldingi natijalar (tajriba, reyting, seriya) tozalanadi.
     if (tbl.stage !== "finished") S.after = {};
     tbl._at = performance.now();
@@ -904,9 +957,11 @@
   });
 
   function showState(tbl) {
+    endPeek();
     const prev = S.table && S.table.code === tbl.code ? S.table : null;
-    if (S.pendingJoin && S.pendingJoin.code === tbl.code) S.pendingJoin = null;
     if (!prev) {
+      if (tbl.mode !== "bot") dropHold();
+      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); }
       S.sel = [];
       S.over = S.paid = false;
       S.queued = null;
@@ -1497,7 +1552,8 @@
     const opts = [gameName(tbl.game), tbl.teams && t("teams_short"), tbl.game === "bura" && t("limit", { n: tbl.penalty_limit }), tbl.closed_discards && t("closed_discards"), tbl.passing && t("passing")].filter(Boolean);
     const main = `<div class="seats-row ${tbl.teams ? "teams" : ""}">${seats}</div>
       ${counting ? `<div class="startcount"><b data-start-count data-live class="beat">${Math.max(1, Math.ceil(tbl.start_in_ms / 1000))}</b></div>` : `<div class="wmeta">${opts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>`}
-      ${tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}`;
+      ${tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}
+      ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}`;
     const fr = tbl.tour || counting ? [] : friendList().slice().sort((a, b) => b.online - a.online || b.points - a.points).slice(0, 12);
     const side = tbl.tour ? `<i class="art-l">${ART.big("trophy")}</i><div class="center" data-tour-wait data-live>${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
       : `${fr.length ? `<div class="callrow">${fr.map((x) => { const how = S.called[x.id]; return `<button class="fcall ${how ? "sent" : ""}" data-key="c${x.id}" data-act="call" data-v="${x.id}">${face(x, "", "", x.online)}<span class="cut">${esc(nick(x.name, 8))}</span><em>${esc(how === "…" ? "…" : how && how !== "no" ? "✓" : t("call"))}</em></button>`; }).join("")}</div>` : `<i class="art-l">${ART.big("friends")}</i>`}
@@ -1622,7 +1678,7 @@
     const red = suit(trump) === "H" || suit(trump) === "D";
     const canChat = tbl.you != null && tbl.seats.some((x, i) => i !== tbl.you && x);
     return `<div class="game ${tbl.game}${o.sum ? " sum" : ""}">
-      <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button></div>
+      <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>${S.hold ? `<button class="holdpill" data-act="leave" aria-label="${esc(t("waiting_players"))}"><i class="spin"></i><b>${seated(S.hold)}/${S.hold.players}</b></button>` : ""}</div>
       <div class="g-corner tr">
         <div class="deckbox"><div class="pile ${o.stock ? "" : "empty"}"><div class="card tc" data-key="tc${trump}">${cardImg(trump)}</div>${o.stock ? `<i class="card back st"></i><b class="num" title="${esc(t("deck"))}">${o.stock}</b>` : ""}</div></div>
         <div class="trump-suit ${red ? "r" : "k"}" title="${esc(t("trump"))}">${SUITS[suit(trump)]}</div></div>
@@ -1640,7 +1696,7 @@
 
   // Birinchi o'yin: barmoq qayerni bosishni ko'rsatadi: karta, keyin stol (yurib bo'lmasa tugma).
   // Ikki marta o'zi yurgach boshqa chiqmaydi.
-  const tutor = (tbl) => !store.get("tut") && !S.busy && !S.modal && !S.chatOpen && isMyTurn(tbl);
+  const tutor = (tbl) => !store.get("tut") && !S.busy && !S.modal && !S.chatOpen && !S.peek && isMyTurn(tbl);
   const finger = (at, style) => `<i class="coach at-${at}" data-key="coach-${at}"${style ? ` style="${style}"` : ""}>${ART.FINGER}</i>`;
 
   // Navbat belgisi faqat menga: boshqalar yurayotganda ularning yuzidagi halqa va nuqtalar ko'rsatadi.
@@ -1701,13 +1757,17 @@
       const f = buraFit(trick.plays[0].count, g.out.filter((x) => !x).length, !!trick.combination);
       felt = f.css;
       board = (trick.combination ? `<div class="combo">★ ${esc(t(trick.combination))}</div>` : "") + buraStack(tbl, trick, trumpSuit, f.k);
+    } else if (S.peek && d.last_trick) {
+      const lt = d.last_trick, f = buraFit(lt.plays[0].count, lt.plays.length, true);
+      felt = f.css;
+      board = peekTag(tbl, lt.best_seat) + buraStack(tbl, lt, trumpSuit, f.k);
     }
 
     // Karta bosiladi (tanlanadi), keyin stolga suriladi, stol bosiladi yoki o'ngdagi tugma bosiladi.
     let hint = "", chip = "", can = null;
     if (mine) {
       if (!trick) {
-        if (!d.combination_lead) hint = t("b_lead_hint"); // kombinatsiyada katta e'lonning o'zi yetadi
+        if (!d.combination_lead) hint = t(peekTip(tbl) ? "peek_hint" : "b_lead_hint"); // kombinatsiyada katta e'lonning o'zi yetadi
         if (buraReady(tbl) && !S.busy) chip = `<button class="pchip gold" data-act="bura-play">${esc(t("b_lead"))}${S.sel.length > 1 ? ` · ${S.sel.length}` : ""}</button>`;
       } else {
         const k = trick.plays[0].count;
@@ -1850,17 +1910,22 @@
   }
 
   // Juftlar bir, ikki yoki uch qatorda: qaysi joylashuvda karta yirikroq bo'lsa o'sha.
-  function durakFit(n) {
+  function durakFit(n, tag) {
     const { tw, th } = KXV.V;
     const size = n <= 3 ? 3 : n <= 4 ? 4 : 6; // o'lcham har kartada sakramasin
     let top = null;
     for (let r = 1; r <= 3; r++) {
       const cols = Math.ceil(size / r);
-      const f = place(tw * (cols * 1.3 + (cols - 1) * 0.16) + 8, th * (r * 1.22 + (r - 1) * 0.08) + 8);
+      const f = place(tw * (cols * 1.3 + (cols - 1) * 0.16) + 8, th * (r * 1.22 + (r - 1) * 0.08) + 8 + (tag ? 52 : 0));
       if (!top || f.s > top.s + 0.04) top = { ...f, cols };
     }
     return { cols: Math.min(n, top.cols), css: `--tw:${Math.round(tw * top.s)}px;--th:${Math.round(th * top.s)}px;--ox:${top.ox}px;--oy:${top.oy}px` };
   }
+
+  // Qayta ko'rsatilgan qo'l ustidagi belgi: olgan o'yinchining yuzi (Durakda hech kim olmasa «Bito»).
+  const peekTag = (tbl, seat) => `<div class="combo peek">${seat == null ? "" : face(tbl.seats[seat], "xs")}<span>${esc(t(seat == null ? "d_bito" : seat === tbl.you ? "you_took" : "took"))}</span></div>`;
+  // Bu imkoniyat borligini birinchi o'yinlarda, bo'sh stolda bir necha marta aytamiz.
+  const peekTip = (tbl) => { const n = store.get("games") || 0; return n > 0 && n < 6 && !store.get("peeked") && !!lastHand(tbl); };
 
   function durakScreen(tbl) {
     const v = durakView(tbl);
@@ -1877,11 +1942,12 @@
     let targets = [];
     if (o.role === "defend" && o.targetsFor && S.sel.length === 1) targets = o.targetsFor(S.sel[0]);
     let board = "", felt = "";
-    const n = v.table.length;
+    const again = S.peek ? lastHand(tbl) : null;
+    const pairs = again || v.table, n = pairs.length;
     if (n) {
-      const f = durakFit(n), rows = Math.ceil(n / f.cols);
+      const f = durakFit(n, !!again), rows = Math.ceil(n / f.cols);
       felt = f.css;
-      board = `<div class="board" style="--rows:${rows}">${v.table.map((p, i) => {
+      board = `${again ? peekTag(tbl, v.last_taker) : ""}<div class="board" style="--rows:${rows}">${pairs.map((p, i) => {
         const isT = targets.includes(p.attack);
         const row = Math.floor(i / f.cols), inRow = Math.min(f.cols, n - row * f.cols);
         return `<div class="pair ${isT ? "target" : ""}" data-key="p:${p.attack}" data-attack="${p.attack}" ${isT ? `data-act="target" data-v="${p.attack}"` : ""} style="--c:${i % f.cols - (inRow - 1) / 2};--w:${row - (rows - 1) / 2}">
@@ -1896,7 +1962,7 @@
     const cnt = S.sel.length > 1 ? ` · ${S.sel.length}` : "";
     if (o.role === "attack") {
       if (o.lead) {
-        hint = t("d_attack_hint");
+        hint = t(peekTip(tbl) ? "peek_hint" : "d_attack_hint");
         dim = S.sel.length ? (c) => rank(c) !== rank(S.sel[0]) : null;
         if (o.canAttack(S.sel)) chip = pc("gold", "d-attack", t("d_attack") + cnt);
       } else {
@@ -2117,7 +2183,7 @@
       <button class="btn green" data-act="close">${I("play")}${esc(t("resume"))}</button>
       <div class="btns"><button class="btn ghost" data-act="rules">${I("rules")}${esc(t("rules"))}</button>
         <button class="btn ghost" data-act="sound">${I(soundOn ? "sound" : "mute")}${esc(t("sound"))}</button></div>
-      <button class="btn ghost red-t" data-act="leave-yes">${I("close")}${esc(t("to_menu"))}</button>${online ? `<div class="small muted center">${esc(t("leave_note"))}</div>` : ""}`;
+      <button class="btn ghost red-t" data-act="leave-yes">${I("close")}${esc(t(S.hold ? "to_wait" : "to_menu"))}</button>${online ? `<div class="small muted center">${esc(t("leave_note"))}</div>` : ""}`;
   }
 
   function mustJoinSheet(m) {
@@ -2298,6 +2364,7 @@
       go("create");
     },
     "play-bot"() { haptic("light"); createTable("bot"); },
+    "wait-bot"() { if (S.table && S.table.stage === "waiting") { haptic("light"); createTable("bot", S.table.game); } },
     // Do'st bilan: yopiq stol bir bosishda ochiladi. Do'stlari yo'q bo'lsa ulashish oynasi ham o'zi chiqadi.
     "play-friend"() { haptic("light"); friendTable(friendList().length ? null : { share: true }); },
     create() {
@@ -2373,6 +2440,8 @@
     },
     "answer-call"(v) {
       hideBanner();
+      if (S.hold && S.hold.code === v) { quitTable(); render(); return; }
+      dropHold();
       if (S.table && S.table.code !== v) quitTable();
       S.modal = null;
       joinTable(v, false);
@@ -2510,7 +2579,8 @@
     },
     "tour-go"(v) {
       // Tugagan turnir stolidan chiqib, yangi o'yinga o'tamiz.
-      if (S.table && S.table.code !== v && S.table.stage !== "playing") quitTable();
+      dropHold();
+      if (S.table && S.table.code !== v && (S.table.stage !== "playing" || S.table.mode === "bot")) quitTable();
       S.modal = null;
       joinTable(v, false);
       render();
@@ -2594,7 +2664,7 @@
     // nima yetishmasligini aytadi; navbat bo'lmasa tanlov olinadi.
     unsel() {
       if (flowSkip()) return;
-      if (!S.sel.length) return;
+      if (!S.sel.length) { peek(); return; }
       const chip = !S.busy && document.querySelector(".game .side .pchip[data-act]");
       if (chip && handlers[chip.dataset.act]) { haptic("light"); handlers[chip.dataset.act](); return; }
       const hint = document.querySelector(".game .side .hint");
@@ -2632,9 +2702,34 @@
     S.sel = [];
   }
 
+  // Bo'sh stol bosilsa oxirgi qo'l qayta ko'rinadi: kim nima bilan kesgan va kim olgan. O'zi yopiladi.
+  let peekTimer = 0;
+  function lastHand(tbl) {
+    if (!tbl || tbl.stage !== "playing") return null;
+    const b = buraView(tbl), v = durakView(tbl);
+    if (b) return !b.deal.trick && !b.deal.finished && !b.deal.combination_lead ? b.deal.last_trick : null;
+    return v && !v.table.length && !v.finished && v.last_table && v.last_table.length ? v.last_table : null;
+  }
+  function peek() {
+    if (S.peek) { endPeek(); return; }
+    if (flowBusy() || S.busy || !lastHand(S.table)) return;
+    S.peek = true;
+    store.set("peeked", 1);
+    haptic("light");
+    render();
+    peekTimer = setTimeout(endPeek, 3000);
+  }
+  function endPeek() {
+    if (!S.peek) return;
+    clearTimeout(peekTimer);
+    S.peek = false;
+    render();
+  }
+
   function onCard(c) {
     const tbl = S.table;
     if (!tbl || S.busy) return;
+    if (S.peek) { clearTimeout(peekTimer); S.peek = false; }
     if (S.dimFn && S.dimFn(c) && !S.sel.includes(c)) { oops(S.oopsMsg); return; }
     haptic("select");
     const i = S.sel.indexOf(c);

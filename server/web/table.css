@@ -21,6 +21,10 @@ html.short .game { --av: 42px; --dk: 52px; }
 .g-corner.tl { left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
 .g-corner.tr { right: calc(10px + var(--safe-r)); top: calc(6px + var(--sys-t)); pointer-events: none; }
 html.tgtop .g-corner.tr { right: var(--cr); }
+/* onlayn stol orqada raqib kutyapti */
+.holdpill { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 9px; border-radius: 16px; background: #1e1510e6; border: 1px solid #ffc93c80; color: #ffe29a; font: 700 13px/1 var(--mono); box-shadow: 0 2px 8px #0007; }
+html.narrow .g-corner.tl { flex-direction: column; align-items: flex-start; gap: 42px; }
+.holdpill .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #ffc93c4d; border-top-color: #ffc93c; animation: spin 1s linear infinite; }
 .deckbox .pile { position: relative; width: calc(var(--dk) * 1.32); height: var(--dk); }
 .deckbox .pile .st { position: absolute; left: 0; top: 0; width: calc(var(--dk) * .688); height: var(--dk); border-radius: 4px; box-shadow: 1px 1px 0 #2a0c08, 2px 2px 0 #5a160e, 3px 3px 0 #2a0c08, 0 5px 12px #000a; }
 .deckbox .pile .tc { position: absolute; left: calc(var(--dk) * .48); top: calc(var(--dk) * .02); width: calc(var(--dk) * .66); height: calc(var(--dk) * .96); transform: rotate(90deg); border-radius: 4px; }
@@ -53,6 +57,7 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .ofan .card { width: calc(var(--tw) * .8); height: calc(var(--th) * .8); box-shadow: 0 0 0 1px #00000059, 0 2px 5px #000a; }
 .ofan.top { top: calc(var(--th) * -.42 + var(--sys-t)); left: 50%; transform: translateX(-50%); }
 .ofan.top .card + .card { margin-left: calc(var(--tw) * -.5); }
+html.narrow .game.durak { --fan: 1; } html.narrow .durak .ofan.top .card + .card { margin-left: calc(var(--tw) * -.63); } /* tor oynada tepadagi raqib menyuga tegmasin */
 .ofan.left, .ofan.right { top: 45%; transform: translateY(-50%); flex-direction: column; }
 .ofan.left { left: calc(var(--th) * -.36 + var(--sys-l)); }
 .ofan.right { right: calc(var(--th) * -.36 + var(--sys-r)); }
@@ -104,6 +109,7 @@ html.tgtop .g-corner.tr { right: var(--cr); }
 .stack.k-a .by { transform: translate(calc(var(--x0) + var(--k) * var(--dx) - var(--tw) / 2 + 5px), calc(var(--y0) + var(--k) * var(--dy) + var(--th) / 2 - 7px)); }
 .stack.k-b .by { transform: translate(calc(var(--x0) + var(--k) * var(--dx) + var(--tw) / 2 - 6px), calc(var(--y0) + var(--k) * var(--dy) - var(--th) / 2 + 9px)); }
 .stack .lay.win .by { box-shadow: 0 0 0 2px #ffc93c, 0 1px 4px #000a; }
+.combo.peek { display: flex; align-items: center; gap: 7px; font: 600 13px/1 var(--sans); color: #fff; padding: 4px 13px 4px 5px; } .combo.peek .ava { width: 24px; height: 24px; font-size: 11px; margin: 0; }
 .combo { align-self: start; z-index: 40; font-family: var(--serif); font-weight: 700; color: #ffd86a; font-size: 14px; line-height: 1; background: #1e1510e6; padding: 5px 13px 6px; border-radius: 13px; border: 1px solid #ffc93c80; white-space: nowrap; }
 
 /* Durak: juftlar. --c va --w: ustun va qator (markazdan). */

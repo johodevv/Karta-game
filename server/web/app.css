@@ -607,5 +607,6 @@ html.rot body { position: fixed; left: 0; top: 0; width: var(--appw); height: va
 html.rot #app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  /* transition: .01ms emas, aynan none. Aks holda har bir o'zgarish bir kadr kech ko'rinadi va stol o'lchovi (measure) eski joylarni oladi. */
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
