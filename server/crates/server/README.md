@@ -11,6 +11,7 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `table.rs` | Bitta stol: o‘rinlar, o‘yin, taymer, bot, ko‘rinish. Tarmoqsiz, to‘liq testlangan |
 | `actor.rs` | Har stol alohida tokio vazifasi: buyruqlar navbat bilan bajariladi |
 | `registry.rs` | Stol kodlari, ochiq stollar ro‘yxati |
+| `handover.rs` | Server yangilanganda ochiq stollarni yangi nusxaga topshirish: o‘yinlar uzilmaydi |
 | `ws.rs` | WebSocket ulanishi: kirish, cheklovlar, xabarlarni stolga uzatish |
 | `telegram.rs` | Telegram bot: webhook o‘rnatish, buyruqlar menyusi, «O‘ynash» tugmasi, `/start join_KOD` taklifi |
 | `bank.rs` | Tanga daftari: hamyon, muzlatilgan tikishlar, bank taqsimoti (Postgres yoki xotira) |
@@ -155,7 +156,7 @@ Server imzoni bot tokeni bilan tekshiradi: `secret = HMAC_SHA256("WebAppData", t
 | `me` | `game` | O‘z kartochkam: javob `card`, `code` bo‘sh |
 | `action` | `code`, `rev`, `req`, `move` | Yurish |
 | `ready` | `code` | O‘yin tugagach «yana o‘ynaymiz» |
-| `leave` | `code` | Stoldan chiqish |
+| `leave` | `code` | Stoldan chiqish. Qayta ulangandan keyin stolga qaytmasdan ham ishlaydi; stol yo‘q bo‘lsa ham javob `left` |
 | `ping` | — | `pong` qaytadi |
 
 `move` ko‘rinishi:
@@ -256,7 +257,8 @@ Pauzalar (`Timing`, mijozdagi `web/flow.js` bilan bir xil bo‘lishi shart): bot
 - Tikish o‘yinchi stolga o‘tirganda (yoki «yana o‘ynaymiz» bosganda) muzlatiladi. O‘yin boshlanmasdan yoki tugagach chiqsa qaytadi. O‘yin paytida chiqqan yoki uzilib qaytmagan yutqazadi.
 - G‘olib bankni oladi, 5% komissiya. Bir nechta g‘olib teng bo‘ladi; komissiya pastga yaxlitlanadi, bo‘linmagan qoldiq komissiyaga. Durak: «durak» bo‘lmaganlar bo‘lishadi, durang bo‘lsa hamma tikishi qaytadi. Bura: 1-o‘rin. Chiqib ketganlar o‘rniga keyingi o‘rin oladi.
 - Har yozuv noyob kalit bilan: takroriy so‘rov ikki marta yozilmaydi. Taqsimot `select … for update` bilan, ikki marta bajarilmaydi.
-- Stol yopilsa uning muzlatilgan tikishlari qaytadi. Server o‘chganda o‘zinikini qaytaradi va yangi tikish qabul qilmaydi.
+- Stol yopilsa uning muzlatilgan tikishlari qaytadi. O‘chayotgan server yangi tikish qabul qilmaydi; stollarini yangi nusxaga topshirsa tikishlar muzlagancha o‘tadi, topshiradigan nusxa bo‘lmasa egalariga qaytadi (pastda).
+- Kirish paytida baza javob bermasa `welcome.wallet` `null` bo‘ladi, balans tayyor bo‘lishi bilan `wallet` xabari o‘zi keladi.
 - Tangalar pulga yoki Stars’ga almashtirilmaydi (TZ K16, K19).
 - Baza o‘zgarishlari (`migrations/`) faqat qo‘shadi, eskisini o‘chirmaydi. Server o‘zi bilmagan yangi migratsiyani ko‘rsa ham ishlaydi (`migrator`), shuning uchun yangi versiyadan oldingisiga qaytish mumkin. 2026-12-23 da ikkala yo‘nalish sinab ko‘rildi: v30 → yangi va yangi → v30 → yangi, o‘yin o‘rtasida, tangalar yig‘indisi mos keldi.
 
@@ -299,10 +301,23 @@ Pauzalar (`Timing`, mijozdagi `web/flow.js` bilan bir xil bo‘lishi shart): bot
 - Server har 25 soniyada ping yuboradi. 75 soniya hech narsa kelmasa ulanish yopiladi.
 - Mijoz xabarlarni o‘qimay qolsa (navbat 256 dan oshsa) ulanish yopiladi. Mijoz qayta ulanib to‘liq holatni oladi.
 
+## Yangilanishda o‘yinlar uzilmaydi (`src/handover.rs`)
+
+Render avval yangi nusxani ishga tushiradi, keyin eskisiga SIGTERM yuboradi.
+
+1. Yangi nusxa portni jadvallar tayyor bo‘lgandan keyin ochadi va stollarni kutayotganini yozib qo‘yadi (`table_heirs`, 3 daqiqa). Jadvallarini yangilay olmagan nusxa umuman ochilmaydi: Render eskisini qoldiradi. Baza o‘chiq bo‘lsa 20 soniyadan keyin balanslarsiz ochiladi.
+2. SIGTERM olgan nusxa yangi xabarlarni bajarmaydi, hamma stolni to‘liq holati bilan (qo‘llar, dasta, jarimalar, o‘rinlar, natija) `saved_tables` ga yozadi va o‘chadi. Tikishlar muzlagancha qoladi.
+3. Yangi nusxa stollarni har soniyada yig‘ib oladi; o‘yinchi ulangan zahoti so‘ralsa o‘sha stol darhol olinadi (`Registry::find`). Har stol faqat bir marta beriladi, tikishlari shu so‘rovning o‘zida yangi nusxaga o‘tadi. Taymerlar boshidan sanaladi, 8 soniyagacha (`Timing::return_time`) hech kim «uzilgan» deb ko‘rsatilmaydi.
+4. Mijoz bir soniyacha uzilishni ko‘rsatmaydi va yo‘lda qolgan yurishni qayta yuboradi.
+
+Kutib turgan nusxa bo‘lmasa (server shunchaki to‘xtadi yoki v=30 ga qaytarildi) faqat tikishsiz bot o‘yinlari yoziladi, tikishlar darhol egalariga qaytadi. 15 daqiqadan eski, notanish ko‘rinishdagi yoki tikishi qaytarib bo‘lingan stol davom ettirilmaydi. Turnir o‘yinlari yozilmaydi: ularni turnir xizmati qayta ochadi.
+
+Stol holatiga maydon qo‘shilsa `#[serde(default)]` kerak, maydon ma’nosi o‘zgarsa `SAVE_FORMAT` oshiriladi. `tests/data/stol-*.json` namunalari buni tekshirib turadi.
+
 ## Hozircha yo‘q
 
 - Stars bilan turnir chiptasi (10-bosqich).
-- Stollar xotirada: server qayta ishga tushsa ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
+- Server qulasa (SIGTERM’siz o‘chsa) ochiq stollar yo‘qoladi, muzlatilgan tikishlar qaytariladi.
 - Kuzatuvchi rejimi.
 
 ## Ishga tushirish va test
@@ -318,6 +333,8 @@ cargo test
 Testlar:
 
 - `src/table.rs` — stol to‘lishi, chiqish, eskirgan va takroriy yurish, yashirin qo‘llar, 72 ta to‘liq o‘yin (Bura va Durak, 2–4 kishi), taymer va avtopilot, qayta o‘yin, seriyadan chiqqan o‘yinchi ko‘rinishi.
+- `src/table.rs` (yangilanish) — har yurishdan keyin stol «boshqa serverda» davom ettiriladi: qo‘llar, dasta, navbat va ko‘rinish o‘zgarmaydi (Bura va Durak, 2–4 kishi, juftlik, bot, kutish xonasi). Eski ko‘rinishda saqlangan stollar o‘qiladi.
+- `tests/ws.rs` (yangilanish) — ikki server nusxasi: tikishli o‘yin, kutish xonasi, bot o‘yini, yo‘lda qolgan yurish, natija va revansh; topshiradigan nusxa yo‘q holat; PostgreSQL’da har sinov alohida sxemada.
 - `src/auth.rs` — imzo, eskirgan va soxta ma’lumot, takroriy maydon, `dev:` faqat yoqilganda.
 - `tests/ws.rs` — haqiqiy WebSocket: kirish, `/health`, stol ochish, ochiq ro‘yxat, qo‘shilish, yurish, `stale`, `duplicate`, `illegal`, chiqish, bot stoli, qayta ulanish.
 - `tests/bank.rs` — bonuslar, muzlatish, tanga yetmasligi, taqsimot, durang, qaytarish, bir vaqtdagi so‘rovlar, `audit` tengligi. `TEST_DATABASE_URL` berilsa xuddi shu ssenariylar PostgreSQL’da ham.

@@ -16,9 +16,11 @@ use kartaxona_core::Card;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{RngExt, SeedableRng};
+use serde::{Deserialize, Serialize};
 
 use crate::auth::PlayerInfo;
 use crate::bank::STAKES;
+use crate::handover::SavedTable;
 use crate::protocol::{
     ApiError, BuraView, DealResult, DurakTableView, ErrorCode, GameKind, GameMove, GameView, SeatView, Stage,
     TableMode, TableSettings, TableSummary, TableView,
@@ -54,6 +56,9 @@ pub struct Timing {
     /// Kutish xonasida ulanishi uzilgan o'yinchi shuncha vaqtda qaytmasa o'rnidan
     /// chiqariladi (tikishi qaytadi). Hech kim qolmasa stol yopiladi.
     pub wait_grace: Duration,
+    /// Server yangilangandan keyin o'yinchilar shuncha vaqtda qayta ulanadi. Shu paytgacha hech kim
+    /// «uzilgan» deb ko'rsatilmaydi.
+    pub return_time: Duration,
 }
 
 impl Default for Timing {
@@ -72,6 +77,7 @@ impl Default for Timing {
             start_countdown: Duration::from_secs(5),
             // Taklif yuborish uchun Telegram'ga o'tib qaytishga yetadi.
             wait_grace: Duration::from_secs(120),
+            return_time: Duration::from_secs(8),
         }
     }
 }
@@ -94,13 +100,13 @@ enum Closed {
 
 const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 enum Occupant {
     Human(PlayerInfo),
     Bot(String),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Seat {
     occupant: Occupant,
     /// O'rinni vaqtincha bot boshqaryapti (chiqib ketgan yoki javob bermayapti).
@@ -109,6 +115,7 @@ struct Seat {
     left: bool,
     connected: bool,
     /// Kutish xonasida ulanish qachon uzilgani (qaytmasa o'rnidan chiqariladi).
+    #[serde(skip)]
     away_since: Option<Instant>,
     ready: bool,
     last_req: u64,
@@ -158,6 +165,7 @@ impl Seat {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct BuraGame {
     series: Series,
     deal: Deal,
@@ -167,9 +175,11 @@ struct BuraGame {
     deal_no: u32,
     recorded: bool,
     last: Option<DealResult>,
+    #[serde(skip)]
     next_deal_at: Option<Instant>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 enum Game {
     Bura(Box<BuraGame>),
     Durak(Box<Durak>),
@@ -241,6 +251,27 @@ pub struct TableState {
     dropped: Vec<i64>,
     /// `deadline` qaysi kutish uchun qo'yilgan.
     deadline_for: Vec<usize>,
+}
+
+/// Saqlangan stol ko'rinishi. Yangi maydon `#[serde(default)]` bilan qo'shiladi; eski maydonning ma'nosi
+/// o'zgarsa raqam oshiriladi: tushunilmagan stol yopiladi va tikishlari qaytadi.
+const SAVE_FORMAT: u32 = 1;
+
+/// Yangi nusxaga o'tadigan holat. Vaqtlar yozilmaydi: davom ettirganda hammasi boshidan sanaladi,
+/// shunda qayta ulanayotgan o'yinchining vaqti kuymaydi.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    format: u32,
+    code: String,
+    uid: String,
+    round: u32,
+    settings: TableSettings,
+    host: String,
+    stage: Stage,
+    rev: u64,
+    seats: Vec<Option<Seat>>,
+    game: Option<Game>,
+    result: Option<Vec<Option<i64>>>,
 }
 
 fn illegal(e: impl std::fmt::Display) -> ApiError {
@@ -341,6 +372,87 @@ impl TableState {
         t.reserved = players.iter().map(|p| p.id).collect();
         t.tour = Some(tour);
         Ok(t)
+    }
+
+    /// Server yangilanyapti: stolni yangi nusxa davom ettirishi uchun yozib olish.
+    /// Turnir o'yini yozilmaydi: uni turnir xizmatining o'zi qayta ochadi.
+    pub fn save(&self) -> Option<SavedTable> {
+        if self.tour.is_some() {
+            return None;
+        }
+        let saved = Saved {
+            format: SAVE_FORMAT,
+            code: self.code.clone(),
+            uid: self.uid.clone(),
+            round: self.round,
+            settings: self.settings,
+            host: self.host.clone(),
+            stage: self.stage,
+            rev: self.rev,
+            seats: self.seats.clone(),
+            game: self.game.clone(),
+            result: self.result.clone(),
+        };
+        let state = serde_json::to_string(&saved).ok()?;
+        Some(SavedTable { uid: saved.uid, code: saved.code, state })
+    }
+
+    /// Yozib olingan stolni davom ettirish. O'yinchilar hali qayta ulanmagan, lekin «uzilgan» deb
+    /// ko'rsatilmaydi: qaytmaganini aktor birozdan keyin belgilaydi.
+    pub fn restore(state: &str, timing: Timing, now: Instant) -> Result<TableState, String> {
+        let s: Saved = serde_json::from_str(state).map_err(|e| e.to_string())?;
+        if s.format != SAVE_FORMAT {
+            return Err(format!("format {} tanish emas", s.format));
+        }
+        let mut t = TableState {
+            code: s.code,
+            reserved: Vec::new(),
+            tour: None,
+            walkover: false,
+            uid: s.uid,
+            round: s.round,
+            settlement: None,
+            result: s.result,
+            settings: s.settings,
+            timing,
+            host: s.host,
+            stage: s.stage,
+            rev: s.rev,
+            seats: s.seats,
+            game: s.game,
+            rng: StdRng::from_rng(&mut rand::rng()),
+            bot_at: None,
+            combo_at: None,
+            hold_until: None,
+            deadline: None,
+            start_at: None,
+            dropped: Vec::new(),
+            deadline_for: Vec::new(),
+        };
+        if t.stage == Stage::Waiting {
+            for seat in t.seats.iter_mut().flatten().filter(|s| !s.connected) {
+                seat.away_since = Some(now);
+            }
+            // Boshlanish sanog'i ketayotgan bo'lsa qaytadan sanaladi.
+            if t.seats.iter().all(Option::is_some) {
+                t.start_at = Some(now + timing.start_countdown);
+            }
+        }
+        if let (Stage::Playing, Some(Game::Bura(g))) = (t.stage, &mut t.game) {
+            // Tarqatish natijasi ko'rsatilayotgan edi: keyingisi birozdan keyin boshlanadi.
+            g.next_deal_at = g.recorded.then(|| now + timing.next_deal_pause);
+        }
+        t.touch(now);
+        Ok(t)
+    }
+
+    pub fn return_time(&self) -> Duration {
+        self.timing.return_time
+    }
+
+    /// Ulangan deb turgan odamlar.
+    pub fn connected_players(&self) -> Vec<i64> {
+        self.seats.iter().flatten().filter(|s| s.connected).filter_map(Seat::player_id).collect()
     }
 
     pub fn tour(&self) -> Option<&MatchRef> {
@@ -1271,6 +1383,7 @@ mod tests {
             tour_join: Duration::from_secs(5),
             start_countdown: Duration::ZERO,
             wait_grace: Duration::from_secs(60),
+            return_time: Duration::from_millis(50),
         }
     }
 
@@ -1997,6 +2110,177 @@ mod tests {
             let settle = t.take_settlement().unwrap();
             assert!(!settle.winners.contains(&1), "seed {seed}: chiqib ketgan yutmaydi");
             assert!(!settle.winners.is_empty());
+        }
+    }
+
+    // ---------- server yangilanishi ----------
+
+    /// Stolning to'liq holati: hamma qo'llar, dasta tartibi, jarimalar, o'rinlar (holat raqamisiz).
+    fn whole(t: &TableState) -> serde_json::Value {
+        let mut v: serde_json::Value = serde_json::from_str(&t.save().unwrap().state).unwrap();
+        v["rev"] = 0.into();
+        v
+    }
+
+    /// Stolni "yangi server"ga ko'chirish.
+    fn moved(t: &TableState, now: Instant) -> TableState {
+        let saved = t.save().unwrap();
+        assert_eq!((saved.code.as_str(), saved.uid.as_str()), (t.code(), t.uid()));
+        let new = TableState::restore(&saved.state, fast(), now).unwrap();
+        assert_eq!(whole(&new), whole(t));
+        assert_eq!((new.stage(), new.rev(), new.pending()), (t.stage(), t.rev() + 1, t.pending()));
+        for id in t.seats.iter().flatten().filter_map(Seat::player_id) {
+            let (mut a, b) = (t.view(Some(id), now), new.view(Some(id), now));
+            (a.rev, a.deadline_ms, a.combo_ms, a.combo_warn_ms) = (b.rev, b.deadline_ms, b.combo_ms, b.combo_warn_ms);
+            assert_eq!(a, b, "o'yinchi {id} xuddi oldingi stolni ko'radi");
+        }
+        new
+    }
+
+    /// Bitta qadam: navbatdagi odam yuradi yoki rejalashtirilgan voqea bajariladi.
+    fn step(t: &mut TableState, now: &mut Instant) {
+        let human = t.pending().into_iter().filter(|&s| !t.server_drives(s) && t.combo_lead().is_none());
+        if let Some((seat, mv)) = human.filter_map(|s| Some((s, t.bot_move(s)?))).next() {
+            let s = t.seats[seat].as_ref().unwrap();
+            let (id, req) = (s.player_id().unwrap(), s.last_req + 1);
+            return t.apply(id, t.rev(), req, mv, *now).unwrap();
+        }
+        *now = (*now).max(t.next_wake().expect("o'yin davom etishi kerak"));
+        t.tick(*now);
+    }
+
+    /// Server har qadamda yangilansa ham o'yin o'sha kartalar bilan davom etadi va bank taqsimlanadi.
+    #[test]
+    fn game_survives_a_server_update_at_every_step() {
+        use GameKind::{Bura, Durak};
+        for (game, n, pairs) in [
+            (Bura, 2, false),
+            (Bura, 3, false),
+            (Bura, 4, false),
+            (Bura, 4, true),
+            (Durak, 2, false),
+            (Durak, 3, false),
+            (Durak, 4, false),
+        ] {
+            for seed in 0..4 {
+                let mut now = Instant::now();
+                let mut s = settings(game, n, TableMode::Public);
+                (s.stake, s.teams, s.passing, s.closed_discards) = (100, pairs, seed % 2 == 0, seed % 2 == 1);
+                let people: Vec<PlayerInfo> = (1..=n as i64).map(|i| p(i, &format!("o'yinchi {i}"))).collect();
+                let mut t = TableState::new("AAAAAA".into(), s, &people[0], fast(), Some(seed)).unwrap();
+                for x in &people {
+                    t.join(x, now).unwrap();
+                }
+                let mut steps = 0;
+                while t.stage() == Stage::Playing {
+                    t = moved(&t, now);
+                    step(&mut t, &mut now);
+                    steps += 1;
+                    assert!(steps < 5000, "{game:?} {n} seed {seed}: o'yin tugamadi");
+                }
+                assert!(steps > 10);
+                let settle = t.take_settlement().unwrap();
+                assert!(!settle.winners.is_empty() || game == Durak, "{game:?} {n} seed {seed}");
+                // Natija va «yana o'ynaymiz» ham yangi serverda joyida.
+                t.set_result(1, &[(1, 90), (2, -100)], now);
+                t.ready(1, now).unwrap();
+                let t = moved(&t, now);
+                assert!(t.is_ready(1) && !t.is_ready(2));
+                assert_eq!((t.hold_round(), t.view(Some(1), now).result.unwrap()[0]), (2, Some(90)));
+            }
+        }
+    }
+
+    /// Bot stoli, chiqib ketgan va javob bermayotgan o'yinchilar ham o'zgarmay o'tadi.
+    #[test]
+    fn bot_table_survives_a_server_update() {
+        let mut now = Instant::now();
+        for game in [GameKind::Bura, GameKind::Durak] {
+            let ali = p(1, "Ali");
+            let mut t =
+                TableState::new("BBBBBB".into(), settings(game, 4, TableMode::Bot), &ali, fast(), Some(3)).unwrap();
+            t.join(&ali, now).unwrap();
+            for _ in 0..30 {
+                if t.stage() == Stage::Playing {
+                    t = moved(&t, now);
+                    step(&mut t, &mut now);
+                }
+            }
+            t.leave(1, now).unwrap();
+            let t = moved(&t, now);
+            assert_eq!(t.humans_present(), 0);
+            assert!(t.connected_players().is_empty());
+        }
+    }
+
+    #[test]
+    fn waiting_room_survives_a_server_update() {
+        let mut now = Instant::now();
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let timing = Timing { start_countdown: Duration::from_secs(5), ..fast() };
+        let s = settings(GameKind::Durak, 2, TableMode::Friends);
+        let mut t = TableState::new("CCCCCC".into(), s, &ali, timing, None).unwrap();
+        t.join(&ali, now).unwrap();
+        let restore = |t: &TableState, now| TableState::restore(&t.save().unwrap().state, timing, now).unwrap();
+
+        // Qaytmagan odam odatdagi muddatdan keyin o'rnidan chiqariladi.
+        let mut gone = restore(&t, now);
+        assert_eq!((gone.connected_players(), gone.next_wake()), (vec![1], None));
+        gone.set_connected(1, false, now);
+        let mut gone = restore(&gone, now + Duration::from_secs(50));
+        assert_eq!(
+            gone.next_wake(),
+            Some(now + Duration::from_secs(50) + timing.wait_grace),
+            "muddat boshidan sanaladi"
+        );
+        assert!(gone.tick(now + Duration::from_secs(50) + timing.wait_grace));
+        assert_eq!(gone.take_dropped(), [1]);
+
+        // Sanoq paytida: qaytadan 5-4-3-2-1, keyin o'yin.
+        t.join(&vali, now).unwrap();
+        now += Duration::from_secs(3);
+        let mut t = restore(&t, now);
+        assert_eq!(t.view(Some(2), now).start_in_ms, Some(5000));
+        assert!(t.tick(now + timing.start_countdown));
+        assert_eq!(t.stage(), Stage::Playing);
+        assert!(t.next_wake().is_some());
+    }
+
+    #[test]
+    fn tournament_and_unknown_tables_are_not_restored() {
+        let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+        let s = settings(GameKind::Durak, 2, TableMode::Friends);
+        let tour = MatchRef { tour: "T".into(), round: 0, idx: 0, join_by: Instant::now() };
+        let t = TableState::new_match("DDDDDD".into(), s, &[ali.clone(), vali], tour, fast()).unwrap();
+        assert!(t.save().is_none());
+
+        let t = TableState::new("EEEEEE".into(), s, &ali, fast(), None).unwrap();
+        let state = t.save().unwrap().state;
+        assert!(TableState::restore(&state, fast(), Instant::now()).is_ok());
+        let newer = state.replace("\"format\":1", "\"format\":2");
+        assert_ne!(newer, state);
+        assert!(TableState::restore(&newer, fast(), Instant::now()).is_err());
+        assert!(TableState::restore("{}", fast(), Instant::now()).is_err());
+    }
+    /// Namunalar 1-ko'rinishda yozilgan stollar. Yangi versiya eskisi qoldirgan stolni o'qiy olishi shart,
+    /// aks holda yangilanishda o'yinlar uziladi. Sinov yiqilsa: yangi maydonga `#[serde(default)]` qo'ying,
+    /// maydon ma'nosi o'zgargan bo'lsa `SAVE_FORMAT` ni oshirib, namunalarni yangilang.
+    #[test]
+    fn tables_saved_by_older_versions_can_be_read() {
+        for state in [
+            include_str!("../tests/data/stol-bura-1.json"),
+            include_str!("../tests/data/stol-durak-1.json"),
+            include_str!("../tests/data/stol-bot-1.json"),
+        ] {
+            let mut now = Instant::now();
+            let mut t = TableState::restore(state, fast(), now).unwrap();
+            assert_eq!(t.code(), "NAMUNA");
+            for _ in 0..5000 {
+                if t.stage() == Stage::Playing {
+                    step(&mut t, &mut now);
+                }
+            }
+            assert_eq!(t.stage(), Stage::Finished);
         }
     }
 }

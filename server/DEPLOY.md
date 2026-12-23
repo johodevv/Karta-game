@@ -70,9 +70,9 @@ Bot boshqa joyda (masalan polling bilan) ishlab turgan bo‘lsa uni to‘xtating
 | Baza | `kartaxona` |
 | Ulanish | pooler (`-pooler` li host), `sslmode=require` |
 
-Server tanga daftarini shu bazada yuritadi (`DATABASE_URL`, pooler manzil). Migratsiyalar `crates/server/migrations` da, server ishga tushganda o‘zi bajaradi. Migratsiya sessiya qulfini ishlatadi, shuning uchun u pooler emas, to‘g‘ridan-to‘g‘ri manzil orqali ketadi (`-pooler.` olib tashlanadi). Baza uyg‘onmagan bo‘lsa server baribir ishga tushadi va migratsiyani qayta urinadi.
+Server tanga daftarini shu bazada yuritadi (`DATABASE_URL`, pooler manzil). Migratsiyalar `crates/server/migrations` da, server ishga tushganda o‘zi bajaradi. Migratsiya sessiya qulfini ishlatadi, shuning uchun u pooler emas, to‘g‘ridan-to‘g‘ri manzil orqali ketadi (`-pooler.` olib tashlanadi). Port jadvallar tayyor bo‘lgandan keyin ochiladi. Baza 20 soniyada javob bermasa server balanslarsiz ochiladi va qayta urinaveradi (balans keyin o‘zi keladi). Migratsiya xato bersa port ochilmaydi: Render eski versiyani qoldiradi.
 
-Jadvallar: `players`, `wallets`, `ledger` (har yozuv noyob kalit bilan, aynan bir marta), `escrows` (muzlatilgan tikishlar). Stollar hamon xotirada: server o‘chganda (SIGTERM) o‘z muzlatilgan tikishlarini qaytaradi; qulab tushgan bo‘lsa keyingi ishga tushishdan 2 daqiqa o‘tib qaytariladi.
+Jadvallar: `players`, `wallets`, `ledger` (har yozuv noyob kalit bilan, aynan bir marta), `escrows` (muzlatilgan tikishlar). Stollar xotirada; server yangilanganda (SIGTERM) `saved_tables` orqali yangi nusxaga o‘tadi, tikishlar muzlagancha qoladi. Yangi nusxa kutib turmagan bo‘lsa (`table_heirs`) tikishlar darhol qaytadi; server qulab tushgan bo‘lsa keyingi ishga tushishdan 2 daqiqa o‘tib qaytariladi.
 
 Tekshirish: `select sum(balance) from wallets` + muzlatilgan + komissiya = berilgan bonuslar yig‘indisi (`Bank::audit`).
 
@@ -92,7 +92,8 @@ Bepul Render xizmati 15 daqiqa so‘rovsiz qolsa uxlaydi. 5 daqiqalik tekshiruv 
 
 ## Cheklovlar
 
-- Har deployda server qayta ishga tushadi va ochiq stollar yo‘qoladi. Mijoz qayta ulanib yangi stol ochadi. Tanga daftari kelgach tikilgan tangalar bazada qaytariladi.
+- Yangilanishda o‘yinlar uzilmaydi: ochiq stollar yangi nusxada o‘sha joyidan davom etadi, o‘yinchi bir soniyacha to‘xtashni sezadi xolos (`crates/server/README.md`, «Yangilanishda o‘yinlar uzilmaydi»). Istisno: v=30 dan v=31 ga birinchi o‘tish. v=30 buni bilmaydi, o‘sha paytdagi o‘yinlar to‘xtaydi va tikishlar egalariga qaytadi.
+- Orqaga qaytarish (Render → Rollback) ishlaydi. v=30 ga qaytarilsa o‘yinlar to‘xtaydi, tikishlar darhol qaytadi; v=30 yangi jadvallarni tanimaydi va jurnalga «migratsiya bajarilmadi» deb yozib turadi, bu o‘yinga xalaqit bermaydi.
 - Bepul Render’da bitta nusxa, 512 MB xotira. Boshlanishiga yetadi.
 
 ## Mahalliy tekshiruv

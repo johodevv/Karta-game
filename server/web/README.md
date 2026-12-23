@@ -57,9 +57,10 @@ Tugmalar:
 - Kirish: `Telegram.WebApp.initData` `hello` xabarida yuboriladi, imzoni server tekshiradi.
 - Har yurishda `rev` (ko‘rilgan holat) va `req` (oshib boruvchi raqam) yuboriladi. Javob kelguncha tugmalar bosilmaydi, `stale` yoki `duplicate` xatosida mijoz jim kutadi va yangi holatni oladi.
 - Ulanish `screen.js` da, dastur (`app.js`) hali yuklanayotgan paytda ochiladi; `app.js` tayyor bo‘lgach shu ulanishni va kelib bo‘lgan javoblarni oladi (`KXN.socket`). Fon, stol va karta rasmlari bosh sahifa chiqqandan keyin yuklanadi.
-- `welcome.web` sahifadagi versiyadan boshqa bo‘lsa sahifa bir marta o‘zi yangilanadi (yangilanishdan keyin eski ilova ochiq qolib ketmasin).
+- `welcome.web` sahifadagi versiyadan boshqa bo‘lsa sahifa bir marta o‘zi yangilanadi (yangilanishdan keyin eski ilova ochiq qolib ketmasin). Stolda o‘tirgan odam bezovta qilinmaydi: sahifa u stoldan chiqib, bosh sahifada turganda yangilanadi (`renew`).
 - Bosh sahifa darhol chiqadi: oxirgi balans, profil va do‘stlar ro‘yxati `localStorage` da (`kx.home`: egasi va ilova versiyasi bilan) saqlanadi va server javobigacha shundan chiziladi. Shu paytda bosilgan tugmalar navbatda turadi va ulangach bir marta yuboriladi. Stol yoki havola bilan ochilsa, boshqa odam kirsa yoki ilova versiyasi almashsa xotira ishlatilmaydi.
-- Ulanish uzilsa darhol, keyin 0,6 soniyadan 15 soniyagacha oraliq bilan qayta ulanadi va oxirgi stolga qaytadi (stol kodi `localStorage` da). Ilova qayta ochilganda ham shunday.
+- Ulanish uzilsa darhol, keyin 0,4 soniyadan 12 soniyagacha oraliq bilan qayta ulanadi va oxirgi stolga qaytadi (stol kodi `localStorage` da). Ilova qayta ochilganda ham shunday.
+- 1,2 soniyadan qisqa uzilish ko‘rsatilmaydi (server yangilanganda shunday bo‘ladi). Shu paytda bosilgan karta qo‘ldan chiqib kutadi va ulanish bilan yuboriladi, boshqa tugmalar 10 soniyagacha navbatda turadi.
 - Jim uzilgan aloqa ham seziladi: o‘yinda 6 soniya xabar bo‘lmasa `ping` yuboriladi, 4 soniyada javob kelmasa ulanish yangilanadi. Yo‘lda qolgan yurish shu `req` bilan qayta yuboriladi (server bitta yurishni ikki marta bajarmaydi).
 - Navbat kutayotganda karta oldindan tanlansa, yurish kelganda mos kelmagani o‘zi tushadi (`playableSel`).
 - Telefon ekraniga belgi (`addToHomeScreen`, Telegram 8.0): Vazifalarda turadi, uchinchi o‘yindan keyin bosh sahifada bir marta taklif qilinadi. Qo‘yilgani `homeScreenAdded` hodisasidan yoki `checkHomeScreenStatus` dan bilinadi.

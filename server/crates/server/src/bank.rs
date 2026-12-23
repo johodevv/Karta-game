@@ -193,6 +193,24 @@ pub struct Bank {
     closing: Arc<AtomicBool>,
 }
 
+/// Jadvallar nega tayyor bo'lmadi.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MigrateError {
+    /// Bazaga ulanib bo'lmadi: birozdan keyin qayta urinib ko'riladi.
+    Offline(String),
+    /// Jadvallarni yangilab bo'lmadi: bunday server o'yinchilarga ochilmasligi kerak.
+    Broken(String),
+}
+
+impl std::fmt::Display for MigrateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MigrateError::Offline(e) => write!(f, "bazaga ulanib bo'lmadi: {e}"),
+            MigrateError::Broken(e) => write!(f, "migratsiya xatosi: {e}"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Store {
     Memory(Arc<Mutex<Memory>>),
@@ -245,20 +263,39 @@ impl Bank {
         self.closing.store(true, Ordering::SeqCst);
     }
 
+    /// Server o'chyaptimi: ulanishlardan kelgan xabarlar endi bajarilmaydi.
+    pub fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
+    /// Xuddi shu daftar bilan ishlaydigan boshqa server nusxasi (yangilanish sinovi uchun).
+    #[doc(hidden)]
+    pub fn peer(&self) -> Bank {
+        Bank { store: self.store.clone(), instance: new_instance(), closing: Arc::default() }
+    }
+
     /// Migratsiyalarni bajarish. Neon'ning pooler manzili sessiya qulfini
     /// ushlay olmaydi, shuning uchun migratsiya to'g'ridan-to'g'ri manzil orqali.
-    pub async fn migrate(url: &str) -> Result<(), String> {
+    pub async fn migrate(url: &str) -> Result<(), MigrateError> {
+        use sqlx::migrate::MigrateError as E;
         let direct = url.replacen("-pooler.", ".", 1);
-        let opts: PgConnectOptions = direct.parse().map_err(|e| format!("DATABASE_URL noto'g'ri: {e}"))?;
+        let opts: PgConnectOptions =
+            direct.parse().map_err(|e| MigrateError::Broken(format!("DATABASE_URL noto'g'ri: {e}")))?;
         // Bitta ulanishli hovuz: `&PgConnection` spawn qilingan vazifada
         // `Acquire` umumiyligini qoniqtirmaydi.
         let pool = PgPoolOptions::new()
             .max_connections(1)
-            .acquire_timeout(Duration::from_secs(20))
+            .acquire_timeout(Duration::from_secs(8))
             .connect_with(opts)
             .await
-            .map_err(|e| format!("bazaga ulanib bo'lmadi: {e}"))?;
-        let done = migrator().run(&pool).await.map_err(|e| format!("migratsiya xatosi: {e}"));
+            .map_err(|e| MigrateError::Offline(e.to_string()))?;
+        let done = migrator().run(&pool).await.map_err(|e| match &e {
+            // Baza so'rovni rad etmadi, ulanish uzildi: qayta urinish yetarli.
+            E::Execute(x) | E::ExecuteMigration(x, _) if x.as_database_error().is_none() => {
+                MigrateError::Offline(e.to_string())
+            }
+            _ => MigrateError::Broken(e.to_string()),
+        });
         pool.close().await;
         done
     }
@@ -484,13 +521,15 @@ impl Bank {
         }
     }
 
-    /// Server o'chmoqda: shu nusxadagi barcha muzlatilgan tikishlar qaytadi.
+    /// Server o'chmoqda: shu nusxadagi muzlatilgan tikishlar qaytadi (yangi nusxaga qoldirilgan stollarnikidan tashqari).
     pub async fn refund_own(&self) -> Result<Vec<(i64, i64)>, BankError> {
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let inst = self.instance.to_string();
-                let ids = m.held(|e| e.instance == inst && !e.table_uid.starts_with("tour:"));
+                let saved = m.saved.uids();
+                let ids = m
+                    .held(|e| e.instance == inst && !e.table_uid.starts_with("tour:") && !saved.contains(&e.table_uid));
                 m.refund(&ids)
             }
             Store::Pg(pool) => pg_refund_scope(pool, Scope::Own, &self.instance).await,
@@ -498,13 +537,15 @@ impl Bank {
     }
 
     /// Ishga tushgandan keyin: oldingi (o'chgan yoki qulagan) nusxalarda
-    /// qolgan tikishlarni qaytarish.
+    /// qolgan tikishlarni qaytarish (davom ettirilishini kutayotgan stollarnikidan tashqari).
     pub async fn refund_others(&self) -> Result<Vec<(i64, i64)>, BankError> {
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let inst = self.instance.to_string();
-                let ids = m.held(|e| e.instance != inst && !e.table_uid.starts_with("tour:"));
+                let saved = m.saved.uids();
+                let ids = m
+                    .held(|e| e.instance != inst && !e.table_uid.starts_with("tour:") && !saved.contains(&e.table_uid));
                 m.refund(&ids)
             }
             Store::Pg(pool) => pg_refund_scope(pool, Scope::Others, &self.instance).await,
@@ -795,11 +836,13 @@ async fn pg_refund_scope(pool: &PgPool, scope: Scope, arg: &str) -> Result<Vec<(
         }
         Scope::Own => {
             "update escrows set status = 'refunded', closed_at = now()
-             where status = 'held' and instance = $1 and table_uid not like 'tour:%' returning id, player_id, amount, table_code"
+             where status = 'held' and instance = $1 and table_uid not like 'tour:%'
+                and table_uid not in (select uid from saved_tables) returning id, player_id, amount, table_code"
         }
         Scope::Others => {
             "update escrows set status = 'refunded', closed_at = now()
-             where status = 'held' and instance <> $1 and table_uid not like 'tour:%' returning id, player_id, amount, table_code"
+             where status = 'held' and instance <> $1 and table_uid not like 'tour:%'
+                and table_uid not in (select uid from saved_tables) returning id, player_id, amount, table_code"
         }
     };
     let mut tx = pool.begin().await?;
@@ -874,6 +917,7 @@ pub(crate) struct Memory {
     pub(crate) progress: crate::progress::MemProgress,
     pub(crate) quests: crate::quests::MemQuests,
     pub(crate) friends: crate::friends::MemFriends,
+    pub(crate) saved: crate::handover::MemSaved,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -953,6 +997,16 @@ impl Memory {
             code: pot.code.clone(),
         });
         Ok(balance)
+    }
+
+    /// Stolning muzlagan tikishlari boshqa nusxaga o'tadi. Qaytadi: shunday tikish bormi.
+    pub(crate) fn adopt(&mut self, table_uid: &str, instance: &str) -> bool {
+        let mut any = false;
+        for e in self.escrows.iter_mut().filter(|e| e.status == Status::Held && e.table_uid == table_uid) {
+            e.instance = instance.to_string();
+            any = true;
+        }
+        any
     }
 
     fn held(&self, pred: impl Fn(&MemEscrow) -> bool) -> Vec<i64> {

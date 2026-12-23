@@ -6,7 +6,7 @@
 //! `\n` bilan ulangan `kalit=qiymat` qatorlari.
 
 use hmac::{Hmac, KeyInit, Mac};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::collections::HashSet;
 use std::fmt;
@@ -15,12 +15,12 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// O'yinchi. Telegram foydalanuvchilarining `id` si musbat. Faqat
 /// ishlab chiqish rejimidagi sinov hisoblari manfiy `id` oladi.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerInfo {
     pub id: i64,
     pub name: String,
     /// Telegram surati manzili (foydalanuvchi maxfiylik sozlamasida ruxsat bergan bo'lsa).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
 }
 

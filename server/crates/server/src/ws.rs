@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
@@ -28,6 +29,10 @@ const PING_EVERY: Duration = Duration::from_secs(25);
 const MAX_TABLES_PER_CONN: usize = 4;
 
 pub async fn handler(ws: WebSocketUpgrade, State(app): State<Arc<AppState>>) -> Response {
+    // Server o'chyapti: ilova birozdan keyin yangi nusxaga ulanadi.
+    if app.bank.is_closing() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     ws.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |socket| session(socket, app))
 }
 
@@ -127,6 +132,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
                 (None, false)
             }
         };
+    let no_wallet = wallet.is_none();
     let referral = app.social.enter(&player, inviter).await;
     let admin = role(&app, player.id).await;
     conn.send(&ServerMsg::Welcome {
@@ -139,7 +145,9 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         new,
         web: app.web.clone(),
     });
-    if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
+    if no_wallet {
+        tokio::spawn(wallet_later(Arc::clone(&app), session.clone(), conn.clone()));
+    } else if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
         conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
     }
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -162,6 +170,11 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
             }
             _ => break,
         };
+        // Server yangilanyapti: stollar yangi nusxaga yozib olinyapti. Xabar bajarilmaydi va xato ham
+        // aytilmaydi: ulanish hozir uziladi, ilova yo'lda qolgan yurishni yangi nusxaga qayta yuboradi.
+        if app.bank.is_closing() {
+            continue;
+        }
         if !limit.allow() {
             if limit.strikes > 50 {
                 break;
@@ -177,7 +190,9 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
             }
         };
         if let Err(e) = handle(msg, &app, &session, &conn, &mut joined).await {
-            conn.send(&e.to_msg(None));
+            if !app.bank.is_closing() {
+                conn.send(&e.to_msg(None));
+            }
         }
     }
 
@@ -190,6 +205,23 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     drop(tx);
     writer.abort();
     tracing::debug!(player = player.id, "uzildi");
+}
+
+/// Kirishda daftar javob bermadi: tayyor bo'lishi bilan balans o'zi yuboriladi.
+async fn wallet_later(app: Arc<AppState>, s: Session, conn: Conn) {
+    let mut wait = Duration::from_secs(2);
+    loop {
+        tokio::time::sleep(wait).await;
+        if conn.tx.is_closed() {
+            return;
+        }
+        let got = app.bank.ensure_profile(&s.player, s.lang.as_deref(), s.username.as_deref(), now_unix()).await;
+        if let Ok(wallet) = got {
+            conn.send(&ServerMsg::Wallet { wallet, gift: None });
+            return;
+        }
+        wait = (wait * 2).min(Duration::from_secs(30));
+    }
 }
 
 /// Admin huquqi: egalar `ADMIN_IDS` dan, adminlar bazadan.
@@ -618,7 +650,8 @@ async fn handle(
             if !joined.contains_key(&code) && joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
-            let tx = app.registry.get(&code).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "stol topilmadi"))?;
+            let tx =
+                app.registry.find(&code).await.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "stol topilmadi"))?;
             // Yangi o'rin olishda tekshiriladi; boshlangan o'yinga qaytish to'xtatilmaydi.
             if !joined.contains_key(&code) && app.registry.stage(&code) == Some(crate::protocol::Stage::Waiting) {
                 must_join(app, pid, conn).await?;
@@ -640,9 +673,19 @@ async fn handle(
             tx.send(TableCmd::MoveSeat { conn_id: conn.id, player_id: pid, seat }).await.map_err(|_| closed())
         }
         ClientMsg::Leave { code } => {
-            let tx = table(joined, &code)?;
-            joined.remove(&code);
-            tx.send(TableCmd::Leave { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
+            // Aloqasi uzilib qayta ulangan odam ham chiqa oladi. Stol yo'q bo'lsa u chiqib bo'lgan.
+            let tx = match joined.remove(&code) {
+                Some(tx) => Some(tx),
+                None => app.registry.find(&code).await,
+            };
+            let sent = match tx {
+                Some(tx) => tx.send(TableCmd::Leave { conn_id: conn.id, player_id: pid }).await.is_ok(),
+                None => false,
+            };
+            if !sent {
+                conn.send(&ServerMsg::Left { code });
+            }
+            Ok(())
         }
     }
 }

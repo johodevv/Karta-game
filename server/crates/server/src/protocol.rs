@@ -500,7 +500,7 @@ impl ApiError {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Waiting,
@@ -605,7 +605,7 @@ pub struct BuraView {
     pub standings: Option<Vec<Standing>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DealResult {
     /// Stol o'rni bo'yicha olingan ochkolar; qatnashmaganlar `None`.
     pub points: Vec<Option<u32>>,

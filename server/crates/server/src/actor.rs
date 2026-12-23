@@ -11,6 +11,7 @@ use tokio::time::{sleep, sleep_until, Instant};
 use crate::admin::GameRecord;
 use crate::auth::PlayerInfo;
 use crate::bank::{unix_secs, Bank, BankError, Pot};
+use crate::handover::SavedTable;
 use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableMode, TableSummary};
 use crate::registry::Registry;
 use crate::social::{Finished, Social};
@@ -79,6 +80,11 @@ pub enum TableCmd {
     WhoIs {
         seat: usize,
         reply: oneshot::Sender<Option<i64>>,
+    },
+    /// Server yangilanyapti: stol holati yozib olinadi va aktor jim to'xtaydi. Tikishlar muzlagancha
+    /// qoladi, o'yinni yangi nusxa davom ettiradi. `None`: bu stol yozilmaydi (turnir o'yini).
+    Freeze {
+        reply: oneshot::Sender<Option<SavedTable>>,
     },
 }
 
@@ -508,12 +514,24 @@ impl Actor {
             TableCmd::WhoIs { seat, reply } => {
                 let _ = reply.send(self.state.player_at(seat));
             }
+            TableCmd::Freeze { .. } => unreachable!("run() o'zi bajaradi"),
+        }
+    }
+
+    /// Server yangilangandan keyin qaytmagan o'yinchilar «uzilgan» deb belgilanadi.
+    fn mark_missing(&mut self) {
+        for id in self.state.connected_players() {
+            if !self.conns.iter().any(|c| c.player_id == id) {
+                self.state.set_connected(id, false, std::time::Instant::now());
+            }
         }
     }
 }
 
+/// Stol vazifasi. `resumed`: stol oldingi server nusxasidan davom etyapti.
 pub async fn run(
     state: TableState,
+    resumed: bool,
     mut rx: mpsc::Receiver<TableCmd>,
     summary: watch::Sender<TableSummary>,
     deps: Deps,
@@ -531,16 +549,31 @@ pub async fn run(
         chat_at: Default::default(),
     };
     let mut idle_since = Instant::now();
-    tracing::info!(table = %code, "stol ochildi");
+    let mut return_by = resumed.then(|| Instant::now() + actor.state.return_time());
+    if !resumed {
+        tracing::info!(table = %code, "stol ochildi");
+    }
     loop {
         let before = actor.state.rev();
         let was_finished = actor.state.stage() == Stage::Finished;
         let wake = actor.state.next_wake().map(Instant::from_std);
         tokio::select! {
             cmd = rx.recv() => match cmd {
+                Some(TableCmd::Freeze { reply }) => {
+                    let saved = actor.state.save();
+                    let stop = saved.is_some();
+                    // Javob o'qilmagan bo'lsa stol yozilmagan: odatdagidek ishlayveradi.
+                    if reply.send(saved).is_ok() && stop {
+                        return;
+                    }
+                }
                 Some(cmd) => actor.handle(cmd).await,
                 None => break,
             },
+            _ = async { sleep_until(return_by.expect("bor")).await }, if return_by.is_some() => {
+                return_by = None;
+                actor.mark_missing();
+            }
             _ = async { sleep_until(wake.expect("bor")).await }, if wake.is_some() => {
                 let now = std::time::Instant::now();
                 // Vaqti kelgan hamma ishni bajaramiz, lekin cheksiz aylanmaymiz.

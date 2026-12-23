@@ -2,13 +2,15 @@
 //! do'st qo'shilishi, yurish, eskirgan va takroriy yurish, chiqish.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use kartaxona_server::app;
+use kartaxona_server::app::{self, AppState};
 use kartaxona_server::auth::AuthConfig;
 use kartaxona_server::bank::Bank;
 use kartaxona_server::config::Config;
+use kartaxona_server::handover::hand_over;
 use kartaxona_server::table::Timing;
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -22,6 +24,11 @@ async fn start() -> SocketAddr {
 }
 
 async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
+    start_copy(turn_timeout, bank).await.0
+}
+
+/// Server nusxasi va uning ichki holati.
+async fn start_copy(turn_timeout: Duration, bank: Bank) -> (SocketAddr, Arc<AppState>) {
     let config = Config {
         addr: "127.0.0.1:0".parse().unwrap(),
         auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
@@ -38,17 +45,18 @@ async fn start_with(turn_timeout: Duration, bank: Bank) -> SocketAddr {
             tour_join: Duration::from_millis(1500),
             start_countdown: Duration::ZERO,
             wait_grace: Duration::from_millis(400),
+            return_time: Duration::from_millis(600),
         },
         max_tables: 10,
         admin_ids: vec![-1],
         telegram: None,
     };
     let state = app::state_with_bank(&config, bank);
-    let router = app::router(state, &config);
+    let router = app::router(Arc::clone(&state), &config);
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    addr
+    (addr, state)
 }
 
 async fn connect(addr: SocketAddr) -> Ws {
@@ -864,4 +872,375 @@ async fn table_link_also_names_the_inviter() {
         let w = recv_until(&mut ws, "welcome", |v| v["type"] == "welcome").await;
         assert!(w.get("ref").is_none(), "{start}");
     }
+}
+
+// ---------- server yangilanishi ----------
+
+/// Navbati kelganda birinchi kartalarini yuradi; holat raqami `until` ga yetguncha. Qaytadi: oxirgi stol.
+async fn play_until(ws: &mut Ws, code: &str, until: u64) -> Value {
+    let mut done = 0;
+    loop {
+        let v = recv_until(ws, "stol", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+        let t = v["table"].clone();
+        let rev = t["rev"].as_u64().unwrap();
+        if rev >= until {
+            return t;
+        }
+        if rev > done && t["pending"].as_array().unwrap().contains(&t["you"]) {
+            done = rev;
+            send(ws, first_cards(&t, code)).await;
+        }
+    }
+}
+
+/// Bura: qo'ldagi birinchi kartalar bilan yurish xabari.
+fn first_cards(t: &Value, code: &str) -> Value {
+    let hand = t["play"]["deal"]["hand"].as_array().unwrap();
+    let need = t["play"]["deal"]["trick"]["plays"][0]["count"].as_u64().unwrap_or(1) as usize;
+    let mv = json!({"game": "bura", "cards": &hand[..need]});
+    let req = t["your_req"].as_u64().unwrap() + 1;
+    json!({"type": "action", "code": code, "rev": t["rev"], "req": req, "move": mv})
+}
+
+/// Qisqa sukutgacha kelgan hamma xabarlar.
+async fn texts(ws: &mut Ws) -> Vec<Value> {
+    let mut out = Vec::new();
+    while let Ok(Some(Ok(m))) = tokio::time::timeout(Duration::from_millis(120), ws.next()).await {
+        if let Message::Text(t) = m {
+            out.push(serde_json::from_str(&t).unwrap());
+        }
+    }
+    out
+}
+
+async fn rejoin(addr: SocketAddr, id: u32, name: &str, code: &str) -> (Ws, i64, Value) {
+    let (mut ws, wallet) = login_wallet(addr, id, name).await;
+    send(&mut ws, json!({"type": "join_table", "code": code})).await;
+    let v = recv_until(&mut ws, "stol yoki xato", |v| is_state(v) || v["type"] == "error").await;
+    assert!(is_state(&v), "{name}: {v}");
+    (ws, wallet["balance"].as_i64().unwrap(), v["table"].clone())
+}
+
+/// Eski nusxa o'chadi, hamma stol yangisida o'sha joyidan davom etadi, tangalar yo'qolmaydi.
+async fn server_update(old: Bank, base: u32) {
+    let new = old.peer();
+    let slow = Duration::from_secs(20);
+    let (a, app_a) = start_copy(slow, old.clone()).await;
+    let (b, app_b) = start_copy(slow, new.clone()).await;
+    let [ali_id, vali_id, gani_id, hasan_id, soli_id, olim_id] = [1, 2, 3, 4, 5, 6].map(|i| base + i);
+
+    // Tikishli Bura: bir necha yurish o'ynalgan.
+    let (mut ali, w) = login_wallet(a, ali_id, "Ali").await;
+    let ali0 = w["balance"].as_i64().unwrap();
+    let (mut vali, w) = login_wallet(a, vali_id, "Vali").await;
+    let vali0 = w["balance"].as_i64().unwrap();
+    let bura = json!({"type": "create_table", "game": "bura", "players": 2, "mode": "friends", "penalty_limit": 6, "stake": 1000});
+    send(&mut ali, bura).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let (ta, tv) = tokio::join!(play_until(&mut ali, &code, 7), play_until(&mut vali, &code, 7));
+    assert_eq!(ta["rev"], tv["rev"]);
+
+    // Ochiq stolda raqib kutayotganlar: Gani qaytadi, Hasan qaytmaydi. Olim bot bilan o'ynayapti.
+    let mut waiting = Vec::new();
+    for (id, name) in [(gani_id, "Gani"), (hasan_id, "Hasan")] {
+        let (mut ws, w) = login_wallet(a, id, name).await;
+        send(&mut ws, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public", "stake": 500}))
+            .await;
+        let s = recv_until(&mut ws, "stol", is_state).await;
+        waiting.push((s["table"]["code"].as_str().unwrap().to_string(), w["balance"].as_i64().unwrap(), ws));
+    }
+    let (mut olim, _) = login_wallet(a, olim_id, "Olim").await;
+    send(&mut olim, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "bot"})).await;
+    let s = recv_until(&mut olim, "bot stoli", |v| {
+        is_state(v) && v["table"]["pending"].as_array().is_some_and(|p| p.contains(&json!(0)))
+    })
+    .await;
+    let bot_table = s["table"].clone();
+
+    // Shu paytgacha yuborilgan xabarlar o'qib olinadi, keyin SIGTERM. Xuddi shu paytda yo'lga chiqqan yurish
+    // bajarilmaydi, xato ham qaytmaydi.
+    new.announce().await.unwrap();
+    let early = [texts(&mut ali).await, texts(&mut vali).await].concat();
+    assert!(early.iter().all(|v| !is_state(v) || v["table"]["rev"] == ta["rev"]), "stol tinch turibdi");
+    hand_over(&app_a.registry, &old).await;
+    let turn = if ta["pending"][0] == 0 { &ta } else { &tv };
+    let lost = first_cards(turn, &code);
+    send(if turn["you"] == 0 { &mut ali } else { &mut vali }, lost.clone()).await;
+    for ws in [&mut ali, &mut vali] {
+        assert_eq!(texts(ws).await, Vec::<Value>::new(), "o'chayotgan server javob bermaydi");
+    }
+    let refused = connect_async(format!("ws://{a}/ws")).await.unwrap_err().to_string();
+    assert!(refused.contains("503"), "{refused}");
+    // Qoldirilgan stollarning tikishi hech qaysi yo'l bilan qaytarib yuborilmaydi.
+    let mine = |l: Vec<(i64, i64)>| l.into_iter().filter(|x| (1..=6).any(|i| x.0 == -i64::from(base + i))).count();
+    assert_eq!(mine(old.refund_own().await.unwrap()), 0);
+    assert_eq!(mine(new.refund_others().await.unwrap()), 0);
+
+    // Ali va Vali yangi nusxada: o'sha kartalar, o'sha navbat, tikish yechilganicha turibdi.
+    let (mut ali, bal, na) = rejoin(b, ali_id, "Ali", &code).await;
+    assert_eq!(bal, ali0 - 1000);
+    let (mut vali, _, nv) = rejoin(b, vali_id, "Vali", &code).await;
+    for (before, after) in [(&ta, &na), (&tv, &nv)] {
+        for key in ["play", "seats", "pending", "you", "your_req", "stake", "stage"] {
+            assert_eq!(before[key], after[key], "{key}");
+        }
+        assert!(after["rev"].as_u64() > before["rev"].as_u64());
+    }
+    assert_eq!(mine(new.refund_others().await.unwrap()), 0, "tikishlar endi yangi nusxaniki");
+    // Yo'lda qolgan yurish yangi holat raqami bilan qayta yuboriladi va o'tadi.
+    let (ws, now) = if turn["you"] == 0 { (&mut ali, &na) } else { (&mut vali, &nv) };
+    let mut again = lost;
+    again["rev"] = now["rev"].clone();
+    send(ws, again).await;
+    let next = now["rev"].as_u64().unwrap() + 1;
+    recv_until(ws, "yurish o'tdi", |v| is_state(v) && v["table"]["rev"].as_u64() == Some(next)).await;
+
+    // Kutish xonalari: Gani qaytdi, unga Soli qo'shildi. Hasan qaytmadi: stoli yopildi, tikishi qaytdi.
+    app_a.registry.revive(None).await;
+    app_b.registry.revive(None).await;
+    let (gani_code, _, _) = &waiting[0];
+    let (mut soli, _) = login_wallet(b, soli_id, "Soli").await;
+    send(&mut soli, json!({"type": "open_tables"})).await;
+    let t = recv_until(&mut soli, "ochiq stollar", |v| v["type"] == "tables").await;
+    assert!(t["tables"].as_array().unwrap().iter().any(|x| x["code"] == gani_code.as_str()), "{t}");
+    let (_gani, _, t) = rejoin(b, gani_id, "Gani", gani_code).await;
+    assert_eq!((t["stage"].as_str(), t["seats"][1].is_null()), (Some("waiting"), true));
+    send(&mut soli, json!({"type": "join_table", "code": gani_code})).await;
+    recv_until(&mut soli, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    let (_, hasan0, _) = &waiting[1];
+    let until = tokio::time::Instant::now() + Duration::from_secs(4);
+    while new.wallet(-i64::from(hasan_id), 0).await.unwrap().balance != *hasan0 {
+        assert!(tokio::time::Instant::now() < until, "Hasanning tikishi qaytmadi");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // Bot bilan mashq ham o'sha joyida.
+    let (_olim, _, t) = rejoin(b, olim_id, "Olim", bot_table["code"].as_str().unwrap()).await;
+    assert_eq!(t["play"]["deal"]["hand"], bot_table["play"]["deal"]["hand"]);
+
+    // O'yin yangi nusxada tugaydi va bank taqsimlanadi. Ikkinchi yangilanish: natija va revansh ham joyida.
+    for ws in [&mut ali, &mut vali] {
+        send(ws, json!({"type": "join_table", "code": code})).await;
+    }
+    tokio::join!(play_bura(&mut ali, &code), play_bura(&mut vali, &code));
+    let coins = |b: Bank| async move {
+        let of = |id: u32| b.wallet(-i64::from(id), 0);
+        (of(ali_id).await.unwrap().balance - ali0, of(vali_id).await.unwrap().balance - vali0)
+    };
+    let won = coins(new.clone()).await;
+    assert!(won == (900, -1000) || won == (-1000, 900), "{won:?}");
+    send(&mut ali, json!({"type": "ready", "code": code})).await;
+    recv_until(&mut ali, "tayyor", |v| is_state(v) && v["table"]["seats"][0]["ready"] == true).await;
+
+    let last = new.peer();
+    last.announce().await.unwrap();
+    let (c, _app_c) = start_copy(slow, last.clone()).await;
+    hand_over(&app_b.registry, &new).await;
+    let (mut ali, _, t) = rejoin(c, ali_id, "Ali", &code).await;
+    assert_eq!((t["stage"].as_str(), t["seats"][0]["ready"].as_bool()), (Some("finished"), Some(true)));
+    assert_eq!(t["result"], json!([won.0, won.1]));
+    assert_eq!(coins(last.clone()).await, (won.0 - 1000, won.1), "revansh tikishi muzlagan");
+    let (mut vali, _, _) = rejoin(c, vali_id, "Vali", &code).await;
+    send(&mut vali, json!({"type": "ready", "code": code})).await;
+    recv_until(&mut vali, "revansh", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    for ws in [&mut ali, &mut vali] {
+        send(ws, json!({"type": "join_table", "code": code})).await;
+    }
+    tokio::join!(play_bura(&mut ali, &code), play_bura(&mut vali, &code));
+    let end = coins(last.clone()).await;
+    assert_eq!(end.0 + end.1, -200, "ikki o'yin komissiyasidan boshqa tanga yo'qolmadi: {end:?}");
+}
+
+#[tokio::test]
+async fn games_continue_on_the_new_server() {
+    let bank = Bank::memory();
+    server_update(bank.clone(), 700).await;
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Kutib turgan yangi nusxa yo'q (server shunchaki to'xtadi yoki eski versiyaga qaytarildi): tikishlar darhol
+/// egalariga qaytadi, tikishsiz bot o'yini esa server qaytgach davom etadi.
+async fn stop_without_an_heir(bank: Bank) {
+    let (a, app_a) = start_copy(Duration::from_secs(20), bank.clone()).await;
+    // O'zi ham, undan oldin ishga tushgan nusxa ham, ishga tushib o'chib ketgani ham merosxo'r emas.
+    bank.peer().announce().await.unwrap();
+    bank.announce().await.unwrap();
+    let failed = bank.peer();
+    failed.announce().await.unwrap();
+    assert!(!failed.retire().await.unwrap());
+    let (mut ali, w) = login_wallet(a, 1, "Ali").await;
+    let before = w["balance"].as_i64().unwrap();
+    let (mut vali, _) = login_wallet(a, 2, "Vali").await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "friends", "stake": 1000}))
+        .await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    recv_until(&mut ali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    let (mut gani, _) = login_wallet(a, 3, "Gani").await;
+    send(&mut gani, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "bot"})).await;
+    let bot = recv_until(&mut gani, "bot stoli", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+
+    hand_over(&app_a.registry, &bank).await;
+    for id in [-1, -2] {
+        assert_eq!(bank.wallet(id, 0).await.unwrap().balance, before, "tikish darhol qaytdi");
+    }
+    let new = bank.peer();
+    let (b, _app_b) = start_copy(Duration::from_secs(20), new.clone()).await;
+    let (_gani, _, t) = rejoin(b, 3, "Gani", bot["table"]["code"].as_str().unwrap()).await;
+    assert_eq!(t["play"]["view"]["hand"], bot["table"]["play"]["view"]["hand"]);
+    let (mut ali, _) = login_wallet(b, 1, "Ali").await;
+    send(&mut ali, json!({"type": "join_table", "code": code})).await;
+    let e = recv_until(&mut ali, "topilmadi", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "not_found");
+    assert_eq!(new.refund_others().await.unwrap(), [], "pul ikki marta qaytmaydi");
+    let (inside, minted) = new.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test]
+async fn stakes_return_when_nobody_takes_over() {
+    stop_without_an_heir(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stakes_return_when_nobody_takes_over_postgres() {
+    let Some((url, schema)) = pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    stop_without_an_heir(Bank::postgres(&url).unwrap()).await;
+    drop_schema(&url, &schema).await;
+}
+
+/// PostgreSQL'da har sinovga alohida sxema: server nusxasi bazadagi hamma ochiq stol va tikishni ko'radi,
+/// boshqa sinovlarniki aralashmasin. Qaytadi: baza manzili va sxema nomi.
+async fn pg_schema() -> Option<(String, String)> {
+    let Some(url) = std::env::var("TEST_DATABASE_URL").ok().filter(|u| !u.is_empty()) else {
+        eprintln!("TEST_DATABASE_URL yo'q: PostgreSQL sinovi o'tkazib yuborildi");
+        return None;
+    };
+    let schema = format!("sinov_{:08x}", rand::random::<u32>());
+    let db = sqlx::PgPool::connect(&url).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}"))).execute(&db).await.unwrap();
+    let url = format!("{url}{}options[search_path]={schema}", if url.contains('?') { '&' } else { '?' });
+    Some((url, schema))
+}
+
+async fn drop_schema(url: &str, schema: &str) {
+    let db = sqlx::PgPool::connect(url).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("drop schema {schema} cascade"))).execute(&db).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn games_continue_on_the_new_server_postgres() {
+    let Some((url, schema)) = pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    let bank = Bank::postgres(&url).unwrap();
+    server_update(bank.clone(), 800).await;
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+    drop_schema(&url, &schema).await;
+}
+
+/// O'yinchi yangi nusxaga eski nusxa stolini topshirishidan oldinroq yetib keldi; tanish bo'lmagan va
+/// eskirgan stollarning tikishi qaytadi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn early_return_and_unusable_tables_postgres() {
+    let Some((url, schema)) = pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    let old = Bank::postgres(&url).unwrap();
+    let new = old.peer();
+    let (a, app_a) = start_copy(Duration::from_secs(20), old.clone()).await;
+    let (b, app_b) = start_copy(Duration::from_secs(20), new.clone()).await;
+    new.announce().await.unwrap();
+    let base = 900;
+    let mut tables = Vec::new();
+    for i in 1..=4 {
+        let (mut ws, w) = login_wallet(a, base + i, "Kutgan").await;
+        send(&mut ws, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "public", "stake": 500}))
+            .await;
+        let s = recv_until(&mut ws, "stol", is_state).await;
+        tables.push((s["table"]["code"].as_str().unwrap().to_string(), w["balance"].as_i64().unwrap(), ws));
+    }
+    let early = tokio::spawn({
+        let code = tables[0].0.clone();
+        async move { rejoin(b, base + 1, "Kutgan", &code).await }
+    });
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    hand_over(&app_a.registry, &old).await;
+    let (_ws, _, t) = early.await.unwrap();
+    assert_eq!(t["code"], tables[0].0.as_str());
+
+    // Ikkinchi stol yangi server tushunmaydigan ko'rinishda, uchinchisi yarim soat oldingi, to'rtinchisining
+    // tikishini oldingi versiyadagi server allaqachon qaytarib yuborgan.
+    let db = sqlx::PgPool::connect(&url).await.unwrap();
+    let run = |sql: &'static str, code: &str| sqlx::query(sql).bind(code.to_string()).execute(&db);
+    run("update saved_tables set state = jsonb_set(state, '{format}', '99') where code = $1", &tables[1].0)
+        .await
+        .unwrap();
+    run("update saved_tables set saved_at = now() - interval '30 minutes' where code = $1", &tables[2].0)
+        .await
+        .unwrap();
+    let uid: String = sqlx::query_scalar("select uid from saved_tables where code = $1")
+        .bind(&tables[3].0)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(new.refund_table(&uid).await.unwrap().len(), 1);
+    for (i, (code, before, _)) in tables.iter().enumerate().skip(1) {
+        app_b.registry.revive(Some(code)).await;
+        assert!(app_b.registry.get(code).is_none(), "{i}: stol davom ettirilmaydi");
+        let now = new.wallet(-i64::from(base + i as u32 + 1), 0).await.unwrap().balance;
+        assert_eq!(now, *before, "{i}: tikish qaytdi");
+    }
+    // Yo'q stol: kutib turadi, keyin oddiy javob.
+    let (mut ws, _) = login_wallet(b, base + 5, "Adashgan").await;
+    send(&mut ws, json!({"type": "join_table", "code": "ZZZZZZ"})).await;
+    let e = recv_until(&mut ws, "topilmadi", |v| v["type"] == "error").await;
+    assert_eq!(e["code"], "not_found");
+    drop_schema(&url, &schema).await;
+}
+
+/// Kirish paytida daftar ishlamay turibdi: o'yinchi baribir kiradi, balansi tayyor bo'lishi bilan o'zi keladi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn balance_arrives_when_the_ledger_wakes_up_postgres() {
+    let Some((url, schema)) = pg_schema().await else { return };
+    let addr = start_with(Duration::from_secs(10), Bank::postgres(&url).unwrap()).await;
+    let (mut ali, wallet) = login_wallet(addr, 1, "Ali").await;
+    assert!(wallet.is_null(), "{wallet}");
+    // Bot bilan mashq daftarsiz ham ishlaydi.
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "bot"})).await;
+    recv_until(&mut ali, "bot stoli", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    Bank::migrate(&url).await.unwrap();
+    let w = recv_until(&mut ali, "balans", |v| v["type"] == "wallet").await;
+    assert_eq!(w["wallet"]["balance"], 5000);
+    drop_schema(&url, &schema).await;
+}
+
+/// Aloqasi uzilib qayta ulangan odam stolga qaytmasdan ham undan chiqa oladi; yo'q stoldan «chiqish» xato emas.
+#[tokio::test]
+async fn leave_works_after_a_reconnect() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, w) = login_wallet(addr, 1, "Ali").await;
+    let before = w["balance"].as_i64().unwrap();
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "public", "stake": 1000}))
+        .await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].clone();
+    drop(ali);
+
+    let (mut ali, w) = login_wallet(addr, 1, "Ali").await;
+    assert_eq!(w["balance"], before - 1000);
+    send(&mut ali, json!({"type": "leave", "code": code})).await;
+    let until = tokio::time::Instant::now() + Duration::from_millis(250);
+    while bank.wallet(-1, 0).await.unwrap().balance != before {
+        assert!(tokio::time::Instant::now() < until, "tikish darhol qaytishi kerak");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    send(&mut ali, json!({"type": "leave", "code": "ZZZZZZ"})).await;
+    let v = recv_until(&mut ali, "javob", |v| v["type"] == "left" || v["type"] == "error").await;
+    assert_eq!((v["type"].as_str(), v["code"].as_str()), (Some("left"), Some("ZZZZZZ")), "{v}");
 }

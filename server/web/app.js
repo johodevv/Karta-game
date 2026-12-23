@@ -317,11 +317,16 @@
   let linkUsed = false;
   const outbox = [];    // server hali tanimay turib bosilgan tugmalar
   const born = Date.now();
+  // Bundan qisqa uzilish (masalan server yangilanganda) ko'rsatilmaydi: o'yin o'z joyidan davom etadi.
+  const SHORT_LOSS = 1200;
   // Server yangilandi, sahifa esa eskisi: yangi versiya bilan qayta ochiladi (har versiya uchun bir marta).
+  // Stolda o'tirgan odam bezovta qilinmaydi: o'yini davom etadi, sahifa u stoldan chiqqanda yangilanadi.
   // Taklif havolasi shu ochilishda ishlatib bo'lingan bo'lsa ikkinchi marta ishlamaydi.
+  let newWeb = "";
   try { linkUsed = !!sessionStorage.getItem("kx.again"); sessionStorage.removeItem("kx.again"); } catch { /* maxfiy rejim */ }
   function outdated(web) {
     if (!web || !BUILD || web === BUILD || store.get("web") === web) return false;
+    if (S.table) { newWeb = web; return false; }
     store.set("web", web);
     if (linkUsed) { try { sessionStorage.setItem("kx.again", "1"); } catch { /* */ } }
     location.reload();
@@ -353,7 +358,9 @@
       S.conn = "closed";
       if (S.busy) S.busy.lost = true;
       if (S.authError) { render(); return; }
-      const wait = (retry ? Math.min(15000, 600 * 2 ** retry) : 0) + Math.random() * 400;
+      if (!S.lostAt) { S.lostAt = Date.now(); setTimeout(render, SHORT_LOSS + 50); }
+      // Avval tez-tez (server yangilanganda uzilish bir soniyacha bo'ladi), keyin tobora siyrakroq.
+      const wait = [0, 400, 700, 1400, 3000, 6000, 12000][retry] + Math.random() * 400;
       retry = Math.min(retry + 1, 6);
       retryTimer = setTimeout(connect, wait);
       if (!S.me && (retry > 1 || Date.now() - born > 6000)) toast(t("offline"), true); // hali kirmagan odam ham nega kutayotganini biladi
@@ -364,14 +371,23 @@
 
   // Server javobiga shuncha vaqt beriladi: yurish xotirada bajariladi, qolganlari bazaga, ba'zilari Telegram'ga boradi.
   const patience = (type) => (type === "ping" ? 4000 : type === "action" ? 5000 : ["share_invite", "check_task", "call_friend", "admin_add_channel", "admin_set_channel"].includes(type) ? 22000 : 12000);
+  function later(msg) {
+    const key = JSON.stringify(msg);
+    if (!outbox.some((x) => x.key === key)) outbox.push({ key, msg, at: Date.now() });
+  }
   function send(msg) {
     // Bosh sahifa xotiradan chizilgan, server hali tanimagan: bosilgani navbatda turadi va kirish bilan yuboriladi.
     if (!S.live && S.me) {
-      const key = JSON.stringify(msg);
-      if (msg.type !== "ping" && !outbox.some((x) => x.key === key)) outbox.push({ key, msg, at: Date.now() });
+      if (msg.type !== "ping") later(msg);
       return true;
     }
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (!ws || ws.readyState !== WebSocket.OPEN || S.conn !== "open") {
+      // Aloqa endigina uzildi yoki server hali tanimadi: bosilgani navbatda turadi va kirish bilan yuboriladi
+      // (yurishniki: settleBusy).
+      if (!S.lostAt || Date.now() - S.lostAt > 10000 || msg.type === "ping" || msg.type === "action") return false;
+      later(msg);
+      return true;
+    }
     // Majburiy kanalga qo'shilgach shu so'rov qayta yuboriladi.
     if (["create_table", "join_table", "join_tour"].includes(msg.type)) S.lastPlay = msg;
     ws.send(JSON.stringify(msg));
@@ -496,7 +512,10 @@
         S.me = m.player;
         S.live = true;
         S.conn = "open";
-        setWallet(m.wallet);
+        S.lostAt = 0;
+        // Daftar bir zum javob bermagan bo'lsa server balansni tayyor bo'lishi bilan o'zi yuboradi.
+        S.walletLate = !m.wallet;
+        if (m.wallet || !S.wallet) setWallet(m.wallet);
         S.admin = m.admin || null;
         S.ref = m.ref || null;
         retry = authFails = 0;
@@ -540,6 +559,7 @@
         const src = m.gift && ($modal.querySelector('[data-act="daily-claim"]') || $modal.querySelector(".sheet"));
         const from = src ? KXV.rect(src) : null;
         setWallet(m.wallet);
+        if (S.walletLate) { S.walletLate = false; send({ type: "shop" }); refresh(); }
         if (m.gift) { toast(t("gift_got", { n: fmt(m.gift) })); haptic("success"); sfx("coin"); if (m.wallet.daily_day === 1) send({ type: "shop" }); }
         render();
         if (from && window.FX) FX.coins(from, $app.querySelector("[data-bal]") || $modal.querySelector(".sheet"), 16);
@@ -947,8 +967,16 @@
     if (S.modal && ["result", "leave", "player"].includes(S.modal.kind)) S.modal = null;
     const h = S.hold;
     if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
+    if (newWeb) setTimeout(renew, 600);
     if (S.me && S.conn === "open") refresh();
     offerIcon();
+  }
+
+  // Stoldan chiqilgach sahifa yangi versiyaga o'tadi: «chiqdim» xabari yetib borgach va odam bosh sahifada bo'sh turganda.
+  function renew() {
+    if (!newWeb || S.table) return;
+    if (S.screen !== "home" || S.modal || S.opening || S.conn !== "open") setTimeout(renew, 1000);
+    else outdated(newWeb);
   }
 
   // ---------- telefon ekranidagi belgi ----------
@@ -1239,11 +1267,9 @@
     const req = Math.max(tbl.your_req || 0, S.lastReq) + 1;
     S.lastReq = req;
     const msg = { type: "action", code: tbl.code, rev: tbl.rev, req, move };
-    if (!send(msg)) {
-      toast(t("offline"), true);
-      return;
-    }
-    S.busy = { req, rev: tbl.rev, cards: moveCards(move), msg, play: JSON.stringify(tbl.play), at: Date.now() };
+    // Aloqa uzilib turgan bo'lsa karta qo'ldan chiqib kutadi: qayta ulanish bilan yurish o'zi yuboriladi.
+    const lost = !!(S.pendingJoin && S.pendingJoin.code === tbl.code) || !send(msg);
+    S.busy = { req, rev: tbl.rev, cards: moveCards(move), msg, play: JSON.stringify(tbl.play), at: Date.now(), lost };
     haptic("medium");
     // Ikki marta o'zi yurdi: barmoq ko'rsatgich boshqa kerak emas.
     if (!store.get("tut") && ++S.taught >= 2) store.set("tut", 1);
@@ -1311,7 +1337,7 @@
   const netbar = () => {
     // Birinchi ulanish odatda bir zumda bo'ladi: yozuv faqat cho'zilsa yoki tugma bosib kutilsa chiqadi.
     const lost = S.live || retry > 0;
-    const off = !!S.me && !S.authError && S.conn !== "open" && (lost || outbox.length > 0 || Date.now() - born > 2500);
+    const off = !!S.me && !S.authError && S.conn !== "open" && (lost ? Date.now() - S.lostAt > SHORT_LOSS : outbox.length > 0 || Date.now() - born > 2500);
     document.body.classList.toggle("off", off);
     return off ? `<div class="netbar ${lost ? "" : "soft"}" data-key="net">${esc(t(lost ? "offline" : "connecting"))}</div>` : "";
   };
