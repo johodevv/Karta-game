@@ -95,7 +95,23 @@ Bepul Render xizmati 15 daqiqa so‘rovsiz qolsa uxlaydi. 5 daqiqalik tekshiruv 
 Kuzatuvchi har doim ham qutqarmaydi. 2026-12-24 kuni 00:05 UTC da Render bepul nusxani o‘zi to‘xtatdi ([hujjat](https://render.com/docs/free): bepul xizmat istalgan payt qayta ishga tushirilishi mumkin) va o‘rniga yangisini ko‘tarmadi. UptimeRobot so‘rovlariga `502` va `X-Render-Routing: no-deploy` qaytib turdi, server 04:28 da kelgan oddiy so‘rovdan keyingina yondi: 4 soat 23 daqiqa o‘chiq turgan. Render bu haqda xabar bermagan, sababi aniq emas.
 
 - «DOWN» xati kelsa: `/health` manzilini brauzerda oching, server 20 soniyacha ichida yonadi.
+- Avtomatik tiklash: quyidagi «Qo‘riqchi».
 - Doimiy yechim: uxlamaydigan pullik reja (eng arzoni oyiga 7 $, 0,5 CPU va 512 MB, [narxlar](https://render.com/pricing)). Sozlamalar va manzil o‘zgarmaydi.
+
+## Qo‘riqchi: server o‘chib qolsa o‘zi yonadi
+
+`main` branchidagi `.github/workflows/qoriqchi.yml` (GitHub Actions) har 5 daqiqada `/health` ni so‘raydi:
+
+1. Javob bersa hech narsa qilmaydi.
+2. Bermasa 3 daqiqa oddiy so‘rovlar bilan uyg‘otadi. 2026-12-24 kechasi serverni aynan shunday bitta so‘rov 18 soniyada uyg‘otgan, UptimeRobot so‘rovlari esa 4 soat uyg‘ota olmagan.
+3. Uyg‘onmasa Render’ning Deploy Hook havolasiga buyruq beradi: Render ulangan branchning oxirgi kodini qayta yig‘ib joylaydi. 6 soatda 3 muvaffaqiyatsiz urinishdan keyin to‘xtab turadi, bepul yig‘ish daqiqalari tugab qolmasin.
+
+| Sozlama | Qiymat |
+|---|---|
+| GitHub → Settings → Secrets and variables → Actions | `RENDER_DEPLOY_HOOK` = Render → xizmat → Settings → Deploy → Deploy Hook. Egasi o‘zi qo‘yadi, chatga va kodga yozilmaydi |
+| Qo‘lda ishga tushirish | GitHub → Actions → «Server qo'riqchisi» → Run workflow. «Qayta joylansin» belgisi qo‘yilsa server ishlab tursa ham qayta joylanadi (havolani sinash uchun) |
+
+Bilib qo‘yish kerak: GitHub jadvalni aniq daqiqasida ishlatishga kafolat bermaydi, ba’zan kechiktiradi yoki tashlab ketadi; ommaviy repoda 60 kun hech narsa o‘zgarmasa jadvalni o‘chirib qo‘yadi (Actions → Enable workflow), jadval faqat `main` dagi faylda ishlaydi ([hujjat](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
 
 ## Cheklovlar
 
