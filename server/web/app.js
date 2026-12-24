@@ -149,16 +149,29 @@
     return cards.slice().sort((a, b) => order.indexOf(suit(a)) - order.indexOf(suit(b)) || strength(a) - strength(b));
   }
   const CARD_V = "25"; // karta yuzlari o'zgarganda oshiriladi (kesh)
-  const cardSrc = (c) => `assets/cards/${c}.webp?v=${CARD_V}`;
+  // small: 144 px nusxa, bosh sahifa va qoidalardagi mayda kartalar uchun (to'liq rasm 4 marta og'ir).
+  const cardSrc = (c, small) => `assets/cards/${small ? "s/" : ""}${c}.webp?v=${CARD_V}`;
   // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
-  const cardImg = (c) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
-  // Hamma karta rasmlarini oldindan yuklab qo'yamiz (o'yin boshlanguncha keshda bo'lsin).
-  // Karta rasmlari bosh sahifa chiqqandan keyin (yoki stolga kirganda) fonda yuklanadi:
-  // birinchi ekran ular bilan raqobatlashmasin. Bir marta.
-  function preloadCards() {
+  const cardImg = (c, small) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c, small)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
+  // O'yin rasmlari oldindan yuklab qo'yiladi: bosh sahifa chiqqandan keyin yoki stolga kirganda. Bir marta.
+  // Avval stol va karta orqalari, keyin 36 ta karta yuzi uchtadan: ekranda turgan rasmlar navbat kutmasin.
+  function preloadGame() {
     if (window.__kxCards) return;
-    const keep = (window.__kxCards = []);
-    for (const r of RANKS) for (const su of "SHDC") { const im = new Image(); im.decoding = "async"; im.src = cardSrc(r + su); keep.push(im); }
+    const keep = (window.__kxCards = []), rest = [];
+    for (const r of RANKS) for (const su of "SHDC") rest.push(r + su);
+    const next = () => {
+      const c = rest.shift();
+      if (!c) return;
+      const im = new Image();
+      im.decoding = "async";
+      im.fetchPriority = "low";
+      im.onload = im.onerror = next;
+      im.src = cardSrc(c);
+      keep.push(im);
+    };
+    const go = () => { if (!keep.length) for (let i = 0; i < 3; i++) next(); };
+    ART.warm().then(go);
+    setTimeout(go, 8000); // rasmlardan biri javobsiz osilib qolsa ham kutib o'tirilmaydi
   }
 
   // Bura: javob to'plami eng kuchli to'plamni yopadimi (core::bura::set_beats bilan bir xil).
@@ -1132,7 +1145,7 @@
     S.table = tbl;
     S.shownAt = performance.now();
     S.tableAt = Date.now() - (S.shownAt - (tbl._at || S.shownAt));
-    preloadCards();
+    preloadGame();
     store.set("table", tbl.code);
     settleBusy(tbl);
     S.lastReq = Math.max(S.lastReq, tbl.your_req || 0);
@@ -1524,7 +1537,7 @@
     const open = S.openList || [];
     const hosts = open.length ? `<span class="faces">${open.slice(0, 3).map((x) => face({ name: x.host, photo: x.photo })).join("")}</span>` : `<i class="deco">${ART.big("swords")}</i>`;
     const side = KXV.V.iw >= 660 ? friendsSide() : "";
-    const fan = ["AS", "KH", "QD"].map((c) => `<i style="background-image:url(${cardSrc(c)})"></i>`).join("");
+    const fan = ["AS", "KH", "QD"].map((c) => `<i style="background-image:url(${cardSrc(c, true)})"></i>`).join("");
     return `<div class="home">
       <div class="home-top">
         <button class="who" data-act="profile" aria-label="${esc(t("profile"))}"><span class="lvring" style="--xp:${xpPart(p).toFixed(2)}">${face(S.me)}<em>${p ? p.level : 1}</em></span><span class="nm"><b>${esc(nick(S.me.name, 17))}</b></span></button>
@@ -1567,7 +1580,7 @@
     const next = f.steps.find((x) => x.n > f.invited);
     const steps = f.steps.map((x) => {
       const id = x.item && skinId(x.item), kind = String(x.item || "").split(":")[0];
-      const pic = !x.item ? ART.big("coins") : kind === "back" ? `<i class="bk" style="background-image:${ART.backUrl(id)}"></i>` : `<i class="tb" style="background-image:${ART.tableUrl(id)}"></i>`;
+      const pic = !x.item ? ART.big("coins") : kind === "back" ? `<i class="bk" style="background-image:${ART.backThumb(id)}"></i>` : `<i class="tb" style="background-image:${ART.tableThumb(id)}"></i>`;
       return `<div class="step ${x.n <= f.invited ? "got" : x === next ? "next" : ""}"><b>${ART.icon("users")}${x.n}</b><span class="gift-i">${pic}</span>${coinShort(x.coins)}</div>`;
     }).join("");
     // Mukofoti hali olinmagan do'st: o'z qatorida nechta o'yin qolgani ko'rinadi.
@@ -2307,7 +2320,7 @@
     const cur = items.find((x) => x.id === S.tryOn[kind]) || items.find((x) => x.id === eq) || items[0];
     // Chapda tanlangan bezak haqiqiy stoldagidek: stol yuzasi, karta orqasi va yuzi birga.
     const table = kind === "table" ? cur.id : p.table, back = kind === "back" ? cur.id : p.back;
-    const bg = `style="background-image:${ART.backUrl(skinId(back))}"`;
+    const bg = `style="background-image:${ART.backUrl(skinId(back))},${ART.backThumb(skinId(back))}"`;
     const deck = kind === "back" ? `<i class="card back" ${bg}></i>`.repeat(4) : `<i class="card back" ${bg}></i>`.repeat(2) + ["KS", "AH"].map((c) => `<i class="card">${cardImg(c)}</i>`).join("");
     const btn = cur.id === eq ? `<span class="btn ghost">${I("check")}${esc(t("equipped"))}</span>`
       : cur.owned ? `<button class="btn green" data-act="equip" data-v="${cur.id}">${esc(t("equip"))}</button>`
@@ -2316,10 +2329,10 @@
     const step = ((S.friends && S.friends.steps) || []).find((x) => x.item === cur.id);
     const how = cur.owned || cur.price ? "" : cur.id === "back:tun" ? t("how_daily") : t("how_friends", { n: step ? step.n : 20 });
     const grid = items.map((x) => `<button class="sitem ${x === cur ? "on" : ""}" data-key="i${x.id}" data-act="try" data-v="${x.id}">
-        <i class="pv" style="background-image:${kind === "table" ? ART.tableUrl(skinId(x.id)) : ART.backUrl(skinId(x.id))}"></i>${esc(itemName(x.id))}
+        <i class="pv" style="background-image:${kind === "table" ? ART.tableThumb(skinId(x.id)) : ART.backThumb(skinId(x.id))}"></i>${esc(itemName(x.id))}
         ${x.id === eq ? `<span class="eq">${ART.icon("check")}</span>` : ""}${x.owned ? "" : x.price ? coinShort(x.price, x.price > balance() ? "poor" : "") : `<span class="own">${esc(t("reward_only"))}</span>`}</button>`).join("");
     return `<div class="page">${head("", { mid })}<div class="cols">
-      <div class="try" style="background-image:${ART.tableUrl(skinId(table))}"><div class="deck">${deck}</div>
+      <div class="try" style="background-image:${ART.tableUrl(skinId(table))},${ART.tableThumb(skinId(table))}"><div class="deck">${deck}</div>
         <div class="bar2"><h3>${esc(itemName(cur.id))}${how ? `<small>${esc(how)}</small>` : ""}</h3>${btn}</div></div>
       <div class="panel col"><div class="scroll"><div class="sgrid ${kind === "back" ? "backs" : ""}">${grid}</div></div></div></div></div>`;
   }
@@ -2419,7 +2432,7 @@
   // Yangi kelgan odam: kim chaqirgani, sovg'a va qaysi o'yin. Tanlasa bot bilan birinchi o'yin boshlanadi.
   function helloSheet() {
     const r = S.ref;
-    const g = (id, cards, cls) => `<button class="mode ${cls}" data-act="hello-pick" data-v="${id}"><span class="fan">${cards.map((c) => `<i style="background-image:url(${cardSrc(c)})"></i>`).join("")}</span><b>${esc(gameName(id))}</b><small>${esc(t("hello_" + id))}</small></button>`;
+    const g = (id, cards, cls) => `<button class="mode ${cls}" data-act="hello-pick" data-v="${id}"><span class="fan">${cards.map((c) => `<i style="background-image:url(${cardSrc(c, true)})"></i>`).join("")}</span><b>${esc(gameName(id))}</b><small>${esc(t("hello_" + id))}</small></button>`;
     return `${r ? `<div class="center" style="display:grid;justify-items:center;gap:5px">${face(r.from, "lg-a")}<h2>${esc(t("hello_ref", { name: r.from.name }))}</h2><div class="small">${t("ref_box", { n: r.goal, c: coin(r.reward) })}</div></div>`
       : `<h2>${esc(t("hello_title", { name: S.me.name }))}</h2><div class="center small">${esc(t("hello_gift"))} ${coin(balance())}</div>`}
       <div class="pick">${g("bura", ["AS", "10S", "KS"], "m-bot")}${g("durak", ["6H", "7D", "AC"], "m-fr")}</div>`;
@@ -2435,7 +2448,7 @@
     const days = w.calendar.slice(start, start + 7).map((n, i) => {
       const d = start + i + 1, big = d % 7 === 0 || d === 30;
       const st = d <= done ? "got" : d === cur && w.daily_ready ? "now" : "";
-      const pic = d === 30 ? `<i class="bk" style="background-image:${ART.backUrl("tun")}"></i>` : big ? ART.big("gift") : `<i class="coin"></i>`;
+      const pic = d === 30 ? `<i class="bk" style="background-image:${ART.backThumb("tun")}"></i>` : big ? ART.big("gift") : `<i class="coin"></i>`;
       return `<div class="wday ${st} ${big ? "big" : ""}"><span>${esc(t("day_n", { n: d }))}</span><span class="pic">${pic}</span><b>${short(n)}</b></div>`;
     }).join("");
     return `<h2>${esc(t("calendar"))}</h2><div class="week">${days}</div>${bar(done / 30, `${done}/30`, "gold")}
@@ -2459,7 +2472,7 @@
   // ---------- qoidalar: rasm va bitta gap ----------
   function mini(cards, marks) {
     const w = 41, step = cards.length > 3 ? 21 : 27;
-    return `<span class="mini" style="width:${w + step * (cards.length - 1) + 4}px">${cards.map((c, i) => { const [id, dy] = Array.isArray(c) ? c : [c, 0]; return `<i class="card" style="left:${i * step}px;top:${dy}px">${cardImg(id)}</i>`; }).join("")}${(marks || []).map(([i, s]) => `<em style="left:${i * step + 8}px">${s}</em>`).join("")}</span>`;
+    return `<span class="mini" style="width:${w + step * (cards.length - 1) + 4}px">${cards.map((c, i) => { const [id, dy] = Array.isArray(c) ? c : [c, 0]; return `<i class="card" style="left:${i * step}px;top:${dy}px">${cardImg(id, true)}</i>`; }).join("")}${(marks || []).map(([i, s]) => `<em style="left:${i * step + 8}px">${s}</em>`).join("")}</span>`;
   }
   function rulesSheet(m) {
     const g = m.game || (S.table && S.table.game) || S.game;
@@ -3220,7 +3233,7 @@
     bg.onload = bg.onerror = () => html.classList.add("bgon");
     bg.src = html.classList.contains("port") ? "assets/bg-v.webp" : "assets/bg.webp";
     // Stol va kartalar bosh sahifa to'liq chiqqandan keyin: o'yinga kirganda tayyor turadi.
-    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { if (window.ART) ART.warm(); preloadCards(); }), 1200);
+    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preloadGame), 1200);
     if (document.readyState === "complete") later(); else addEventListener("load", later, { once: true });
   }
   window.KX_ON = true; // ilova ishga tushdi (index.html dagi himoya shunga qaraydi)

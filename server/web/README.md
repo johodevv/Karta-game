@@ -13,9 +13,10 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `screen.js` | Ekran: telefonda Telegram to‘liq ekran rejimi (`requestFullscreen`, Bot API 8.0, tepadagi qora sarlavha yo‘qoladi), telefon tik turganda ilova 90° burilib doim yotiq ko‘rsatiladi (`html.rot`), haqiqiy yotiqda yo‘nalish qulflanadi (`lockOrientation`). Ekran o‘lchamini `--vw`/`--vh` ga, Telegram tugmalari joyini `--sx-*` ga yozadi, `html.land`/`port`/`short`/`narrow`/`tiny` sinflarini qo‘yadi. `KXV.pt`/`KXV.rect` burilgan ekranda koordinatalarni aylantiradi. Telegram tugmalari faqat tepa burchaklarda: `--safe-*` ular bilan, `--sys-*` faqat tizim paneli (o‘rtadagi narsalar uchun). Sinash: `?rot=1` yoki `?rot=0` |
 | `app.css` | Uslub (egasining Google Stitch dizayni): kartalar yoyilgan yog‘och stol foni, to‘q jigarrang shisha panellar, oltin va yashil tugmalar, Playfair Display (sarlavha), Poppins (matn), Spline Sans Mono (raqamlar); tik va yotiq ekran |
 | `fonts/*.woff2` | Shriftlar ilova ichida (Google Fonts, SIL OFL): Playfair Display 700 (lotin va kirill), Poppins 500/600/700 va Spline Sans Mono 700 (lotin). Poppins’da kirill yo‘q, ruscha matn tizim shriftida |
-| `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) |
+| `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, suratchasi `--table-bg-s`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) va ularni oldindan yuklaydi (`warm`) |
 | `tools/stitch.py` | Stitch eksportidagi stol, karta orqasi, karta yuzi va fon rasmlarini WebP ga o‘tkazadi: `python3 -I tools/stitch.py <stitch-papka> .`. Keyin `art.js` dagi `ART_V` va `app.js` dagi `CARD_V` oshiriladi |
-| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 8 karta orqasi (tik va yotiq `-h`) |
+| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 9 karta orqasi (288×419, yotig‘i `-h`). Suratchalari: `-s`, yotiq orqa uchun `-hs`. Do‘kon va sovg‘alarda faqat suratcha ko‘rsatiladi, stolda esa u to‘liq rasm yetib kelguncha ostida turadi |
+| `tools/small.py` | Rasmlarni telefonda ko‘rinadigan o‘lchamga keltiradi va suratchalarni chiqaradi: `python3 -I tools/small.py assets`, `stitch.py` va `cards.py` dan keyin ishga tushiriladi |
 | `assets/share/*.jpg` | Do‘stga yuboriladigan taklif va g‘alaba xabarlarining rasmi |
 | `assets/cup.svg` | G‘alaba kubogi |
 | `assets/bg.webp`, `assets/bg-v.webp` | Menyu foni: kartalar yoyilgan yog‘och stol (yotiq va tik) |
@@ -23,7 +24,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 480×698: chapda katta raqam va mast, J/Q/K rasmi va tuz bezagi Stitch rasmlaridan |
+| `assets/cards/*.webp` | 36 karta, 384×558 (`s/` ichida bosh sahifa va qoidalar uchun 144×209 nusxasi): chapda katta raqam va mast, J/Q/K rasmi va tuz bezagi Stitch rasmlaridan |
 | `tools/cards.py` | Karta yuzlarini chizadi (fil suyagi qog‘oz, oltin ramka, gradient raqam va mastlar, J/Q/K rasmlari fonga singadi): `python3 -I tools/cards.py <stitch.py chiqargan kartalar> assets/cards`, keyin `app.js` dagi `CARD_V` oshiriladi |
 
 ## Ekranlar

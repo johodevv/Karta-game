@@ -6,7 +6,7 @@
   /* tepa burchakdagi tugmalar eni: to'liq ekranda Telegram'niki, aks holda o'zimizning menyu */
   --cl: calc(var(--safe-l) + 60px); --cr: calc(var(--safe-r) + 60px);
   position: fixed; inset: 0; overflow: hidden; touch-action: manipulation;
-  background: radial-gradient(75% 80% at 50% 45%, #0000 40%, #0000008c 100%), var(--table-bg) center / cover no-repeat, #0f3236;
+  background: radial-gradient(75% 80% at 50% 45%, #0000 40%, #0000008c 100%), var(--table-bg) center / cover no-repeat, var(--table-bg-s) center / cover no-repeat, #0f3236;
 }
 html.tgtop .game { --cl: calc(var(--sys-l) + 112px); --cr: calc(var(--sys-r) + 104px); }
 html.short .game { --av: 42px; --dk: 52px; }

@@ -293,26 +293,36 @@
     backUrl: (id) => `url('assets/backs/${known(BACKS, id, "girih")}.webp?v=${ART_V}')`,
     // Yonboshlab yotgan karta orqasi (chap va o'ng raqiblar uchun).
     backUrlH: (id) => `url('assets/backs/${known(BACKS, id, "girih")}-h.webp?v=${ART_V}')`,
-    // Tanlangan stol va karta orqasini CSS o'zgaruvchilariga yozadi (hozir doim standart).
+    // Kichik nusxalar (5–19 KB): do'kon va sovg'a suratchalari, stolda esa to'liq rasm yetib kelguncha
+    // uning ostida turadi. Sekin internetda ham stol va kartalar darhol ko'rinadi.
+    tableThumb: (id) => `url('assets/tables/${known(TABLES, id, "firuza")}-s.webp?v=${ART_V}')`,
+    backThumb: (id, h) => `url('assets/backs/${known(BACKS, id, "girih")}${h ? "-hs" : "-s"}.webp?v=${ART_V}')`,
+    // Tanlangan stol va karta orqasini CSS o'zgaruvchilariga yozadi.
     apply(tableId, backId) {
       const st = document.documentElement.style;
-      st.setProperty("--table-bg", this.tableUrl(tableId || "firuza"));
-      st.setProperty("--table-bg-v", this.tableUrl(tableId || "firuza", true));
+      st.setProperty("--table-bg", this.tableUrl(tableId));
+      st.setProperty("--table-bg-s", this.tableThumb(tableId));
+      st.setProperty("--table-bg-v", this.tableUrl(tableId, true));
       // Tik ekranda stol rasmi bo'yiga yetmaydi: tepasi va pasti shu movut rangida.
       const tp = TABLES.find((x) => x.id === (tableId || "firuza")) || TABLES[0];
       st.setProperty("--felt1", tp.felt[1]);
       st.setProperty("--felt2", tp.felt[2]);
-      st.setProperty("--back-bg", this.backUrl(backId || "girih"));
-      st.setProperty("--back-bg-h", this.backUrlH(backId || "girih"));
-      st.setProperty("--back-bg-tun", this.backUrl("tun"));
-      if (this.table !== (tableId || "firuza")) { this.table = tableId || "firuza"; if (this.warmed) this.warm(); }
+      st.setProperty("--back-bg", `${this.backUrl(backId)}, ${this.backThumb(backId)}`);
+      st.setProperty("--back-bg-h", `${this.backUrlH(backId)}, ${this.backThumb(backId, true)}`);
+      const now = `${tableId} ${backId}`;
+      if (this.skin !== now) { this.skin = now; this.table = tableId; this.back = backId; if (this.warmed) this.warm(); }
     },
-    // Tanlangan stol rasmi oldindan yuklanadi: o'yinga kirganda bo'sh fon ko'rinmasin.
+    // Tanlangan stol va karta orqasi oldindan yuklanadi: o'yinga kirganda bo'sh fon ko'rinmasin.
     // Tik nusxa faqat tor oynada kerak (telefon tik tursa ham ilova yotiq chiziladi).
+    // Qaytadi: hammasi yuklangach (yoki yuklanmasligi ma'lum bo'lgach) tugaydigan va'da.
     warm() {
       this.warmed = true;
-      const m = this.tableUrl(this.table, document.documentElement.classList.contains("port")).match(/url\('(.+)'\)/);
-      if (m) new Image().src = m[1];
+      const port = document.documentElement.classList.contains("port");
+      return Promise.all([this.backUrl(this.back), this.backUrlH(this.back), this.tableUrl(this.table, port)].map((u) => new Promise((ok) => {
+        const im = new Image();
+        im.onload = im.onerror = ok;
+        im.src = u.slice(5, -2);
+      })));
     },
   };
 })();

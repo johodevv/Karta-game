@@ -33,7 +33,7 @@
   --tg-l: 0px; --tg-r: 0px;
   /* ekran birliklari: screen.js ilova o'lchamidan yozadi (burilgan holatda ham to'g'ri) */
   --vw: 1vw; --vh: 1svh;
-  --table-bg: none; --back-bg: none;
+  --table-bg: none; --table-bg-s: none; --back-bg: none;
   /* qo'ldagi va stoldagi karta o'lchami (aniq qiymatini screen.js yozadi) */
   --ch: min(calc(35 * var(--vw)), calc(26 * var(--vh)), 175px); --cw: calc(var(--ch) / 1.454);
   --th: min(calc(29 * var(--vw)), calc(20 * var(--vh)), 150px); --tw: calc(var(--th) / 1.454);
@@ -411,7 +411,7 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .card.noimg .ix-c { display: block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 52cqw; line-height: 1; color: #1d1a16; }
 .card .r { color: #c8102e; }
 .card.noimg .r { color: #c8102e; }
-.card.back { background: #5a160e var(--back-bg) center/cover; border: 0; }
+.card.back { background: #5a160e center/cover; background-image: var(--back-bg); border: 0; }
 .tcard { width: var(--tw); height: var(--th); border-radius: calc(var(--tw) * .07); }
 /* pastki qirra (karton qalinligi), aniq soya va yupqa yaltiroq qatlam: karta qog'ozdek */
 .card:not(.back) { border: 1px solid #0000002e; box-shadow: 0 1px 0 #e4ddcf, 0 1px 3px #0007, 0 7px 16px #0008; }
