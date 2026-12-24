@@ -218,7 +218,7 @@ html.tgtop .home { padding-top: calc(3px + var(--sys-t)); }
 .mode { position: relative; overflow: hidden; height: clamp(112px, calc(36 * var(--vh)), 210px); border-radius: 20px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left;
   border: 1px solid #ffffff52; box-shadow: 0 8px 20px #0008, inset 0 1px #ffffff66; transition: transform .12s; }
 .mode:active { transform: scale(.965); }
-.mode b { position: relative; z-index: 2; font: 700 19px/1.05 var(--sans); color: #fff; text-shadow: 0 1px 3px #0009; }
+.mode > b { position: relative; z-index: 2; font: 700 19px/1.05 var(--sans); color: #fff; text-shadow: 0 1px 3px #0009; }
 .mode small { position: relative; z-index: 2; margin-top: 3px; font-size: 12px; font-weight: 600; line-height: 1.2; color: #ffffffe0; text-shadow: 0 1px 2px #000a; display: flex; align-items: center; gap: 5px; }
 .mode small .coin { width: 13px; height: 13px; }
 .mode.m-bot { background: linear-gradient(150deg, #ffcf55, #ee8d17 58%, #b85508); }
@@ -226,8 +226,8 @@ html.tgtop .home { padding-top: calc(3px + var(--sys-t)); }
 .mode.m-fr { background: linear-gradient(150deg, #ff7f93, #d22c56 55%, #87143b); }
 .mode::before { content: ""; position: absolute; z-index: 1; inset: auto 0 0 0; height: 62%; background: linear-gradient(#0000, #0007); }
 .mode .fan { position: absolute; right: -6px; top: -14px; width: 100px; height: 100px; opacity: .95; }
-.mode .fan i { position: absolute; right: 26px; top: 14px; width: 45px; height: 65px; border-radius: 5px; background: #fff center / cover; box-shadow: 0 2px 7px #0007; transform-origin: 50% 130%; }
-.mode .fan i:nth-child(1) { transform: rotate(-20deg); } .mode .fan i:nth-child(2) { transform: rotate(0deg); } .mode .fan i:nth-child(3) { transform: rotate(20deg); }
+.mode .fan .card { --w: 45px; position: absolute; right: 26px; top: 14px; width: 45px; height: 65px; border-radius: 5px; box-shadow: 0 2px 7px #0007; transform-origin: 50% 130%; }
+.mode .fan .card:nth-child(1) { transform: rotate(-20deg); } .mode .fan .card:nth-child(3) { transform: rotate(20deg); }
 .mode .faces { position: absolute; z-index: 1; left: 11px; top: 10px; display: flex; }
 .mode .faces .ava { width: 40px; height: 40px; font-size: 17px; } .mode .faces .ava + .ava { margin-left: -10px; }
 .mode .faces .ava .fc { box-shadow: 0 0 0 2px #fff; }
@@ -379,7 +379,7 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 /* ---------- do'kon ---------- */
 .try { position: relative; flex: 1 1 0; min-width: 0; border-radius: var(--radius); overflow: hidden; border: 1px solid #ffc93c66; background: #0f3236 center / cover no-repeat; box-shadow: 0 8px 22px #0007; display: flex; flex-direction: column; justify-content: flex-end; }
 .try .deck { position: absolute; left: 50%; top: 41%; width: calc(30 * var(--vh)); height: calc(30 * var(--vh)); transform: translate(-50%, -50%); }
-.try .deck .card { position: absolute; left: 50%; top: 50%; width: calc(17 * var(--vh)); height: calc(24.7 * var(--vh)); margin: calc(-12.3 * var(--vh)) 0 0 calc(-8.5 * var(--vh)); transform-origin: 50% 118%; box-shadow: 0 3px 9px #0009; }
+.try .deck .card { --w: calc(17 * var(--vh)); position: absolute; left: 50%; top: 50%; width: var(--w); height: calc(24.7 * var(--vh)); margin: calc(-12.3 * var(--vh)) 0 0 calc(-8.5 * var(--vh)); transform-origin: 50% 118%; box-shadow: 0 3px 9px #0009; }
 .try .deck .card:nth-child(1) { transform: rotate(-27deg); } .try .deck .card:nth-child(2) { transform: rotate(-9deg); } .try .deck .card:nth-child(3) { transform: rotate(9deg); } .try .deck .card:nth-child(4) { transform: rotate(27deg); }
 .try .bar2 { position: relative; display: flex; align-items: center; gap: 10px; padding: 26px 12px 11px; background: linear-gradient(#0000, #0d0805d9 45%); }
 .try .bar2 h3 { flex: 1; min-width: 0; font-size: 19px; } .try .bar2 h3 small { display: block; font: 500 11.5px/1.25 var(--sans); color: var(--soft); margin-top: 2px; }
@@ -401,16 +401,15 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .box > .lbl { font-size: 13px; font-weight: 700; color: #ffe39a; }
 
 /* ---------- kartalar ---------- */
-.card { position: relative; display: block; flex: none; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .07); background: #fff; overflow: hidden; }
+.card { --w: var(--cw); position: relative; display: block; flex: none; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .07); background: #faf5e9; overflow: hidden; }
 .card img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
-/* Harf-raqam faqat rasm yuklanmasa ko'rinadi (container-type har kartada joylashuvni og'irlashtiradi). */
+/* Rasm hali yetib kelmagan (noimg) yoki yuklanmagan (bad) karta: katta raqam va mast, o'lchami karta eniga (`--w`) qarab. */
 .card .ix, .card .ix-c { display: none; }
-.card.noimg { container-type: inline-size; }
-.card.noimg .ix { position: absolute; left: 7%; top: 4%; display: flex; flex-direction: column; align-items: center; font: 700 22cqw/1 var(--sans); color: #1d1a16; }
-.card.noimg .ix i { font-style: normal; font-size: 19cqw; }
-.card.noimg .ix-c { display: block; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-style: normal; font-size: 52cqw; line-height: 1; color: #1d1a16; }
-.card .r { color: #c8102e; }
-.card.noimg .r { color: #c8102e; }
+.card.noimg .ix, .card.bad .ix { position: absolute; left: 6.5%; top: 0; display: flex; flex-direction: column; align-items: center; font: 700 calc(var(--w) * .42)/1 var(--sans); letter-spacing: -.05em; color: #1d1a16; transform: scaleX(.74); transform-origin: 0 0; }
+.card .ix i { margin-top: calc(var(--w) * -.05); font: 400 calc(var(--w) * .27)/.95 var(--sans); letter-spacing: 0; transform: scaleX(1.25); }
+.card.noimg .ix-c, .card.bad .ix-c { display: block; position: absolute; left: 60%; top: 52%; transform: translate(-50%, -50%); font: 400 calc(var(--w) * .5)/1 var(--sans); color: #1d1a16; }
+.card.noimg .r, .card.bad .r { color: #c8102e; }
+.card.bad img { visibility: hidden; }
 .card.back { background: #5a160e center/cover; background-image: var(--back-bg); border: 0; }
 .tcard { width: var(--tw); height: var(--th); border-radius: calc(var(--tw) * .07); }
 /* pastki qirra (karton qalinligi), aniq soya va yupqa yaltiroq qatlam: karta qog'ozdek */
@@ -484,7 +483,7 @@ html.short .standings .st { gap: 7px; padding: 5px 8px 5px 6px; }
 .rule { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 13px; background: #00000038; border: 1px solid var(--line2); }
 .rule b { display: block; font-size: 14px; font-weight: 700; color: var(--gold); } .rule p { font-size: 12.5px; line-height: 1.32; color: #fbefdc; }
 .mini { position: relative; flex: none; height: 62px; }
-.mini .card { position: absolute; top: 0; width: 41px; height: 60px; border-radius: 4px; box-shadow: 0 2px 5px #0008; }
+.mini .card { --w: 41px; position: absolute; top: 0; width: 41px; height: 60px; border-radius: 4px; box-shadow: 0 2px 5px #0008; }
 .mini em { position: absolute; bottom: -3px; font: 700 11px/15px var(--mono); padding: 0 4px; border-radius: 6px; background: #1e1510; color: #ffe39a; box-shadow: 0 0 0 1px #ffc93c80; }
 
 /* o'yinchi kartochkasi: stolda yuz bosilganda */
@@ -580,7 +579,7 @@ html.slim .standings .st { gap: 5px; } html.slim .standings .ava { width: 28px; 
 /* Sanoq paytida butun kenglik bo'sh: o'rinlar keng turadi. */
 html.land .wait .col:not(.w2) .wseat { --room: 88px; }
 html.slim .col .btn.big { font-size: 15.5px; padding: 4px 10px; }
-html.slim .mode b { font-size: 17.5px; } html.slim .tabs button { padding: 3px 6px; } html.slim .sheet .btns .btn { font-size: 13.5px; padding: 4px 6px; }
+html.slim .mode > b { font-size: 17.5px; } html.slim .tabs button { padding: 3px 6px; } html.slim .sheet .btns .btn { font-size: 13.5px; padding: 4px 6px; }
 html.slim .col-foot .btns { gap: 4px; } html.slim .col-foot .btns .btn { flex: 1 1 auto; width: auto; font-size: 12px; padding: 2px 3px; white-space: nowrap; }
 html.slim .callrow { gap: 6px; } html.slim .fcall { --room: 60px; min-width: 65px; }
 /* juda past ekran (340px gacha): izohlar yashirinadi, hammasi bir qarashda sig'adi */

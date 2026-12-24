@@ -150,9 +150,27 @@
   }
   const CARD_V = "25"; // karta yuzlari o'zgarganda oshiriladi (kesh)
   // small: 144 px nusxa, bosh sahifa va qoidalardagi mayda kartalar uchun (to'liq rasm 4 marta og'ir).
-  const cardSrc = (c, small) => `assets/cards/${small ? "s/" : ""}${c}.webp?v=${CARD_V}`;
-  // Rasm hali yuklanmagan bo'lsa (sekin internet) ostida raqam va mast ko'rinadi: karta hech qachon oq bo'lmaydi.
-  const cardImg = (c, small) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c, small)}" alt="" draggable="false" loading="eager" onerror="this.parentNode.classList.add('noimg')">`;
+  const cardSrc = (c, small) => `assets/cards/${faceKey(c, small)}.webp?v=${CARD_V}`;
+  // Karta hech qachon oppoq bo'lmaydi: rasm hali yetib kelmagan (`noimg`) yoki yuklanmagan (`bad`) bo'lsa raqam va
+  // mast turadi. Rasm kelishi bilan ular olib tashlanadi, yuklanmagani esa yana bir necha marta so'raladi.
+  const seen = new Set(), faceKey = (c, small) => (small ? "s/" : "") + c;
+  const faceOf = (im) => im.tagName === "IMG" && (/assets\/cards\/([\w/]+)\.webp/.exec(im.src) || [])[1];
+  document.addEventListener("load", (e) => {
+    const c = faceOf(e.target);
+    if (!c) return;
+    seen.add(c);
+    e.target.parentNode.classList.remove("noimg", "bad");
+  }, true);
+  document.addEventListener("error", (e) => {
+    const im = e.target;
+    if (!faceOf(im)) return;
+    im.parentNode.classList.add("bad");
+    im.tries = (im.tries || 0) + 1;
+    if (im.tries < 6) setTimeout(() => { if (im.isConnected) im.src = im.src; }, 1500 * im.tries);
+  }, true);
+  const noImg = (c, small) => (seen.has(faceKey(c, small)) ? "" : " noimg");
+  const cardImg = (c, small) => `<b class="ix${"HD".includes(suit(c)) ? " r" : ""}">${rank(c)}<i>${SUITS[suit(c)]}</i></b><i class="ix-c${"HD".includes(suit(c)) ? " r" : ""}">${SUITS[suit(c)]}</i><img src="${cardSrc(c, small)}" alt="" draggable="false" loading="eager">`;
+  const miniCard = (c, style) => `<i class="card${noImg(c, true)}"${style ? ` style="${style}"` : ""}>${cardImg(c, true)}</i>`;
   // O'yin rasmlari oldindan yuklab qo'yiladi: bosh sahifa chiqqandan keyin yoki stolga kirganda. Bir marta.
   // Avval stol va karta orqalari, keyin 36 ta karta yuzi uchtadan: ekranda turgan rasmlar navbat kutmasin.
   function preloadGame() {
@@ -165,7 +183,8 @@
       const im = new Image();
       im.decoding = "async";
       im.fetchPriority = "low";
-      im.onload = im.onerror = next;
+      im.onload = () => { seen.add(c); next(); };
+      im.onerror = next;
       im.src = cardSrc(c);
       keep.push(im);
     };
@@ -1537,7 +1556,7 @@
     const open = S.openList || [];
     const hosts = open.length ? `<span class="faces">${open.slice(0, 3).map((x) => face({ name: x.host, photo: x.photo })).join("")}</span>` : `<i class="deco">${ART.big("swords")}</i>`;
     const side = KXV.V.iw >= 660 ? friendsSide() : "";
-    const fan = ["AS", "KH", "QD"].map((c) => `<i style="background-image:url(${cardSrc(c, true)})"></i>`).join("");
+    const fan = ["AS", "KH", "QD"].map((c) => miniCard(c)).join("");
     return `<div class="home">
       <div class="home-top">
         <button class="who" data-act="profile" aria-label="${esc(t("profile"))}"><span class="lvring" style="--xp:${xpPart(p).toFixed(2)}">${face(S.me)}<em>${p ? p.level : 1}</em></span><span class="nm"><b>${esc(nick(S.me.name, 17))}</b></span></button>
@@ -1902,7 +1921,7 @@
     return `<div class="game ${tbl.game}${o.sum ? " sum" : ""}">
       <div class="g-corner tl"><button class="rbtn" data-act="leave" aria-label="${esc(t("pause_title"))}">${ART.icon("menu")}</button>${S.hold ? `<button class="holdpill" data-act="leave" aria-label="${esc(t("waiting_players"))}"><i class="spin"></i><b>${seated(S.hold)}/${S.hold.players}</b></button>` : ""}</div>
       <div class="g-corner tr">
-        <div class="deckbox"><div class="pile ${o.stock ? "" : "empty"}"><div class="card tc" data-key="tc${trump}">${cardImg(trump)}</div>${o.stock ? `<i class="card back st"></i><b class="num" title="${esc(t("deck"))}">${o.stock}</b>` : ""}</div></div>
+        <div class="deckbox"><div class="pile ${o.stock ? "" : "empty"}"><div class="card tc${noImg(trump)}" data-key="tc${trump}">${cardImg(trump)}</div>${o.stock ? `<i class="card back st"></i><b class="num" title="${esc(t("deck"))}">${o.stock}</b>` : ""}</div></div>
         <div class="trump-suit ${red ? "r" : "k"}" title="${esc(t("trump"))}">${SUITS[suit(trump)]}</div></div>
       ${opps.map((i, k) => opponent(tbl, i, o.counts[i] || 0, o.meta(i), pos[k] || "top")).join("")}
       <div class="felt" data-act="unsel" ${o.felt ? `style="${o.felt}"` : ""}>${o.board}</div>
@@ -1928,7 +1947,7 @@
   }
 
   function tableCard(c, cls, style) {
-    return `<div class="card tcard ${cls || ""}" data-key="t:${c}" data-c="${c}"${style ? ` style="${style}"` : ""}>${cardImg(c)}</div>`;
+    return `<div class="card tcard ${cls || ""}${noImg(c)}" data-key="t:${c}" data-c="${c}"${style ? ` style="${style}"` : ""}>${cardImg(c)}</div>`;
   }
   function backCard(key, cls, style) { return `<div class="card tcard back ${cls || ""}" data-key="t:${key}" data-c="${key}"${style ? ` style="${style}"` : ""}></div>`; }
 
@@ -1945,7 +1964,7 @@
     return `<div class="hand ${opts.wait ? "wait" : ""}" data-hand>${cards.map((c, i) => {
       const k = i - mid, u = mid ? k / mid : 0;
       const on = S.sel.includes(c), sent = !!S.busy && S.busy.cards.includes(c);
-      const cls = `${sent ? "sent" : on ? "sel" : ""} ${opts.dim && opts.dim(c) ? "dim" : ""} ${opts.can && opts.can(c) ? "can" : ""} ${suit(c) === opts.trump ? "trump" : ""}`;
+      const cls = `${sent ? "sent" : on ? "sel" : ""} ${opts.dim && opts.dim(c) ? "dim" : ""} ${opts.can && opts.can(c) ? "can" : ""} ${suit(c) === opts.trump ? "trump" : ""}${noImg(c)}`;
       return `<button class="card ${cls}" data-key="h:${c}" data-act="card" data-v="${c}" aria-pressed="${on}" style="--x:${(k * step).toFixed(1)}px;--y:${(u * u * depth).toFixed(1)}px;--rot:${(k * deg).toFixed(2)}deg">${cardImg(c)}</button>`;
     }).join("")}${tip < 0 ? "" : finger("hand", `--x:${((tip - mid) * step).toFixed(1)}px`)}</div>`;
   }
@@ -2321,7 +2340,7 @@
     // Chapda tanlangan bezak haqiqiy stoldagidek: stol yuzasi, karta orqasi va yuzi birga.
     const table = kind === "table" ? cur.id : p.table, back = kind === "back" ? cur.id : p.back;
     const bg = `style="background-image:${ART.backUrl(skinId(back))},${ART.backThumb(skinId(back))}"`;
-    const deck = kind === "back" ? `<i class="card back" ${bg}></i>`.repeat(4) : `<i class="card back" ${bg}></i>`.repeat(2) + ["KS", "AH"].map((c) => `<i class="card">${cardImg(c)}</i>`).join("");
+    const deck = kind === "back" ? `<i class="card back" ${bg}></i>`.repeat(4) : `<i class="card back" ${bg}></i>`.repeat(2) + ["KS", "AH"].map((c) => `<i class="card${noImg(c)}">${cardImg(c)}</i>`).join("");
     const btn = cur.id === eq ? `<span class="btn ghost">${I("check")}${esc(t("equipped"))}</span>`
       : cur.owned ? `<button class="btn green" data-act="equip" data-v="${cur.id}">${esc(t("equip"))}</button>`
       : cur.price ? `<button class="btn gold" data-act="buy" data-v="${cur.id}"><i class="coin"></i>${fmt(cur.price)}</button>`
@@ -2432,7 +2451,7 @@
   // Yangi kelgan odam: kim chaqirgani, sovg'a va qaysi o'yin. Tanlasa bot bilan birinchi o'yin boshlanadi.
   function helloSheet() {
     const r = S.ref;
-    const g = (id, cards, cls) => `<button class="mode ${cls}" data-act="hello-pick" data-v="${id}"><span class="fan">${cards.map((c) => `<i style="background-image:url(${cardSrc(c, true)})"></i>`).join("")}</span><b>${esc(gameName(id))}</b><small>${esc(t("hello_" + id))}</small></button>`;
+    const g = (id, cards, cls) => `<button class="mode ${cls}" data-act="hello-pick" data-v="${id}"><span class="fan">${cards.map((c) => miniCard(c)).join("")}</span><b>${esc(gameName(id))}</b><small>${esc(t("hello_" + id))}</small></button>`;
     return `${r ? `<div class="center" style="display:grid;justify-items:center;gap:5px">${face(r.from, "lg-a")}<h2>${esc(t("hello_ref", { name: r.from.name }))}</h2><div class="small">${t("ref_box", { n: r.goal, c: coin(r.reward) })}</div></div>`
       : `<h2>${esc(t("hello_title", { name: S.me.name }))}</h2><div class="center small">${esc(t("hello_gift"))} ${coin(balance())}</div>`}
       <div class="pick">${g("bura", ["AS", "10S", "KS"], "m-bot")}${g("durak", ["6H", "7D", "AC"], "m-fr")}</div>`;
@@ -2472,7 +2491,7 @@
   // ---------- qoidalar: rasm va bitta gap ----------
   function mini(cards, marks) {
     const w = 41, step = cards.length > 3 ? 21 : 27;
-    return `<span class="mini" style="width:${w + step * (cards.length - 1) + 4}px">${cards.map((c, i) => { const [id, dy] = Array.isArray(c) ? c : [c, 0]; return `<i class="card" style="left:${i * step}px;top:${dy}px">${cardImg(id, true)}</i>`; }).join("")}${(marks || []).map(([i, s]) => `<em style="left:${i * step + 8}px">${s}</em>`).join("")}</span>`;
+    return `<span class="mini" style="width:${w + step * (cards.length - 1) + 4}px">${cards.map((c, i) => { const [id, dy] = Array.isArray(c) ? c : [c, 0]; return miniCard(id, `left:${i * step}px;top:${dy}px`); }).join("")}${(marks || []).map(([i, s]) => `<em style="left:${i * step + 8}px">${s}</em>`).join("")}</span>`;
   }
   function rulesSheet(m) {
     const g = m.game || (S.table && S.table.game) || S.game;
@@ -3233,7 +3252,7 @@
     bg.onload = bg.onerror = () => html.classList.add("bgon");
     bg.src = html.classList.contains("port") ? "assets/bg-v.webp" : "assets/bg.webp";
     // Stol va kartalar bosh sahifa to'liq chiqqandan keyin: o'yinga kirganda tayyor turadi.
-    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preloadGame), 1200);
+    const later = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preloadGame), 400);
     if (document.readyState === "complete") later(); else addEventListener("load", later, { once: true });
   }
   window.KX_ON = true; // ilova ishga tushdi (index.html dagi himoya shunga qaraydi)

@@ -24,7 +24,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `design.html` | Dizayn asoslari ko‘rinishi: logo variantlari, stollar, karta orqalari, tugmalar |
 | `i18n.js` | O‘zbek (standart), rus va ingliz matnlari, qisqa qoidalar |
 | `app.js` | WebSocket ulanishi, ekranlar, Bura va Durak stoli |
-| `assets/cards/*.webp` | 36 karta, 384×558 (`s/` ichida bosh sahifa va qoidalar uchun 144×209 nusxasi): chapda katta raqam va mast, J/Q/K rasmi va tuz bezagi Stitch rasmlaridan |
+| `assets/cards/*.webp` | 36 karta, 384×558 (`s/` ichida bosh sahifa va qoidalar uchun 144×209 nusxasi): chapda katta raqam va mast, J/Q/K rasmi va tuz bezagi Stitch rasmlaridan. Rasm yetib kelguncha (`noimg`) yoki yuklanmasa (`bad`) CSS chizgan raqam va mast turadi |
 | `tools/cards.py` | Karta yuzlarini chizadi (fil suyagi qog‘oz, oltin ramka, gradient raqam va mastlar, J/Q/K rasmlari fonga singadi): `python3 -I tools/cards.py <stitch.py chiqargan kartalar> assets/cards`, keyin `app.js` dagi `CARD_V` oshiriladi |
 
 ## Ekranlar

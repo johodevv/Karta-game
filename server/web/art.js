@@ -280,6 +280,13 @@
     return (FACE_CACHE[name] = FACE_CACHE[name] || `<svg class="bf" viewBox="0 0 64 64" aria-hidden="true">${FACES[name]()}</svg>`);
   }
 
+  // `url('...')` dagi rasmni keshga yuklaydi; yuklanmasa ham va'da tugaydi.
+  const load = (url) => new Promise((ok) => {
+    const im = new Image();
+    im.onload = im.onerror = ok;
+    im.src = url.slice(5, -2);
+  });
+
   window.ART = {
     TABLES, BACKS, MASCOTS, ICONS, star8,
     icon: (k) => ICONS[k] || "",
@@ -310,7 +317,11 @@
       st.setProperty("--back-bg", `${this.backUrl(backId)}, ${this.backThumb(backId)}`);
       st.setProperty("--back-bg-h", `${this.backUrlH(backId)}, ${this.backThumb(backId, true)}`);
       const now = `${tableId} ${backId}`;
-      if (this.skin !== now) { this.skin = now; this.table = tableId; this.back = backId; if (this.warmed) this.warm(); }
+      if (this.skin === now) return;
+      Object.assign(this, { skin: now, table: tableId, back: backId });
+      // Suratchalar darhol: bosh sahifadan tez o'yinga kirgan odam ham tayyor stolni ko'radi.
+      [this.tableThumb(tableId), this.backThumb(backId), this.backThumb(backId, true)].forEach(load);
+      if (this.warmed) this.warm();
     },
     // Tanlangan stol va karta orqasi oldindan yuklanadi: o'yinga kirganda bo'sh fon ko'rinmasin.
     // Tik nusxa faqat tor oynada kerak (telefon tik tursa ham ilova yotiq chiziladi).
@@ -318,11 +329,7 @@
     warm() {
       this.warmed = true;
       const port = document.documentElement.classList.contains("port");
-      return Promise.all([this.backUrl(this.back), this.backUrlH(this.back), this.tableUrl(this.table, port)].map((u) => new Promise((ok) => {
-        const im = new Image();
-        im.onload = im.onerror = ok;
-        im.src = u.slice(5, -2);
-      })));
+      return Promise.all([this.backUrl(this.back), this.backUrlH(this.back), this.tableUrl(this.table, port)].map(load));
     },
   };
 })();

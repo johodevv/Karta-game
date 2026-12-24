@@ -27,7 +27,7 @@ html.narrow .g-corner.tl { flex-direction: column; align-items: flex-start; gap:
 .holdpill .spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid #ffc93c4d; border-top-color: #ffc93c; animation: spin 1s linear infinite; }
 .deckbox .pile { position: relative; width: calc(var(--dk) * 1.32); height: var(--dk); }
 .deckbox .pile .st { position: absolute; left: 0; top: 0; width: calc(var(--dk) * .688); height: var(--dk); border-radius: 4px; box-shadow: 1px 1px 0 #2a0c08, 2px 2px 0 #5a160e, 3px 3px 0 #2a0c08, 0 5px 12px #000a; }
-.deckbox .pile .tc { position: absolute; left: calc(var(--dk) * .48); top: calc(var(--dk) * .02); width: calc(var(--dk) * .66); height: calc(var(--dk) * .96); transform: rotate(90deg); border-radius: 4px; }
+.deckbox .pile .tc { --w: calc(var(--dk) * .66); position: absolute; left: calc(var(--dk) * .48); top: calc(var(--dk) * .02); width: var(--w); height: calc(var(--dk) * .96); transform: rotate(90deg); border-radius: 4px; }
 .deckbox .num { position: absolute; left: calc(var(--dk) * .344); top: 50%; transform: translate(-50%, -50%); min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; display: grid; place-items: center;
   background: #1e1510e6; border: 1px solid #ffc93c99; color: #ffe39a; font: 700 14px/1 var(--mono); }
 .deckbox .pile.empty { display: none; }
@@ -81,6 +81,7 @@ html.narrow .game.durak { --fan: 1; } html.narrow .durak .ofan.top .card + .card
 /* ---------- markaz ---------- */
 .felt { position: absolute; z-index: 3; left: 0; right: 0; top: calc(56px + var(--sys-t)); bottom: calc(var(--ch) * .78 + 8px + var(--safe-b)); display: grid; place-items: center; }
 .felt > * { grid-area: 1 / 1; }
+.tcard { --w: var(--tw); }
 .felt .tcard { position: absolute; width: var(--tw); height: var(--th); border-radius: calc(var(--tw) * .07); }
 /* Qo'l va stoldagi kartalar ustma-ust turadi: katta xira soya har yangilanishda telefonni sekinlashtiradi. */
 .game .hand .card, .game .tcard { box-shadow: 0 1px 0 #e4ddcf, 0 2px 5px #0009; }
