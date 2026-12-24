@@ -92,6 +92,11 @@ Hozir kerak emas. Server bitta nusxada ishlaydi va stol holatini o‘zi xotirada
 
 Bepul Render xizmati 15 daqiqa so‘rovsiz qolsa uxlaydi. 5 daqiqalik tekshiruv uni uyg‘oq ushlaydi. Bepul reja oyiga 750 soat beradi, bitta xizmat uchun bu yetadi.
 
+Kuzatuvchi har doim ham qutqarmaydi. 2026-12-24 kuni 00:05 UTC da Render bepul nusxani o‘zi to‘xtatdi ([hujjat](https://render.com/docs/free): bepul xizmat istalgan payt qayta ishga tushirilishi mumkin) va o‘rniga yangisini ko‘tarmadi. UptimeRobot so‘rovlariga `502` va `X-Render-Routing: no-deploy` qaytib turdi, server 04:28 da kelgan oddiy so‘rovdan keyingina yondi: 4 soat 23 daqiqa o‘chiq turgan. Render bu haqda xabar bermagan, sababi aniq emas.
+
+- «DOWN» xati kelsa: `/health` manzilini brauzerda oching, server 20 soniyacha ichida yonadi.
+- Doimiy yechim: uxlamaydigan pullik reja (eng arzoni oyiga 7 $, 0,5 CPU va 512 MB, [narxlar](https://render.com/pricing)). Sozlamalar va manzil o‘zgarmaydi.
+
 ## Cheklovlar
 
 - Yangilanishda o‘yinlar uzilmaydi: ochiq stollar yangi nusxada o‘sha joyidan davom etadi, o‘yinchi bir soniyacha to‘xtashni sezadi xolos (`crates/server/README.md`, «Yangilanishda o‘yinlar uzilmaydi»). Istisno: v=30 dan v=31 ga birinchi o‘tish. v=30 buni bilmaydi, o‘sha paytdagi o‘yinlar to‘xtaydi va tikishlar egalariga qaytadi.
