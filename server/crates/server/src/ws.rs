@@ -209,7 +209,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
                 continue;
             }
         };
-        if let Err(e) = handle(msg, &app, &session, &conn, &mut joined).await {
+        if let Err(e) = handle(msg, &app, &mut session, &conn, &mut joined).await {
             if !app.bank.is_closing() {
                 conn.send(&e.to_msg(None));
             }
@@ -386,7 +386,7 @@ async fn join(tx: mpsc::Sender<TableCmd>, session: &Session, conn: &Conn) -> Res
 async fn handle(
     msg: ClientMsg,
     app: &Arc<AppState>,
-    session: &Session,
+    session: &mut Session,
     conn: &Conn,
     joined: &mut HashMap<String, mpsc::Sender<TableCmd>>,
 ) -> Result<(), ApiError> {
@@ -484,6 +484,8 @@ async fn handle(
         }
         ClientMsg::Wallet => {
             let wallet = app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            // Oltin a'zolik o'yin paytida berilgan bo'lsa, keyingi stolda ramka darhol ko'rinadi.
+            session.player.gold = wallet.gold_left_s > 0;
             conn.send(&ServerMsg::Wallet { wallet, gift: None });
             Ok(())
         }

@@ -928,6 +928,34 @@ async fn friend_link_pays_both_after_real_games() {
     assert_eq!(inside, minted);
 }
 
+/// Oltin a'zolik ilova ochiqligida berildi: qayta kirmasdan ham keyingi stolda ramka ko'rinadi.
+#[tokio::test]
+async fn gold_frame_shows_without_reconnecting() {
+    let bank = Bank::memory();
+    let addr = start_with(Duration::from_secs(10), bank.clone()).await;
+    let (mut ali, _) = login_wallet(addr, 671, "Ali").await;
+    let table = json!({"type": "create_table", "game": "bura", "players": 2, "mode": "bot", "penalty_limit": 6});
+    send(&mut ali, table.clone()).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    assert!(s["table"]["seats"].as_array().unwrap().iter().all(|p| p.get("gold").is_none()), "{s}");
+    let code = s["table"]["code"].clone();
+    send(&mut ali, json!({"type": "leave_table", "code": code})).await;
+    for i in 672..677 {
+        let _ = login_wallet(addr, i, "Do'st").await;
+        assert!(bank.refer(-i64::from(i), -671).await.unwrap());
+        for _ in 0..3 {
+            bank.ref_game(-i64::from(i)).await.unwrap();
+        }
+    }
+    send(&mut ali, json!({"type": "wallet"})).await;
+    let w = recv_until(&mut ali, "hamyon", |v| v["type"] == "wallet" && v["wallet"]["gold_left_s"] != 0).await;
+    assert!(w["wallet"]["gold_left_s"].as_u64().unwrap() > 29 * 86_400);
+    send(&mut ali, table).await;
+    let s = recv_until(&mut ali, "yangi stol", |v| is_state(v) && v["table"]["code"] != code).await;
+    let seats = s["table"]["seats"].as_array().unwrap();
+    assert_eq!(seats.iter().filter(|p| p["gold"] == true).count(), 1, "faqat Ali: {s}");
+}
+
 /// Do'stni stolga chaqirish, raqib kartochkasi, o'zaro hisob va do'stlar ro'yxati.
 #[tokio::test]
 async fn friends_call_each_other_and_keep_score() {

@@ -111,6 +111,9 @@ async fn web_app_js(State(app): State<Arc<AppState>>, headers: HeaderMap) -> axu
     app.web_app_js.respond(&headers)
 }
 
+/// `/start` javobi bazani ko'pi bilan shuncha kutadi.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Telegram xabarlari. Maxfiy sarlavha mos kelmasa 401. Javob darhol
 /// qaytadi, botning javobi alohida vazifada yuboriladi.
 async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axum::body::Bytes) -> StatusCode {
@@ -129,9 +132,12 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
             }
             if let Some(ask) = wants_start(&update) {
                 let now = crate::bank::unix_secs();
-                // Baza javob bermasa ham salom boradi: oddiy javob yetadi.
-                return match (app.bank.ref_count(ask.from).await, app.bank.wallet(ask.from, now).await) {
-                    (Ok(count), Ok(w)) => tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400)).await,
+                // Baza uxlab yotgan yoki javob bermayotgan bo'lsa ham salom kechikmaydi: oddiy javob yetadi.
+                let data = async { tokio::join!(app.bank.ref_count(ask.from), app.bank.wallet(ask.from, now)) };
+                return match tokio::time::timeout(START_WAIT, data).await {
+                    Ok((Ok(count), Ok(w))) => {
+                        tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400)).await;
+                    }
                     _ => tg.handle(update).await,
                 };
             }

@@ -1142,6 +1142,11 @@
     tbl._at = performance.now();
     const last = inbox.length ? inbox[inbox.length - 1].t : S.table;
     if (last && last.code !== tbl.code) flowReset();
+    // Raqib chiqib ketdi yoki uzoq javob bermayapti: o'rnida bot yuradi, qolganlar buni bilsin.
+    if (last && last.code === tbl.code && tbl.stage === "playing") tbl.seats.forEach((p, i) => {
+      const was = last.seats[i];
+      if (i !== tbl.you && p && p.autopilot && !p.bot && was && !was.autopilot) toast(t("bot_for", { name: nick(p.name) }));
+    });
     if (document.hidden) { flowReset(); inbox.push({ t: tbl, ms: 0 }); }
     else inbox.push(...KXF.steps(last, tbl));
     if (!flowTimer) flowNext();
@@ -1732,7 +1737,7 @@
   const regionGrid = () => `<div class="rgrid">${Object.keys(ART.MAP).sort((x, y) => rg(x).localeCompare(rg(y), lang)).map((k) => `<button class="${k === S.btSel ? "on" : ""}" data-key="p${k}" data-act="bt-pick" data-v="${k}" aria-pressed="${k === S.btSel}">${rgIcon(k)}<b class="grow cut fitc">${rgName(k)}</b></button>`).join("")}</div>`;
   function regionSheet() {
     return `<h2>${esc(t("bt_pick"))}</h2><div class="center small bt-sub">${esc(t("bt_sub"))}</div><div class="body">${regionGrid()}</div>
-      <div class="btns"><button class="btn ghost big" data-act="ask-no">${esc(t("bt_later"))}</button>${joinBtn(S.btSel)}</div>`;
+      <div class="btns bt-ask"><button class="btn ghost big" data-act="ask-no">${esc(t("bt_later"))}</button>${joinBtn(S.btSel)}</div>`;
   }
   // Xarita: rang — viloyatning kuchi (yetakchi oltin, ochkosizi to'q), bayroqcha — qaysi viloyatligi.
   const HEAT = ["#6b5233", "#8f6a2c", "#b38427", "#d9a229", "#ffc93c"];
