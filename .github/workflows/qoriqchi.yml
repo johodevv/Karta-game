@@ -1,0 +1,121 @@
+# Server o'chib qolsa o'zi qayta yonadi. Har 5 daqiqada /health so'raladi:
+#   1) javob bersa hech narsa qilinmaydi;
+#   2) bermasa 3 daqiqa oddiy so'rovlar bilan uyg'otiladi (2026-12-24 kechasi shuning o'zi yetgan bo'lardi);
+#   3) uyg'onmasa Render'ga "qayta joyla" buyrug'i beriladi. Render o'sha branchning oxirgi kodini yig'adi.
+# Maxfiy havola: Settings > Secrets and variables > Actions > RENDER_DEPLOY_HOOK. Usiz 3-bosqich ishlamaydi.
+# Jadval faqat main branchidagi faylda ishlaydi.
+name: Server qo'riqchisi
+
+on:
+  schedule:
+    - cron: "2-57/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      majburan:
+        description: "Server ishlayotgan bo'lsa ham qayta joylansin"
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+
+concurrency:
+  group: server-qoriqchisi
+  cancel-in-progress: false
+
+jobs:
+  tekshir:
+    if: github.repository == 'johodevv/Karta-game'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Tekshirish va tiklash
+        shell: bash
+        env:
+          URL: https://kartaxona-server.onrender.com/health
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          MAJBURAN: ${{ inputs.majburan }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          UYGOTISH: "180" # soniya: oddiy so'rovlar bilan uyg'otish
+          JOYLASH: "900" # soniya: qayta joylashni kutish
+          ORALIQ: "10" # soniya: so'rovlar orasi
+          URINISH: "3" # 6 soatda shuncha muvaffaqiyatsiz urinishdan ko'p bo'lmasin
+        run: |
+          code=000
+          health() {
+            local out
+            out=$(curl -s -m 40 -w '\n%{http_code}' "$URL" || true)
+            code=${out##*$'\n'}
+            [[ $out == *'"ok":true'* ]]
+          }
+          wait_for() {
+            local end=$((SECONDS + $1))
+            while ((SECONDS < end)); do
+              if health; then return 0; fi
+              sleep "$ORALIQ"
+            done
+            return 1
+          }
+
+          if [[ $MAJBURAN != true ]]; then
+            if health; then
+              echo "Server ishlayapti."
+              exit 0
+            fi
+            echo "::warning::Server javob bermadi (kod $code). Oddiy so'rov bilan uyg'otilmoqda."
+            if wait_for "$UYGOTISH"; then
+              echo "::notice::Server uyg'ondi, qayta joylash kerak bo'lmadi."
+              exit 0
+            fi
+            # Umuman javob yo'q (000): balki GitHub mashinasining o'zida internet yo'qdir.
+            if [[ $code == 000 ]] && ! curl -s -m 20 -o /dev/null https://github.com; then
+              echo "::warning::Bu yerda internet yo'q, server holati noma'lum. Keyingi safar tekshiriladi."
+              exit 0
+            fi
+            # Render'ning o'zi buzilgan bo'lsa bepul yig'ish daqiqalari ham, egasining pochtasi ham to'lib ketmasin.
+            since=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            fails=$(gh api -X GET "repos/$REPO/actions/workflows/qoriqchi.yml/runs" \
+              -f status=failure -f created=">=$since" --jq .total_count 2>/dev/null || true)
+            [[ $fails =~ ^[0-9]+$ ]] || fails=0
+            if ((fails >= URINISH)); then
+              echo "::warning::Oxirgi 6 soatda $fails marta urinildi, server yonmadi (kod $code). Render sahifasini oching."
+              exit 0
+            fi
+          fi
+
+          HOOK=${HOOK//[[:space:]]/}
+          if [[ -z $HOOK ]]; then
+            echo "::error::RENDER_DEPLOY_HOOK qo'shilmagan, serverni qayta joylab bo'lmaydi."
+            exit 1
+          fi
+          if [[ $HOOK != https://api.render.com/deploy/* ]]; then
+            echo "::error::RENDER_DEPLOY_HOOK noto'g'ri: u https://api.render.com/deploy/ bilan boshlanishi kerak."
+            exit 1
+          fi
+          answer=$(curl -s -m 60 -o /dev/null -w '%{http_code}' -X POST "$HOOK" || true)
+          case $answer in
+            200 | 201 | 202) echo "Render qayta joylashni boshladi (kod $answer)." ;;
+            401 | 404)
+              echo "::error::Render havolani tanimadi (kod $answer). Deploy Hook'ni qaytadan nusxalab qo'ying."
+              exit 1
+              ;;
+            409)
+              echo "::error::Render xizmatni to'xtatib qo'ygan (kod 409). Render sahifasini oching."
+              exit 1
+              ;;
+            *)
+              echo "::error::Render buyruqni qabul qilmadi (kod $answer)."
+              exit 1
+              ;;
+          esac
+          if [[ $MAJBURAN == true ]]; then
+            echo "::notice::Render buyruqni qabul qildi: yangi nusxa bir necha daqiqada almashadi."
+            exit 0
+          fi
+          if wait_for "$JOYLASH"; then
+            echo "::notice::Server qayta joylandi va yondi."
+            exit 0
+          fi
+          echo "::error::Qayta joylash ham yordam bermadi (kod $code). Render sahifasini oching."
+          exit 1
