@@ -323,6 +323,8 @@
     S.wallet = w ? Object.assign({}, w, { at: Date.now() }) : null;
   }
   const balance = () => (S.wallet ? S.wallet.balance : 0);
+  // Oltin a'zolik tugashigacha qolgan soniya.
+  const goldLeft = () => (S.wallet && S.wallet.gold_left_s ? Math.max(0, S.wallet.gold_left_s - Math.floor((Date.now() - S.wallet.at) / 1000)) : 0);
   function setBalance(n) {
     if (S.wallet) S.wallet.balance = n; else setWallet({ balance: n, daily_ready: false, daily_in_s: 0, daily_amount: 0 });
   }
@@ -710,7 +712,8 @@
         const extra = (m.steps || []).reduce((n, x) => n + x.coins, 0);
         sfx("win");
         haptic("success");
-        banner({ who: m.who, title: t("fr_paid", { name: nick(m.who.name) }), sub: `${coin(m.reward + extra)}${extra ? ` · ${t("fr_n", { n: m.count })}` : ""}`, act: S.table ? null : ["friends", "", t("friends")], ms: 7000 });
+        if (m.gold) send({ type: "wallet" });
+        banner({ who: m.who, title: m.gold ? t("gold_got") : t("fr_paid", { name: nick(m.who.name) }), sub: `${coin(m.reward + extra)}${extra ? ` · ${t("fr_n", { n: m.count })}` : ""}`, act: S.table ? null : ["friends", "", t("friends")], ms: 7000 });
         if (window.FX && !S.table) { FX.confetti(70); FX.coins($banner, $app.querySelector("[data-bal]"), 14); }
         send({ type: "friends" });
         if ((m.steps || []).some((x) => x.item)) send({ type: "shop" });
@@ -1642,6 +1645,12 @@
   const refGoal = () => (S.friends && S.friends.goal) || 3;
 
   // ---------- do'stlar ----------
+  // Oltin a'zolik: har 5 do'stga 30 kun. Nechta do'st yig'ilgani nuqtalarda.
+  function goldBox(f) {
+    if (!f.gold_every) return "";
+    const n = f.invited % f.gold_every, left = goldLeft();
+    return `<div class="goldbox ${left ? "on" : ""}">${face(Object.assign({}, S.me, { gold: true }))}<div class="grow"><b><span class="cut">${esc(t("gold_t"))}</span><em>${left ? "✓ " : ""}${esc(t("days_n", { n: left ? Math.ceil(left / 86400) : f.gold_days }))}</em></b><small>${esc(t("gold_d"))}</small><span class="gp">${pips(n, f.gold_every)}<i>${n}/${f.gold_every}</i></span></div></div>`;
+  }
   function friendsScreen() {
     const f = S.friends;
     if (!f) return `<div class="page">${head(t("friends"))}${spin()}</div>`;
@@ -1661,6 +1670,7 @@
       <div class="cols"><div class="panel col"><div class="scroll">
           <div class="both"><span class="faces">${face(S.me)}${face({ name: "?" }, "q")}</span><small>${esc(t("fr_rule", { n: f.goal }))}</small>${coin(f.reward, "", true)}</div>
           ${S.ref ? refBox() : ""}
+          ${goldBox(f)}
           <div class="sec">${esc(t("fr_steps"))}<small>${esc(t("fr_n", { n: f.invited }))}</small></div><div class="steps">${steps}</div></div>
           <div class="col-foot"><button class="btn green big shine" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div></div>
         <div class="panel col w2"><div class="scroll"><div class="sec">${esc(t("fr_week"))}<small>${esc(t("left", { t: span(Math.max(0, f.week_left_s - Math.floor((Date.now() - f.at) / 1000))) }))}</small></div>${list}</div></div></div></div>`;
@@ -2002,8 +2012,10 @@
     const c = FACE[h % FACE.length];
     return `--ac1:${c[0]};--ac2:${c[1]}`;
   }
+  // Oltin a'zo: yuzi oltin ramkada. O'zimniki hamyondan (darhol yangilanadi).
+  const isGold = (p) => !!p && (p === S.me ? goldLeft() > 0 : !!p.gold);
   function face(p, cls, style, on) {
-    return `<div class="ava ${p && p.bot ? "bot" : ""} ${cls || ""}" style="${p && p.bot ? "" : faceColor(p && p.name)}${style ? ";" + style : ""}"><span class="fc">${faceInner(p)}</span>${on ? `<i class="on"></i>` : ""}</div>`;
+    return `<div class="ava ${p && p.bot ? "bot" : ""} ${isGold(p) ? "gold" : ""} ${cls || ""}" style="${p && p.bot ? "" : faceColor(p && p.name)}${style ? ";" + style : ""}"><span class="fc">${faceInner(p)}</span>${on ? `<i class="on"></i>` : ""}</div>`;
   }
 
   // Stoldagi yuz: atrofida vaqt halqasi, burchagida holat belgisi.
@@ -2014,7 +2026,7 @@
     const off = !s.bot && !s.connected;
     const mark = s.autopilot ? `<span class="mk bad" title="${esc(t("autopilot"))}">${ART.icon("bot")}</span>`
       : off ? `<span class="mk bad" title="${esc(t("offline_badge"))}">${ART.icon("nowifi")}</span>` : "";
-    return `<div class="ava ${s.bot ? "bot" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${extra || ""}" style="${s.bot ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
+    return `<div class="ava ${s.bot ? "bot" : ""} ${s.gold ? "gold" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${extra || ""}" style="${s.bot ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
       <span class="fc">${faceInner(s)}</span>${mark}${marks || ""}</div>`;
   }
 
@@ -2644,9 +2656,9 @@
       const d = start + i + 1, big = d % 7 === 0 || d === 30;
       const st = d <= done ? "got" : d === cur && w.daily_ready ? "now" : "";
       const pic = d === 30 ? `<i class="bk" style="background-image:${ART.backThumb("tun")}"></i>` : big ? ART.big("gift") : `<i class="coin"></i>`;
-      return `<div class="wday ${st} ${big ? "big" : ""}"><span>${esc(t("day_n", { n: d }))}</span><span class="pic">${pic}</span><b>${short(n)}</b></div>`;
+      return `<div class="wday ${st} ${big ? "big" : ""}"><span>${esc(t("day_n", { n: d }))}</span><span class="pic">${pic}</span><b>${short(n * (goldLeft() ? 2 : 1))}</b></div>`;
     }).join("");
-    return `<h2>${esc(t("calendar"))}</h2><div class="week">${days}</div>${bar(done / 30, `${done}/30`, "gold")}
+    return `<h2>${esc(t("calendar"))}${goldLeft() ? `<span class="x2">×2</span>` : ""}</h2><div class="week">${days}</div>${bar(done / 30, `${done}/30`, "gold")}
       ${w.daily_ready ? `<button class="btn green big shine" data-act="daily-claim">${esc(t("claim"))} · <i class="coin"></i>+${fmt(w.daily_amount)}</button>`
         : `<div class="center muted">${esc(t("claimed_today", { time: dailyLeft() }))}</div>`}`;
   }

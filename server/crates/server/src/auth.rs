@@ -22,11 +22,14 @@ pub struct PlayerInfo {
     /// Telegram surati manzili (foydalanuvchi maxfiylik sozlamasida ruxsat bergan bo'lsa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
+    /// Oltin a'zo: yuzi oltin ramkada ko'rinadi. Kirishda bazadan olinadi.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gold: bool,
 }
 
 impl PlayerInfo {
     pub fn new(id: i64, name: impl Into<String>) -> PlayerInfo {
-        PlayerInfo { id, name: name.into(), photo: None }
+        PlayerInfo { id, name: name.into(), photo: None, gold: false }
     }
 }
 
@@ -161,6 +164,7 @@ pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Ses
             id,
             name: clean_name(&format!("{first} {last}")),
             photo: user.get("photo_url").and_then(|v| v.as_str()).and_then(clean_photo),
+            gold: false,
         },
         lang: user.get("language_code").and_then(|v| v.as_str()).map(|s| s.chars().take(8).collect()),
         username: user
@@ -181,7 +185,7 @@ fn dev_login(rest: &str) -> Result<Session, AuthError> {
     // Sinovda surat ham berish mumkin: `dev:7:Ism|https://…`.
     let (name, photo) = name.split_once('|').map_or((name, None), |(n, p)| (n, clean_photo(p)));
     Ok(Session {
-        player: PlayerInfo { id: -num, name: clean_name(name), photo },
+        player: PlayerInfo { id: -num, name: clean_name(name), photo, gold: false },
         lang: None,
         username: None,
         start_param: None,

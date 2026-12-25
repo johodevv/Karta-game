@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::admin::NewChannel;
-use crate::friends::{parse_start, Start, WeekTop, REF_GOAL, REF_REWARD};
+use crate::friends::{gold_dots, parse_start, Start, WeekTop, GOLD_DAILY, GOLD_DAYS, GOLD_EVERY, REF_GOAL, REF_REWARD};
 
 #[derive(Clone)]
 pub struct TelegramConfig {
@@ -107,6 +107,17 @@ pub struct Reply {
     /// Guruhdan kelgan xabar: javob o'sha xabarga bog'lanadi, tugma esa havola
     /// (guruhda `web_app` tugmasi ishlamaydi).
     pub reply_to: Option<i64>,
+}
+
+/// Havola qismini kodlash (`encodeURIComponent` kabi).
+fn enc(s: &str) -> String {
+    s.bytes().fold(String::new(), |mut out, b| {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out += &format!("%{b:02X}"),
+        }
+        out
+    })
 }
 
 fn first_word(text: &str) -> (&str, &str) {
@@ -349,6 +360,51 @@ pub struct TopAsk {
 /// `/top` buyrug'i (guruhda boshqa botga atalgani hisobga olinmaydi).
 pub fn wants_top(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
     wants(update, bot, &["/top"])
+}
+
+/// Shaxsiy chatdagi oddiy `/start` (taklif, stol yoki turnir havolasisiz).
+pub fn wants_start(update: &Update) -> Option<TopAsk> {
+    let msg = update.message.as_ref()?;
+    let (cmd, arg) = first_word(msg.text.as_deref()?);
+    let plain = msg.chat.kind == "private" && cmd.eq_ignore_ascii_case("/start");
+    let from = msg.from.as_ref()?;
+    (plain && !arg.eq_ignore_ascii_case("help") && parse_start(arg) == Start::default()).then(|| TopAsk {
+        chat_id: msg.chat.id,
+        from: from.id,
+        lang: Lang::from_code(from.language_code.as_deref()),
+        reply_to: None,
+    })
+}
+
+/// Oltin a'zolik taklifi: nima beradi, sharti va nechta do'st yig'ilgani. `days` — a'zolikning qolgan kuni.
+fn gold_offer(lang: Lang, count: i64, days: u64) -> String {
+    let dots = gold_dots(count);
+    let have = match lang {
+        _ if days == 0 => String::new(),
+        Lang::Uz => format!(" (yana {days} kun bor)"),
+        Lang::Ru => format!(" (осталось дней: {days})"),
+        Lang::En => format!(" (days left: {days})"),
+    };
+    match lang {
+        Lang::Uz => format!(
+            "👑 Oltin a’zolik — {GOLD_DAYS} kun, bepul{have}\n\
+             {GOLD_EVERY} ta do‘stingiz havolangiz bilan ilk bor kirib, {REF_GOAL} tadan o‘yin o‘ynasin:\n\
+             ✨ yuzingiz oltin ramkada\n🎁 kunlik sovg‘a ×{GOLD_DAILY}\n🤝 har do‘st uchun ikkalangizga {} tanga\n\n{dots}",
+            thousands(REF_REWARD)
+        ),
+        Lang::Ru => format!(
+            "👑 Золотой статус — {GOLD_DAYS} дней, бесплатно{have}\n\
+             Пусть {GOLD_EVERY} друзей впервые зайдут по вашей ссылке и сыграют по {REF_GOAL} партии:\n\
+             ✨ ваше фото в золотой рамке\n🎁 ежедневный подарок ×{GOLD_DAILY}\n🤝 за каждого друга вам обоим по {} монет\n\n{dots}",
+            thousands(REF_REWARD)
+        ),
+        Lang::En => format!(
+            "👑 Gold membership — {GOLD_DAYS} days, free{have}\n\
+             Get {GOLD_EVERY} friends to join for the first time with your link and play {REF_GOAL} games each:\n\
+             ✨ your photo in a golden frame\n🎁 daily gift ×{GOLD_DAILY}\n🤝 {} coins for both of you per friend\n\n{dots}",
+            thousands(REF_REWARD)
+        ),
+    }
 }
 
 /// `/viloyat` buyrug'i: viloyatlar jangi jadvali.
@@ -763,6 +819,35 @@ impl Telegram {
         tracing::error!("Telegram bot sozlanmadi: BOT_TOKEN va PUBLIC_URL ni tekshiring");
     }
 
+    /// `/start` javobi: salom, o'yin tugmasi va do'st taklifi (hisobi jonli, bir bosishda ulashiladi).
+    pub async fn send_start(&self, update: &Update, ask: &TopAsk, count: i64, days: u64) {
+        let bot = self.username();
+        let Some(reply) = reply_for(update, bot.as_deref()) else { return };
+        let (invite, call) = match ask.lang {
+            Lang::Uz => (
+                "👥 Do‘stni chaqirish",
+                "🃏 Kel, Bura yoki Durak o‘ynaymiz! To‘g‘ridan-to‘g‘ri Telegram ichida, bepul.",
+            ),
+            Lang::Ru => ("👥 Позвать друга", "🃏 Давай сыграем в Буру или Дурака! Прямо в Telegram, бесплатно."),
+            Lang::En => ("👥 Invite a friend", "🃏 Let’s play Bura or Durak! Right inside Telegram, free."),
+        };
+        let mut rows = vec![json!([{"text": reply.button, "web_app": {"url": self.app_url(&reply.link)}}])];
+        if let Some(bot) = bot.as_deref() {
+            let link = self.link_url(bot, &Start { inviter: Some(ask.from), ..Start::default() });
+            let url = format!("https://t.me/share/url?url={}&text={}", enc(&link), enc(call));
+            rows.push(json!([{"text": invite, "url": url}]));
+        }
+        let body = json!({
+            "chat_id": reply.chat_id,
+            "text": format!("{}\n\n{}", reply.text, gold_offer(ask.lang, count, days)),
+            "link_preview_options": {"is_disabled": true},
+            "reply_markup": {"inline_keyboard": rows},
+        });
+        if let Err(e) = self.call("sendMessage", body).await {
+            tracing::warn!(error = %e, "salom yuborilmadi");
+        }
+    }
+
     pub async fn handle(&self, update: Update) {
         let bot = self.username();
         if let Some((chat, id)) = service_message(&update) {
@@ -961,7 +1046,7 @@ pub struct Invite<'a> {
 }
 
 /// Ulashish rasmlari (o'zimizniki). Fayl almashsa `SHARE_ART` oshiriladi: Telegram eskisini keshlaydi.
-pub const SHARE_PICS: [&str; 2] = ["invite", "win"];
+pub const SHARE_PICS: [&str; 3] = ["invite", "win", "viloyat"];
 const SHARE_ART: u32 = 1;
 
 fn invite_body(user_id: i64, id: &str, invite: &Invite<'_>, url: &str, photo: Option<&str>) -> Value {

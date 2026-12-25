@@ -319,6 +319,8 @@ pub enum ServerMsg {
         reward: i64,
         count: i64,
         steps: Vec<RefStep>,
+        /// Oltin a'zolik berildi.
+        gold: bool,
         balance: i64,
     },
     /// Do'stim meni stoliga chaqiryapti.
@@ -580,6 +582,9 @@ pub struct SeatView {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
+    /// Oltin a'zo.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gold: bool,
     pub bot: bool,
     /// O'yinchi chiqib ketgan yoki uzoq javob bermagan: o'rnida bot yuryapti.
     pub autopilot: bool,

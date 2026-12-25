@@ -40,6 +40,18 @@ pub static REF_STEPS: [RefStep; 4] = [
     RefStep { n: 20, coins: 50_000, item: Some("table:kumush") },
 ];
 
+/// Oltin a'zolik: har `GOLD_EVERY` ta o'ynagan do'st uchun `GOLD_DAYS` kun. Beradigani: oltin ramka
+/// (hamma ko'radi) va kunlik sovg'a `GOLD_DAILY` barobar. O'yinda ustunlik bermaydi, sotilmaydi.
+pub const GOLD_EVERY: i64 = 5;
+pub const GOLD_DAYS: i32 = 30;
+pub const GOLD_DAILY: i64 = 2;
+
+/// Oltin a'zolikkacha yig'ilgan do'stlar: `🟡🟡⚪⚪⚪ 2/5`.
+pub fn gold_dots(count: i64) -> String {
+    let n = count.rem_euclid(GOLD_EVERY);
+    format!("{}{} {n}/{GOLD_EVERY}", "🟡".repeat(n as usize), "⚪".repeat((GOLD_EVERY - n) as usize))
+}
+
 /// Do'stlar ro'yxatida ko'rsatiladigan eng ko'p odam.
 const MAX_FRIENDS: i64 = 50;
 
@@ -160,6 +172,9 @@ pub struct FriendsView {
     pub goal: i32,
     pub reward: i64,
     pub steps: Vec<RefStep>,
+    /// Oltin a'zolik: har nechta do'stga va necha kun.
+    pub gold_every: i64,
+    pub gold_days: i32,
     /// Mukofoti berilgan do'stlar soni.
     pub invited: i64,
     pub pending: Vec<PendingRef>,
@@ -198,6 +213,8 @@ pub struct RefPaid {
     pub count: i64,
     /// Shu do'st bilan ochilgan bosqichlar.
     pub steps: Vec<RefStep>,
+    /// Shu do'st bilan oltin a'zolik berildi (yoki uzaydi).
+    pub gold: bool,
 }
 
 /// Stoldagi raqib haqida qisqa ma'lumot (avatari bosilganda).
@@ -371,6 +388,22 @@ impl Bank {
         }
     }
 
+    /// Havolam bilan kelib, shartni bajargan do'stlar soni.
+    pub async fn ref_count(&self, inviter: i64) -> Result<i64, BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                Ok(m.friends.refs.values().filter(|r| r.inviter == inviter && r.paid).count() as i64)
+            }
+            Store::Pg(pool) => {
+                Ok(sqlx::query_scalar("select count(*) from referrals where inviter = $1 and rewarded_at is not null")
+                    .bind(inviter)
+                    .fetch_one(pool)
+                    .await?)
+            }
+        }
+    }
+
     /// Mukofoti hali berilmagan taklif (men — taklif qilingan odam).
     pub async fn my_ref(&self, invitee: i64) -> Result<Option<RefProgress>, BankError> {
         let row: Option<(i64, i32)> = match &self.store {
@@ -416,11 +449,16 @@ impl Bank {
                         steps.push(*s);
                     }
                 }
+                let gold = count % GOLD_EVERY == 0;
+                if let Some(p) = m.players.get_mut(&inviter).filter(|_| gold) {
+                    p.gold_until = p.gold_until.max(unix_now()) + i64::from(GOLD_DAYS) * 86_400;
+                }
                 let paid = RefPaid {
                     invitee_balance: m.balances_of(invitee),
                     inviter_balance: m.balances_of(inviter),
                     count,
                     steps,
+                    gold,
                 };
                 Ok(Some(RefGame { inviter, games, paid: Some(paid) }))
             }
@@ -470,11 +508,21 @@ impl Bank {
                         steps.push(*s);
                     }
                 }
+                let gold = count % GOLD_EVERY == 0;
+                if gold {
+                    sqlx::query(
+                        "update players set gold_until = greatest(gold_until, now()) + make_interval(days => $2) where id = $1",
+                    )
+                    .bind(inviter)
+                    .bind(GOLD_DAYS)
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 let balance = "select balance from wallets where player_id = $1";
                 let invitee_balance = sqlx::query_scalar(balance).bind(invitee).fetch_one(&mut *tx).await?;
                 let inviter_balance = sqlx::query_scalar(balance).bind(inviter).fetch_one(&mut *tx).await?;
                 tx.commit().await?;
-                let paid = RefPaid { invitee_balance, inviter_balance, count, steps };
+                let paid = RefPaid { invitee_balance, inviter_balance, count, steps, gold };
                 Ok(Some(RefGame { inviter, games, paid: Some(paid) }))
             }
         }
@@ -681,6 +729,8 @@ impl Bank {
             goal: REF_GOAL,
             reward: REF_REWARD,
             steps: REF_STEPS.to_vec(),
+            gold_every: GOLD_EVERY,
+            gold_days: GOLD_DAYS,
             invited,
             pending,
             list,

@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::social::Social;
-use crate::telegram::{same_secret, wants_battle, wants_top, Telegram, Update};
+use crate::telegram::{same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::webjs::WebAppJs;
 use crate::ws;
@@ -125,6 +125,14 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                 return match app.social.battles.view(ask.from).await {
                     Ok(view) => tg.send_battle(ask, view.as_ref()).await,
                     Err(e) => tracing::warn!(error = ?e, "jang jadvali olinmadi"),
+                };
+            }
+            if let Some(ask) = wants_start(&update) {
+                let now = crate::bank::unix_secs();
+                // Baza javob bermasa ham salom boradi: oddiy javob yetadi.
+                return match (app.bank.ref_count(ask.from).await, app.bank.wallet(ask.from, now).await) {
+                    (Ok(count), Ok(w)) => tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400)).await,
+                    _ => tg.handle(update).await,
                 };
             }
             let Some(ask) = wants_top(&update, tg.username().as_deref()) else { return tg.handle(update).await };

@@ -628,10 +628,35 @@ async fn regions_battle_in_the_bot() {
     assert!(m["text"].as_str().unwrap().starts_with("⚔️ Viloyatlar jangi!"), "{m}");
     assert_eq!(m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], "https://kartaxona.example/?go=viloyat");
 
+    // Oddiy /start: salom, oltin a'zolik sharti va jonli hisob, do'stni bir bosishda chaqirish.
+    let m = ask(write(8, 9, 9, "/start"), 9, 1).await;
+    let text = m["text"].as_str().unwrap();
+    assert!(text.starts_with("Salom") && text.contains("👑 Oltin a’zolik — 30 kun, bepul\n"), "{text}");
+    assert!(text.ends_with("⚪⚪⚪⚪⚪ 0/5"), "{text}");
+    let keys = &m["reply_markup"]["inline_keyboard"];
+    assert_eq!(keys[0][0]["web_app"]["url"], "https://kartaxona.example/");
+    let url = keys[1][0]["url"].as_str().unwrap();
+    let link = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2FKartaXonaTestBot%2Fplay%3Fstartapp%3Dref_9&text=";
+    assert!(url.starts_with(link) && !url.contains(' '), "{url}");
+    // Besh do'st shartni bajardi: hisob noldan, a'zolik kuni ko'rinadi.
+    let (host, _) = login(addr, 1).await;
+    drop(host);
+    for i in 20..25 {
+        let (f, _) = login(addr, i).await;
+        drop(f);
+        assert!(state.bank.refer(-i64::from(i), -1).await.unwrap());
+        for _ in 0..3 {
+            state.bank.ref_game(-i64::from(i)).await.unwrap();
+        }
+    }
+    let m = ask(write(9, -1, -1, "/start"), -1, 2).await;
+    let text = m["text"].as_str().unwrap();
+    assert!(text.contains("(yana 30 kun bor)") && text.ends_with("0/5"), "{text}");
+
     // Viloyatdoshlarni chaqirish: tugma jangni ochadi, taklif qilgan odam ham yoziladi.
     let (mut ali, _) = login(addr, 1).await;
     let share =
-        json!({"type": "share_invite", "title": "a", "text": "b", "button": "c", "battle": true, "pic": "invite"});
+        json!({"type": "share_invite", "title": "a", "text": "b", "button": "c", "battle": true, "pic": "viloyat"});
     send(&mut ali, share).await;
     recv(&mut ali, "share_ready").await;
     let prep = calls.lock().unwrap().iter().rev().find(|(m, _)| m == "savePreparedInlineMessage").unwrap().1.clone();

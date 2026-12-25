@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use crate::auth::PlayerInfo;
 use crate::bank::{unix_secs, Bank};
 use crate::battle::Battles;
-use crate::friends::{Person, RefPaid, RefProgress, Start, REF_GOAL, REF_REWARD, REF_STEPS};
+use crate::friends::{
+    gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
+};
 use crate::hub::Hub;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableSummary};
 use crate::telegram::{plain_name, thousands, Lang, Telegram};
@@ -147,6 +149,7 @@ impl Social {
             reward: REF_REWARD,
             count: paid.count,
             steps: paid.steps.clone(),
+            gold: paid.gold,
             balance: paid.inviter_balance,
         };
         if self.hub.send(inviter, &msg) {
@@ -184,6 +187,15 @@ impl Social {
                     Lang::En => format!("\n\n{left} more to go for {coins} coins."),
                 };
             }
+            let dots = gold_dots(count);
+            t += &match (lang, paid.gold) {
+                (Lang::Uz, true) => format!("\n\n👑 Siz endi oltin a’zosiz! {GOLD_DAYS} kun: oltin ramka va kunlik sovg‘a ×{GOLD_DAILY}."),
+                (Lang::Ru, true) => format!("\n\n👑 Теперь у вас золотой статус! {GOLD_DAYS} дней: золотая рамка и ежедневный подарок ×{GOLD_DAILY}."),
+                (Lang::En, true) => format!("\n\n👑 You are a gold member now! {GOLD_DAYS} days: a golden frame and ×{GOLD_DAILY} daily gifts."),
+                (Lang::Uz, false) => format!("\n👑 Oltin a’zolik: {dots}"),
+                (Lang::Ru, false) => format!("\n👑 Золотой статус: {dots}"),
+                (Lang::En, false) => format!("\n👑 Gold membership: {dots}"),
+            };
             let button = match lang {
                 Lang::Uz => "👥 Do‘stlarim",
                 Lang::Ru => "👥 Мои друзья",

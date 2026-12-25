@@ -616,7 +616,7 @@ async fn postgres_quests() {
 
 /// Do'st taklifi, bosqich mukofotlari, o'zaro hisob, haftalik reyting va kartochka.
 async fn friends_flow(bank: Bank) {
-    use kartaxona_server::friends::{REF_GOAL, REF_REWARD, REF_STEPS};
+    use kartaxona_server::friends::{GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS};
     let mut ids = Ids::new();
     let mut ali = ids.player();
     ali.photo = Some("https://t.me/i/userpic/320/ali.jpg".into());
@@ -669,9 +669,26 @@ async fn friends_flow(bank: Bank) {
         assert_eq!(paid.count, n);
         let step = REF_STEPS.iter().find(|s| s.n == n);
         assert_eq!(paid.steps.first(), step, "{n} do'st");
+        assert_eq!(paid.gold, n == 5, "oltin a'zolik har beshinchi do'stda");
         want += REF_REWARD + step.map_or(0, |s| s.coins);
         assert_eq!(paid.inviter_balance, want);
     }
+    // Oltin a'zolik: 30 kun, kunlik sovg'a ikki barobar, muddat tugagach oddiysi.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let month = GOLD_DAYS as u64 * DAY;
+    let w = bank.wallet(ali, now).await.unwrap();
+    assert!(w.gold_left_s > month - 60 && w.gold_left_s <= month + 1, "{}", w.gold_left_s);
+    assert_eq!(w.daily_amount, w.calendar[0] * GOLD_DAILY);
+    let (w, got) = bank.claim_daily(ali, now).await.unwrap();
+    assert_eq!(got, Some(w.calendar[0] * GOLD_DAILY));
+    want += w.calendar[0] * GOLD_DAILY;
+    assert_eq!(w.balance, want);
+    let later = now + month + DAY;
+    assert_eq!(bank.wallet(ali, later).await.unwrap().gold_left_s, 0);
+    let (w, got) = bank.claim_daily(ali, later).await.unwrap();
+    assert_eq!(got, Some(w.calendar[1]));
+    assert_eq!((bank.ref_count(ali).await.unwrap(), bank.ref_count(vali).await.unwrap()), (5, 0));
+    assert_eq!(bank.wallet(vali, now).await.unwrap().gold_left_s, 0);
     let shop = bank.shop(ali).await.unwrap();
     assert!(shop.iter().any(|i| i.id == "back:dost" && i.owned && i.price.is_none()));
     assert_eq!(bank.equip(ali, "back:dost").await.unwrap().back, "back:dost");

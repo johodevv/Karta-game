@@ -79,6 +79,8 @@ pub struct Wallet {
     pub daily_ready: bool,
     /// Keyingi kunlik sovg'agacha qolgan soniya (UTC yarim tun).
     pub daily_in_s: u64,
+    /// Oltin a'zolik tugashigacha qolgan soniya (0 — yo'q). A'zoga kunlik sovg'a ikki barobar.
+    pub gold_left_s: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -171,16 +173,23 @@ pub(crate) fn day_of(now: u64) -> i64 {
     ((now + DAY_SHIFT) / DAY) as i64
 }
 
-fn wallet_from(balance: i64, last_daily: Option<i32>, streak: i32, now: u64) -> Wallet {
+/// Kunlik sovg'a: kalendardagi kun, oltin a'zoga `GOLD_DAILY` barobar.
+fn daily_amount(idx: usize, gold: bool) -> i64 {
+    crate::progress::CALENDAR[idx] * if gold { crate::friends::GOLD_DAILY } else { 1 }
+}
+
+fn wallet_from(balance: i64, last_daily: Option<i32>, streak: i32, gold_until: i64, now: u64) -> Wallet {
+    let gold_left_s = (gold_until.max(0) as u64).saturating_sub(now);
     let ready = last_daily.is_none_or(|d| i64::from(d) < day_of(now));
     let idx = streak.rem_euclid(30) as usize;
     Wallet {
         balance,
-        daily_amount: crate::progress::CALENDAR[idx],
+        daily_amount: daily_amount(idx, gold_left_s > 0),
         daily_day: idx as u32 + 1,
         calendar: &crate::progress::CALENDAR,
         daily_ready: ready,
         daily_in_s: if ready { 0 } else { crate::quests::reset_in(now) },
+        gold_left_s,
     }
 }
 
@@ -413,7 +422,8 @@ impl Bank {
                     return Err(BankError::Unavailable("o'yinchi topilmadi".into()));
                 }
                 let idx = m.wallets[&player].streak.rem_euclid(30) as usize;
-                let amount = crate::progress::CALENDAR[idx];
+                let gold = m.players.get(&player).is_some_and(|p| p.gold_until > now as i64);
+                let amount = daily_amount(idx, gold);
                 let got = m.credit(&key, "daily", Some(player), amount, None)?.map(|_| amount);
                 if got.is_some() {
                     let w = m.wallets.get_mut(&player).expect("bor");
@@ -434,7 +444,14 @@ impl Bank {
                         .await?
                         .ok_or_else(|| BankError::Unavailable("o'yinchi topilmadi".into()))?;
                 let idx = streak.rem_euclid(30) as usize;
-                let amount = crate::progress::CALENDAR[idx];
+                let gold: bool = sqlx::query_scalar(
+                    "select coalesce(gold_until > to_timestamp($2::bigint), false) from players where id = $1",
+                )
+                .bind(player)
+                .bind(now as i64)
+                .fetch_one(&mut *tx)
+                .await?;
+                let amount = daily_amount(idx, gold);
                 let got = pg_credit(&mut tx, &key, "daily", Some(player), amount, None).await?.map(|_| amount);
                 if got.is_some() {
                     sqlx::query("update wallets set last_daily = $2, daily_streak = $3 where player_id = $1")
@@ -791,13 +808,15 @@ fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u3
 }
 
 async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wallet, BankError> {
-    let row: Option<(i64, Option<i32>, i32)> =
-        sqlx::query_as("select balance, last_daily, daily_streak from wallets where player_id = $1")
-            .bind(player)
-            .fetch_optional(&mut *conn)
-            .await?;
-    let (balance, last, streak) = row.unwrap_or((0, None, 0));
-    Ok(wallet_from(balance, last, streak, now))
+    let row: Option<(i64, Option<i32>, i32, i64)> = sqlx::query_as(
+        "select w.balance, w.last_daily, w.daily_streak, coalesce(extract(epoch from p.gold_until), 0)::bigint
+         from wallets w join players p on p.id = w.player_id where w.player_id = $1",
+    )
+    .bind(player)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (balance, last, streak, gold) = row.unwrap_or((0, None, 0, 0));
+    Ok(wallet_from(balance, last, streak, gold, now))
 }
 
 /// Daftarga yozish va balansni o'zgartirish. Kalit oldin ishlatilgan bo'lsa
@@ -920,6 +939,8 @@ pub(crate) struct MemPlayer {
     pub(crate) lang: Option<String>,
     pub(crate) created: i64,
     pub(crate) seen: i64,
+    /// Oltin a'zolik shu vaqtgacha (unix).
+    pub(crate) gold_until: i64,
 }
 
 #[derive(Default)]
@@ -961,7 +982,8 @@ impl Memory {
 
     fn wallet(&self, player: i64, now: u64) -> Wallet {
         let w = self.wallets.get(&player);
-        wallet_from(w.map_or(0, |w| w.balance), w.and_then(|w| w.last_daily), w.map_or(0, |w| w.streak), now)
+        let gold = self.players.get(&player).map_or(0, |p| p.gold_until);
+        wallet_from(w.map_or(0, |w| w.balance), w.and_then(|w| w.last_daily), w.map_or(0, |w| w.streak), gold, now)
     }
 
     pub(crate) fn credit(
@@ -1132,11 +1154,11 @@ mod tests {
     #[test]
     fn daily_window_follows_tashkent_days() {
         let now = 20_000 * DAY + 3_600 - DAY_SHIFT;
-        let w = wallet_from(10, None, 0, now);
+        let w = wallet_from(10, None, 0, 0, now);
         assert!(w.daily_ready);
-        let w = wallet_from(10, Some(20_000), 0, now);
+        let w = wallet_from(10, Some(20_000), 0, 0, now);
         assert!(!w.daily_ready);
         assert_eq!(w.daily_in_s, DAY - 3_600);
-        assert!(wallet_from(10, Some(19_999), 0, now).daily_ready);
+        assert!(wallet_from(10, Some(19_999), 0, 0, now).daily_ready);
     }
 }

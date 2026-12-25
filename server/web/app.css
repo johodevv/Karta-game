@@ -338,6 +338,15 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .both small { align-self: end; font-size: 12px; font-weight: 500; line-height: 1.25; color: var(--soft); } .both .coins { align-self: start; justify-self: start; font-size: 19px; }
 .vs-n { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; font-weight: 700; color: #ffe39a; vertical-align: top; } .vs-n svg { width: 12px; height: 12px; }
 /* mukofot yo'li: 3, 5, 10, 20 do'st */
+/* oltin a'zolik */
+.ava.gold::after { content: ""; position: absolute; z-index: 1; inset: -3px; border-radius: 50%; padding: 3px; pointer-events: none;
+  background: conic-gradient(from 210deg, #fff6c9, #f5b81f 22%, #a86400 38%, #ffe27a 55%, #f5b81f 72%, #8a5200 86%, #fff6c9);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.goldbox { display: flex; align-items: center; gap: 11px; margin: 8px 0 2px; padding: 9px 12px; border-radius: 15px; border: 1px solid #ffc93c8c; background: linear-gradient(100deg, #6b43108c, #ffc93c2e); }
+.goldbox.on { background: linear-gradient(100deg, #8a5a12cc, #ffc93c4d); }
+.goldbox .grow { min-width: 0; } .goldbox b { display: flex; align-items: center; gap: 7px; font-size: 15px; line-height: 1.2; color: #ffe39a; } .goldbox b em { flex: none; font: 700 11px/1 var(--sans); padding: 3px 7px; border-radius: 8px; color: #2a1700; background: #ffc93c; white-space: nowrap; }
+.goldbox small { display: block; margin-top: 2px; line-height: 1.25; } .goldbox .gp { display: flex; align-items: center; gap: 8px; margin-top: 6px; } .goldbox .gp .pips { flex: 1; } .goldbox .gp > i { font: 700 12px/1 var(--mono); color: #ffe39a; } .goldbox .pips i.on { background: linear-gradient(90deg, #f5b81f, #ffe39a); }
+.x2 { display: inline-block; margin-left: 9px; padding: 3px 9px; border-radius: 9px; font: 800 15px/1 var(--sans); vertical-align: 3px; color: #2a1700; background: #ffc93c; }
 .steps { display: flex; gap: 6px; }
 .step { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 3px 6px; border-radius: 13px; background: #00000038; border: 1px solid var(--line2); text-align: center; }
 .step b { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 3px; } .step b svg { width: 14px; height: 14px; }
@@ -635,6 +644,7 @@ html.low .btn.big { min-height: 44px; font-size: 16px; } html.low .create .btn.b
 html.low .head h2 { font-size: 18px; }
 html.low .col.w2 { flex-grow: 1.25; }
 html.low .scroll { padding: 8px; gap: 6px; } html.low .sheet .scroll { padding: 0; }
+html.low .goldbox { gap: 9px; margin-top: 5px; padding: 6px 9px; } html.low .goldbox .ava { width: 32px; height: 32px; } html.low .goldbox b { font-size: 13.5px; gap: 5px; } html.low .goldbox small { display: none; }
 html.low .step { padding: 4px 2px; gap: 1px; } html.low .step.got::after { right: -4px; width: 16px; height: 16px; font-size: 11px; line-height: 16px; } html.low .step .gift-i { height: 23px; } html.low .step .gift-i i.bk { width: 15px; height: 21px; } html.low .step .gift-i i.tb { width: 36px; height: 20px; } html.low .step .gift-i svg { width: 23px; height: 23px; } html.low .step .coins { font-size: 13px; }
 html.low .both { padding: 5px 9px; } html.low .both .ava { width: 32px; height: 32px; } html.low .both small { margin-top: 2px; font-size: 11.5px; } html.low .both .coins { font-size: 17px; }
 html.low .pcard { min-height: 50px; }

@@ -33,7 +33,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 |---|---|
 | Bosh sahifa | O‘yin tanlash (Bura, Durak), bir bosishda uch xil o‘yin (bot bilan, onlayn, do‘st bilan), «Do‘stni chaqirish» kartochkasi, pastda bo‘limlar. Til, ovoz, qoidalar, kod bilan kirish «Sozlamalar» da |
 | Xush kelibsiz | Birinchi kirishda boshlang‘ich sovg‘a va o‘yin tanlash; birinchi o‘yinda barmoq qaysi kartani bosishni ko‘rsatadi |
-| Do‘stlar | Taklif havolasi va mukofot bosqichlari (3, 5, 10, 20 do‘st), haftalik reyting, o‘zaro hisob, bir bosishda stolga chaqirish |
+| Do‘stlar | Taklif havolasi va mukofot bosqichlari (3, 5, 10, 20 do‘st), oltin a’zolik (har 5 do‘stga 30 kun), haftalik reyting, o‘zaro hisob, bir bosishda stolga chaqirish |
 | O‘yinchi kartochkasi | Daraja, o‘yinlar va g‘alabalar, liga, o‘zaro hisob |
 | Stol ochish | O‘yinchilar 2–4. Bura: jarima chegarasi 6/8/12, yopiq tashlash. Durak: o‘tkazish. Do‘stlar uchun: faqat havola bilan yoki hammaga ochiq |
 | Kutish xonasi | Katta stol kodi, «Do‘stni chaqirish» (Telegram ulashish oynasi), o‘rinlar |

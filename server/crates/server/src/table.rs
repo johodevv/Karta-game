@@ -1261,6 +1261,7 @@ impl TableState {
                 s.as_ref().map(|s| SeatView {
                     name: s.name().to_string(),
                     photo: s.photo().map(str::to_string),
+                    gold: matches!(&s.occupant, Occupant::Human(p) if p.gold),
                     bot: s.is_bot(),
                     autopilot: s.autopilot,
                     connected: s.connected,
@@ -1893,9 +1894,9 @@ mod tests {
                     assert!(won.iter().all(|id| s.winners.contains(id)), "{game:?} {players} seed {seed}");
                     // Mini App natijani shu ro'yxat bilan chizadi; o'yindan keyin ketgan unga qo'shilmaydi.
                     let quit = |t: &TableState| t.view(Some(1), Instant::now()).quit;
-                    assert_eq!(quit(&t), vec![players as usize - 1]);
+                    assert_eq!(quit(&t), vec![players - 1]);
                     let _ = t.leave(1, Instant::now());
-                    assert_eq!(quit(&t), vec![players as usize - 1]);
+                    assert_eq!(quit(&t), vec![players - 1]);
                 }
             }
         }

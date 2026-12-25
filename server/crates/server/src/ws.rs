@@ -96,7 +96,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         },
         _ => Err("kirish ma'lumoti kelmadi".to_string()),
     };
-    let (session, page_start): (Session, Option<String>) = match session {
+    let (mut session, page_start): (Session, Option<String>) = match session {
         Ok(s) => s,
         Err(message) => {
             let _ = sink.send(text(&ApiError::new(ErrorCode::Auth, message).to_msg(None))).await;
@@ -104,7 +104,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
             return;
         }
     };
-    let player = session.player.clone();
+    let mut player = session.player.clone();
     tracing::debug!(player = player.id, "ulandi");
 
     // 2. Yozuvchi vazifa: navbatdagi xabarlar va ping.
@@ -138,6 +138,8 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
                 (None, false)
             }
         };
+    player.gold = wallet.as_ref().is_some_and(|w| w.gold_left_s > 0);
+    session.player.gold = player.gold;
     let no_wallet = wallet.is_none();
     let referral = app.social.enter(&player, inviter).await;
     let admin = role(&app, player.id).await;

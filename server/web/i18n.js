@@ -6,7 +6,7 @@ window.I18N = {
     friends: "Do‘stlar", close: "Yopish", next: "Davom etish", save: "Saqlash", left: "{t} qoldi", in_t: "{t}dan keyin", days_n: "{n} kun", hello_title: "Xush kelibsiz, {name}!",
     hello_ref: "{name} sizni chaqirdi!", hello_gift: "Sizga sovg‘a:", hello_bura: "Kesing va ochko yig‘ing", hello_durak: "Kartadan tez qutuling",
     // do'stlar
-    fr_both: "Ikkalangizga ham", fr_rule: "Do‘stingiz kirib {n} ta o‘yin o‘ynasa, ikkalangizga ham", fr_invite: "Do‘st chaqirish", fr_steps: "Katta sovg‘alar", fr_n: "{n} do‘st",
+    gold_t: "Oltin a’zolik", gold_d: "Oltin ramka, kunlik sovg‘a ×2", gold_got: "Siz oltin a’zosiz!", fr_both: "Ikkalangizga ham", fr_rule: "Do‘stingiz kirib {n} ta o‘yin o‘ynasa, ikkalangizga ham", fr_invite: "Do‘st chaqirish", fr_steps: "Katta sovg‘alar", fr_n: "{n} do‘st",
     fr_week: "Haftalik reyting", fr_empty: "Do‘stlaringiz kelsa, kim kuchli ekani shu yerda ko‘rinadi", fr_joined: "{name} keldi!",
     fr_after: "{n} o‘yindan keyin", fr_paid: "{name} o‘ynadi, sovg‘a sizniki!", fr_calls: "{name} o‘yinga chaqiryapti", fr_gift: "Do‘st sovg‘asi", fr_calls_on: "Do‘stlar meni chaqira oladi",
     call: "Chaqirish", call_ok: "Chaqirildi", call_tg: "Telegramiga xabar bordi", call_no: "Unga xabar bormadi, havolani yuboring", ref_box: "{n} ta o‘yin o‘ynang: {c} sizniki",
@@ -215,7 +215,7 @@ window.I18N = {
     close: "Закрыть", next: "Дальше", save: "Сохранить", left: "осталось {t}", in_t: "через {t}", days_n: "{n} дн.", hello_title: "Добро пожаловать, {name}!", hello_ref: "{name} зовёт вас!",
     hello_gift: "Ваш подарок:", hello_bura: "Бейте и собирайте очки", hello_durak: "Избавьтесь от карт первым",
     // do'stlar
-    fr_both: "И вам, и другу", fr_rule: "Друг сыграет {n} игры — монеты обоим", fr_invite: "Позвать друга", fr_steps: "Подарки", fr_n: "друзей: {n}",
+    gold_t: "Золото", gold_d: "Золотая рамка, подарок дня ×2", gold_got: "У вас золотой статус!", fr_both: "И вам, и другу", fr_rule: "Друг сыграет {n} игры — монеты обоим", fr_invite: "Позвать друга", fr_steps: "Подарки", fr_n: "друзей: {n}",
     fr_week: "Рейтинг недели", fr_empty: "Здесь будет видно, кто из друзей сильнее", fr_joined: "{name} уже здесь!", fr_after: "после {n} игр",
     fr_paid: "Подарок за {name}!", fr_calls: "{name} зовёт играть", fr_gift: "Подарок за друга", fr_calls_on: "Друзья могут звать меня", call: "Позвать", call_ok: "Приглашение отправлено",
     call_tg: "Сообщение ушло в Telegram", call_no: "Сообщение не дошло, отправьте ссылку", ref_box: "Сыграйте {n} игры: {c} ваши", ref_title: "🃏 Бура и Дурак — в Telegram",
@@ -423,7 +423,7 @@ window.I18N = {
     close: "Close", next: "Next", save: "Save", left: "{t} left", in_t: "in {t}", days_n: "{n} days", hello_title: "Welcome, {name}!", hello_ref: "{name} invited you!",
     hello_gift: "Your gift:", hello_bura: "Cut cards, collect points", hello_durak: "Get rid of your cards first",
     // do'stlar
-    fr_both: "For both of you", fr_rule: "When your friend joins and plays {n} games, you both get it", fr_invite: "Invite a friend", fr_steps: "Bigger gifts",
+    gold_t: "Gold member", gold_d: "Golden frame, daily gift ×2", gold_got: "You are a gold member!", fr_both: "For both of you", fr_rule: "When your friend joins and plays {n} games, you both get it", fr_invite: "Invite a friend", fr_steps: "Bigger gifts",
     fr_n: "{n} friends", fr_week: "Weekly ranking", fr_empty: "See here which of your friends is the strongest",
     fr_joined: "{name} is here!", fr_after: "after {n} games", fr_paid: "{name} played: a gift for you!", fr_calls: "{name} calls you to play", fr_gift: "Friend gift",
     fr_calls_on: "Friends can call me", call: "Call", call_ok: "Invitation sent", call_tg: "Message sent in Telegram", call_no: "The message didn’t get through, send the link",
