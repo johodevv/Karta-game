@@ -628,6 +628,12 @@ impl Bank {
                     .bind(region)
                     .fetch_all(&mut *tx)
                     .await?;
+                    // Hamyoni yo'q bitta yozuv ham butun yakunni to'xtatib qo'ymasin.
+                    let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+                    sqlx::query("insert into wallets (player_id) select unnest($1::bigint[]) on conflict do nothing")
+                        .bind(&ids)
+                        .execute(&mut *tx)
+                        .await?;
                     for (player, amount, top) in prizes(&rows, b.top_prize, b.all_prize) {
                         let balance =
                             pg_credit(&mut tx, &key(player), "battle", Some(player), amount, None).await?.unwrap_or(0);
@@ -868,7 +874,7 @@ pub async fn worker(battles: Arc<Battles>) {
         }
         match battles.close_due().await {
             Ok(()) => started = true,
-            Err(e) => tracing::debug!(error = ?e, "jang holati o'qilmadi"),
+            Err(e) => tracing::warn!(error = ?e, "jang holati o'qilmadi yoki yopilmadi"),
         }
     }
 }

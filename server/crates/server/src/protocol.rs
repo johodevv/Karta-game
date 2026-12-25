@@ -617,6 +617,9 @@ pub struct TableView {
     /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
     /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
     pub result: Option<Vec<Option<i64>>>,
+    /// O'yin tugaguncha chiqib ketgan (o'rnida bot o'ynagan) o'rinlar: birinchi bo'lsa ham yutmaydi.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quit: Vec<usize>,
     /// Turnir o'yini: turnir raqami, bosqich va kelish muddati (soniya).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tour: Option<TourRef>,

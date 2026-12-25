@@ -15,7 +15,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | `fonts/*.woff2` | Shriftlar ilova ichida (Google Fonts, SIL OFL): Playfair Display 700 (lotin va kirill), Poppins 500/600/700 va Spline Sans Mono 700 (lotin). Poppins’da kirill yo‘q, ruscha matn tizim shriftida |
 | `art.js` | Logo, maskotlar va belgilar (SVG). Tanlangan stol va karta orqasi rasmini CSS o‘zgaruvchilariga yozadi (`--table-bg`, suratchasi `--table-bg-s`, tik ekran uchun `--table-bg-v`, `--back-bg`, yotiq `--back-bg-h`) va ularni oldindan yuklaydi (`warm`) |
 | `tools/stitch.py` | Stitch eksportidagi stol, karta orqasi, karta yuzi va fon rasmlarini WebP ga o‘tkazadi: `python3 -I tools/stitch.py <stitch-papka> .`. Keyin `art.js` dagi `ART_V` va `app.js` dagi `CARD_V` oshiriladi |
-| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 9 karta orqasi (288×419, yotig‘i `-h`). Suratchalari: `-s`, yotiq orqa uchun `-hs`. Do‘kon va sovg‘alarda faqat suratcha ko‘rsatiladi, stolda esa u to‘liq rasm yetib kelguncha ostida turadi |
+| `assets/tables/*.webp`, `assets/backs/*.webp` | 8 stol (yotiq 1600×760 va tik `-v` 760×1600) va 10 karta orqasi (288×419, yotig‘i `-h`). Suratchalari: `-s`, yotiq orqa uchun `-hs`. Do‘kon va sovg‘alarda faqat suratcha ko‘rsatiladi, stolda esa u to‘liq rasm yetib kelguncha ostida turadi |
 | `tools/small.py` | Rasmlarni telefonda ko‘rinadigan o‘lchamga keltiradi va suratchalarni chiqaradi: `python3 -I tools/small.py assets`, `stitch.py` va `cards.py` dan keyin ishga tushiriladi |
 | `assets/share/*.jpg` | Do‘stga yuboriladigan taklif va g‘alaba xabarlarining rasmi |
 | `assets/cup.svg` | G‘alaba kubogi |
@@ -40,6 +40,7 @@ Telegram ichida ochiladigan o‘yin oynasi. Fayllarni o‘yin serverining o‘zi
 | O‘yin stoli | Raqiblar (avatar, karta soni, taymer halqasi, bot/ulanmagan/avtopilot belgisi, jarima yoki rol), kozir va dasta, stol markazi, o‘z qo‘l kartalari, vaziyatga qarab tugmalar |
 | Natija | Bura: o‘rinlar va jarimalar. Durak: kim qoldi. «Yana o‘ynash» va «Bosh menyu». Turnir o‘yinida «Turnirga qaytish» |
 | Liga | Bura va Durak tablari, o‘z ligangiz va reytingingiz, ligalar zinasi va mukofotlari, mavsum yetakchilari |
+| Viloyatlar jangi | Xaritada 14 hudud: rangi kuchiga qarab to‘qdan oltingacha, yetakchida toj, har birining o‘z bayroqchasi. Viloyat tanlash, viloyatlar va o‘z viloyatimning eng kuchlilari ro‘yxati, sovrinlar, «O‘ynash» va «Chaqirish». Bosh sahifada logotip o‘rnida banneri turadi (faqat jang bo‘lsa), natija oynasida viloyatga yozilgan ochko ko‘rinadi. Ega uni admin panelning «Jang» bo‘limidan boshlaydi |
 | Turnirlar | Ro‘yxat (rasmiy 🏆, yopiq 🎯), «Turnir ochish»: o‘yin, o‘rinlar, badal, boshlanish vaqti, nom; admin uchun «Rasmiy» va qo‘shimcha sovrin |
 | Turnir | Holat va qolgan vaqt, badal va sovrin jamg‘armasi, «Qatnashish», «Chiqish», «Do‘stlarni chaqirish», ochgan uchun «Hozir boshlash» va «Bekor qilish», qatnashchilar, qavs jadvali, sovrinlar |
 | O‘yin chaqiruvi | «O‘yiningiz tayyor!»: bosqich, raqib, qolgan soniya, «O‘yinimga kirish» |
@@ -67,6 +68,7 @@ Tugmalar:
 - Navbat kutayotganda karta oldindan tanlansa, yurish kelganda mos kelmagani o‘zi tushadi (`playableSel`).
 - Telefon ekraniga belgi (`addToHomeScreen`, Telegram 8.0): Vazifalarda turadi, uchinchi o‘yindan keyin bosh sahifada bir marta taklif qilinadi. Qo‘yilgani `homeScreenAdded` hodisasidan yoki `checkHomeScreenStatus` dan bilinadi.
 - Taklif: havoladagi `startapp=join_KOD` (server `welcome.invite` da qaytaradi) yoki `?join=KOD`. Turnir: `startapp=tour_ID` (`welcome.tour`) yoki `?tour=ID`.
+- Viloyatlar jangi: `startapp=viloyat` yoki `viloyat_<chaqirgan id>` (server `welcome.battle` da qaytaradi) yoki `?go=viloyat`: jang ekrani ochiladi, yangi odam avval viloyatini, keyin o‘yinni tanlaydi. Ochko serverda hisoblanadi (`battle.rs`), har g‘alabadan keyin `battle_win`, yakunda `battle_prize` keladi. `PAIR_DAILY` ikkala tomonda bir xil bo‘lsin.
 - Bot nomi (`api/config`) `localStorage` da ham turadi (`kx.cfg`). Kelmay qolgan yoki server hali bilmagan bo‘lsa kirishda yana so‘raladi: busiz taklif havolasi Telegram’da ochilmaydi.
 - Taklif havolasi: `MINI_APP_NAME` bo‘lsa `https://t.me/<bot>/<nom>?startapp=join_KOD`, bo‘lmasa `https://t.me/<bot>?start=join_KOD` (bot «Stolga qo‘shilish» tugmasini yuboradi).
 - Telegram imkoniyatlari: orqaga tugmasi, tebranish (haptic), o‘yin paytida yopishdan oldin so‘rash, sarlavha rangi, pastga surib yopishni o‘chirish.
@@ -103,5 +105,8 @@ Fayl id lari eski (do‘kon katalogi va o‘yinchilarda saqlangan bezaklar buzil
 | `qum` | Tog‘ | `olmos` | Samuray |
 | `binafsha` | Samarqand | `yol` | Ajdar |
 | `kumush` (mukofot) | Choyxona | `tun` (30-kun) | Qirol |
+| | | `toj` (viloyatlar jangi, TOP 5) | Toj |
+
+«Toj» karta orqasi va viloyat bayroqchalari o‘zimizniki: kod bilan chizilgan (`art.js` `REGIONS`). Xarita chiziqlari Natural Earth 1:10m dan (jamoat mulki), `art.js` `MAP` da soddalashtirilgan.
 
 Oldingi versiya (2026-12-21, v=14–17): karta yuzlari «Atlas» kolodasidan (Dmitry Fomin, CC0), stol va orqalar Art Institute of Chicago matolaridan (CC0); ular git tarixida qoldi.

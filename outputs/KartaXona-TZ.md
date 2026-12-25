@@ -363,6 +363,7 @@ Foydalanuvchi botni yaratishni boshlashni, Rust’da qilishni, o‘yinni tanga t
 - **Foydalanuvchi turnirlari:** do‘stlar yoki kanal uchun yopiq turnir. Egasi o‘yin, odam soni (8/16/32), kirish summasi va boshlanish vaqtini tanlaydi. Taklif havolasi orqali yoziladi.
 - Format: birinchi versiyada olimpiya tizimi (yutqazgan chiqadi), juftliklar bo‘yicha seriya. Keyin «Shveytsariya» tizimi.
 - Kelmagan o‘yinchi texnik mag‘lubiyat oladi. Turnir to‘xtab qolmasligi uchun har bir bosqichga vaqt chegarasi.
+- **Viloyatlar jangi** (egasining topshirig‘i, 2026-12-25). O‘yinchi viloyatini tanlaydi (12 viloyat, Qoraqalpog‘iston, Toshkent shahri). Bura yoki Durakda tirik raqibni har yutgani viloyatiga bir ochko. Bot bilan o‘yin hisoblanmaydi, bir raqib bilan kuniga 5 tagacha o‘yin hisobga o‘tadi. Muddat (3, 7, 15 yoki 30 kun) tugaganda ochkosi eng ko‘p viloyat yutadi: kamida 10 g‘alabasi bor eng zo‘r 5 o‘yinchi katta sovrin va sotilmaydigan «Toj» karta orqasini, qolgan g‘alabalilar kichik sovrin oladi. Sovrin faqat o‘yin tangasi (K16, K19). Jangni ega admin paneldan boshlaydi.
 
 ### Texnik tuzilma
 

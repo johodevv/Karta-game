@@ -497,6 +497,53 @@ html.short .standings .st { gap: 7px; padding: 5px 8px 5px 6px; }
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pick .mode { height: clamp(104px, calc(34 * var(--vh)), 160px); }
 
+/* ---------- viloyatlar jangi ---------- */
+.rg-i { display: block; flex: none; width: 27px; height: 27px; } .rg-i svg { width: 100%; height: 100%; }
+.bt-time { flex: none; padding: 5px 10px; border-radius: 12px; background: #0000006b; border: 1px solid #ffc93c73; font: 700 12.5px/1 var(--sans); color: #ffe39a; white-space: nowrap; }
+/* bosh sahifadagi banner: logotip o'rnida */
+.btbox { position: relative; overflow: hidden; flex: 0 1 430px; min-width: 0; min-height: 58px; display: flex; align-items: center; gap: 11px; padding: 6px 11px 6px 9px; border-radius: 19px; text-align: left;
+  background: linear-gradient(115deg, #23398f, #54207a 55%, #97204b); border: 1px solid #ffd36b9c; box-shadow: 0 6px 18px #0008, inset 0 1px #ffffff40; transition: transform .1s; }
+.btbox:active { transform: scale(.97); }
+.btbox .pic { width: 43px; height: 43px; flex: none; } .btbox .pic svg { width: 100%; height: 100%; }
+.btbox b { display: block; font: 700 17px/1.15 var(--serif); color: #ffe08a; text-shadow: 0 1px 3px #0009; } .btbox small { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.3; color: #fff; }
+/* xarita: bayroqchalar oddiy tugma (telefon ularni alohida qatlamda siljitadi), hudud rangi — kuchi */
+.bt-map { position: relative; flex: 1; min-height: 0; margin: 7px; display: grid; place-items: center; container-type: size; }
+.bt-in { position: relative; width: 100%; width: min(100cqw, 152.6cqh); aspect-ratio: 1000 / 655; }
+.bt-in > svg { width: 100%; height: 100%; overflow: visible; }
+.bt-in .under { fill: #100904; } .bt-in .rgn { stroke: #23160c; stroke-width: 3; stroke-linejoin: round; cursor: pointer; transition: fill .4s; }
+.bt-in .ol { fill: none; pointer-events: none; stroke-width: 7; stroke-linejoin: round; } .bt-in .ol.mine { stroke: #4ade80; } .bt-in .ol.cur { stroke: #fff; }
+.bt-in .ln { stroke: #fff3d0; stroke-width: 2.5; opacity: .75; pointer-events: none; }
+.mk { --f: clamp(21px, 6.6cqw, 46px); position: absolute; width: var(--f); height: var(--f); margin: calc(var(--f) / -2) 0 0 calc(var(--f) / -2); }
+.mk::after { content: ""; position: absolute; inset: -5px; } /* barmoq uchun kengroq joy */
+.mk > svg { width: 100%; height: 100%; transform-origin: 50% 0; filter: drop-shadow(0 2px 2px #000a); transition: transform .18s; } .mk.on { z-index: 3; } .mk.on > svg { transform: scale(1.28); }
+.mk.lead { z-index: 2; } .mk.lead > svg { animation: flag 2.6s ease-in-out infinite; } .mk.lead.on > svg { animation: none; }
+@keyframes flag { 0%, 100% { transform: scale(1.14) rotate(-4deg); } 50% { transform: scale(1.14) rotate(4deg); } }
+.mk .crown { position: absolute; left: 50%; bottom: 88%; width: 74%; height: 74%; margin-left: -37%; } .mk .crown svg { width: 100%; height: 100%; }
+.mk .medal { position: absolute; right: -22%; bottom: -10%; width: 46%; height: 46%; font-size: calc(var(--f) * .33); }
+.bt-info, .bt-prize { position: absolute; z-index: 4; pointer-events: none; }
+.bt-info { right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 7px; border-radius: 13px; background: #1b100ad9; border: 1px solid var(--line); }
+.bt-info .rg-i { width: 34px; height: 34px; } .bt-info b { display: block; font: 700 14.5px/1.15 var(--serif); color: var(--gold); } .bt-info small { display: block; font-size: 11.5px; font-weight: 600; line-height: 1.3; color: var(--soft); white-space: nowrap; }
+.bt-prize { left: 0; bottom: 0; display: flex; flex-direction: column; gap: 5px; }
+.bt-prize > div { align-self: flex-start; display: flex; align-items: center; gap: 7px; padding: 4px 9px; border-radius: 11px; background: #1b100ad9; border: 1px solid var(--line); font-size: 14px; }
+.bt-prize b { font: 700 12.5px/1.2 var(--sans); color: var(--gold); } .bt-prize .bk { width: 24px; height: 35px; border-radius: 3px; background: center / cover; box-shadow: 0 1px 4px #000a; transform: rotate(7deg); }
+/* tanlash: ro'yxat va xaritadan */
+.bt-h { flex: none; padding: 9px 11px 0; text-align: center; } .bt-h b { display: block; font: 700 17px/1.2 var(--serif); color: var(--gold); } .bt-h small { font-size: 12px; color: var(--soft); }
+.rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rgrid button { min-width: 0; min-height: 42px; display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 6px; border-radius: 12px; text-align: left; background: var(--cell); border: 1.5px solid var(--line2); }
+.rgrid button b { font-size: 14px; font-weight: 600; line-height: 1.2; } .rgrid button.on { border-color: #4ade80; background: #22c55e30; }
+.sheet .rgrid { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); }
+.sheet .btns > .btn.ghost { flex: 0 1 130px; }
+.rgr.cur:not(.self) { border-color: #ffffff80; } .rgr { min-height: 42px; }
+.bt-line { display: flex; align-items: center; gap: 8px; flex: none; font: 700 11px/1 var(--sans); color: var(--gold); } .bt-line::before, .bt-line::after { content: ""; flex: 1; height: 1px; background: #ffc93c80; }
+.bt .mybest b { font-family: var(--sans); } .bt .mybest small { display: block; line-height: 1.25; } .bt .mybest .pbar { margin-top: 5px; } .bt .mybest .rg-i { width: 34px; height: 34px; }
+.btn .rg-i { width: 25px; height: 25px; }
+html.low .bt-sub, html.low .bt-call span { display: none; } html.low .bt-call { flex: 0 0 62px; padding: 0; }
+html.low .rgrid { gap: 5px; } html.low .rgrid button { min-height: 35px; gap: 5px; padding: 2px 6px 2px 4px; } html.low .rgrid .rg-i { width: 22px; height: 22px; } html.low .rgrid button b { font-size: 13px; }
+html.low .sheet .rgrid { grid-template-columns: repeat(4, 1fr); }
+html.low .bt-info { padding: 3px 8px 3px 5px; gap: 6px; } html.low .bt-info .rg-i { width: 27px; height: 27px; } html.low .bt-info b { font-size: 13px; } html.low .bt-info small { font-size: 11px; line-height: 1.2; }
+html.low .bt-prize { gap: 3px; } html.low .bt-prize > div { gap: 5px; padding: 3px 7px; font-size: 12px; } html.low .bt-prize b { font-size: 11px; } html.low .bt-prize .bk { width: 16px; height: 23px; }
+html.port .bt-map { flex: none; aspect-ratio: 1000 / 700; }
+
 /* ---------- xabarlar ---------- */
 #toast { position: fixed; left: 50%; top: calc(8px + var(--safe-t)); transform: translate(-50%, -190%); z-index: 100; max-width: min(calc(88 * var(--vw)), 460px); width: max-content; padding: 9px 16px; border-radius: 13px; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: center;
   background: #fff8ec; color: #2a1700; box-shadow: 0 8px 24px #000a; transition: transform .22s ease, visibility 0s .22s; pointer-events: none; visibility: hidden; }

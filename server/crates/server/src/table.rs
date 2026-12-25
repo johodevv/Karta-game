@@ -231,6 +231,8 @@ pub struct TableState {
     round: u32,
     settlement: Option<Settlement>,
     result: Option<Vec<Option<i64>>>,
+    /// Tugagan o'yinda oxirigacha qolmagan o'rinlar: yutmaydi. O'yindan keyin chiqib ketgan bu yerga kirmaydi.
+    quit: Vec<usize>,
     settings: TableSettings,
     timing: Timing,
     host: String,
@@ -272,6 +274,8 @@ struct Saved {
     seats: Vec<Option<Seat>>,
     game: Option<Game>,
     result: Option<Vec<Option<i64>>>,
+    #[serde(default)]
+    quit: Vec<usize>,
 }
 
 fn illegal(e: impl std::fmt::Display) -> ApiError {
@@ -342,6 +346,7 @@ impl TableState {
             round: 1,
             settlement: None,
             result: None,
+            quit: Vec::new(),
             settings,
             timing,
             host: host.name.clone(),
@@ -392,6 +397,7 @@ impl TableState {
             seats: self.seats.clone(),
             game: self.game.clone(),
             result: self.result.clone(),
+            quit: self.quit.clone(),
         };
         let state = serde_json::to_string(&saved).ok()?;
         Some(SavedTable { uid: saved.uid, code: saved.code, state })
@@ -413,6 +419,7 @@ impl TableState {
             round: s.round,
             settlement: None,
             result: s.result,
+            quit: s.quit,
             settings: s.settings,
             timing,
             host: s.host,
@@ -714,6 +721,7 @@ impl TableState {
         self.start_at = None;
         self.result = None;
         self.settlement = None;
+        self.quit.clear();
         let deck = self.shuffled_deck();
         self.game = Some(match self.settings.game {
             GameKind::Bura => {
@@ -853,6 +861,7 @@ impl TableState {
         }
         if finished && self.stage == Stage::Playing {
             self.stage = Stage::Finished;
+            self.quit = (0..self.seats.len()).filter(|&i| self.seats[i].as_ref().is_some_and(forfeited)).collect();
             self.settlement = self.compute_settlement();
         }
         self.touch(now);
@@ -1277,6 +1286,7 @@ impl TableState {
             combo_warn_ms: self.combo_at.map(|_| self.timing.claim_window.as_millis() as u64),
             start_in_ms: self.start_at.map(|d| d.saturating_duration_since(now).as_millis() as u64),
             result: self.result.clone(),
+            quit: self.quit.clone(),
             tour: self.tour.as_ref().map(|t| crate::protocol::TourRef {
                 id: t.tour.clone(),
                 round: t.round,
@@ -1881,6 +1891,11 @@ mod tests {
                     let won: Vec<i64> = t.outcome().into_iter().filter(|o| o.1).map(|o| o.0).collect();
                     assert_eq!(won.is_empty(), s.winners.is_empty(), "{game:?} {players} seed {seed}");
                     assert!(won.iter().all(|id| s.winners.contains(id)), "{game:?} {players} seed {seed}");
+                    // Mini App natijani shu ro'yxat bilan chizadi; o'yindan keyin ketgan unga qo'shilmaydi.
+                    let quit = |t: &TableState| t.view(Some(1), Instant::now()).quit;
+                    assert_eq!(quit(&t), vec![players as usize - 1]);
+                    let _ = t.leave(1, Instant::now());
+                    assert_eq!(quit(&t), vec![players as usize - 1]);
                 }
             }
         }

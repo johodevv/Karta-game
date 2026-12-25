@@ -272,7 +272,7 @@
     tasks: null,
     league: null,
     leagueGame: store.get("game") === "durak" ? "durak" : "bura",
-    form: {},         // kiritish maydonlari
+    form: { btop: "100000", ball: "10000" }, // kiritish maydonlari
     tours: null,      // turnirlar ro'yxati
     tour: null,       // ochiq turnir (batafsil)
     tourId: null,
@@ -291,6 +291,12 @@
     iconAsk: 0,       // Telegram so'rab turibdi (qachon bosilgani)
     iconGot: false,   // mukofot shu ochilishda olindi (keyingi safar qator umuman chiqmaydi)
     news: 0,          // ko'rilmagan do'st xabarlari
+    battle: undefined, // viloyatlar jangi (null: jang yo'q)
+    btTab: "regions",
+    btSel: null,      // xaritada yoki ro'yxatda belgilangan viloyat
+    btWait: null,     // server javobi kutilayotgan tanlov
+    btDays: 15,       // ega: yangi jang muddati
+    fresh: false,     // birinchi marta jang havolasi bilan kirgan: avval viloyat, keyin o'yin tanlaydi
     card: null,       // mening kartochkam
     after: {},        // oxirgi tugagan o'yin: xp, rating, done, quests, ref (natija oynasi uchun)
     chatOff: !!store.get("chatOff"),
@@ -459,7 +465,7 @@
   // ---------- darhol ochilish ----------
   // Oxirgi ko'rilgan bosh sahifa telefonda saqlanadi va ilova ochilishi bilan chiziladi, server javobi kutilmaydi.
   // Faqat ko'rsatish uchun: javob kelgach hammasi yangilanadi, har bir amalni esa server tekshiradi.
-  const ON_HOME = ["welcome", "wallet", "balance", "shop", "profile", "xp", "friends", "ref_progress", "friend_reward", "quest_done", "task_done"];
+  const ON_HOME = ["welcome", "wallet", "balance", "shop", "profile", "xp", "friends", "ref_progress", "friend_reward", "quest_done", "task_done", "battle", "battle_win", "battle_prize"];
   const owner = () => String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || query.get("dev") || "");
   let saveTimer = 0;
   function remember() {
@@ -467,7 +473,7 @@
     saveTimer = setTimeout(() => {
       if (!S.live || !S.me || !S.wallet) return;
       const f = S.friends || (store.get("home") || {}).friends;
-      store.set("home", { build: BUILD, owner: owner(), me: S.me, wallet: S.wallet, profile: S.profile, admin: S.admin, ref: S.ref, friends: f && Object.assign({}, f, { list: f.list.slice(0, 30) }) });
+      store.set("home", { build: BUILD, owner: owner(), me: S.me, wallet: S.wallet, profile: S.profile, admin: S.admin, ref: S.ref, battle: S.battle || null, friends: f && Object.assign({}, f, { list: f.list.slice(0, 30) }) });
     }, 1000);
   }
   function recall() {
@@ -475,14 +481,15 @@
     // Havola bilan kirgan yoki o'yiniga qaytayotgan odam bosh sahifaga emas, stolga boradi.
     if (!h || !h.me || !h.wallet || typeof h.wallet.balance !== "number" || h.build !== BUILD || h.owner !== owner() || store.get("table")
       || startParam() || ["join", "tour", "go"].some((k) => query.get(k))) return;
-    const f = h.friends;
+    const f = h.friends, b = h.battle;
+    if (b && Date.now() < b.at + (b.finished ? 86400 : b.ends_in_s) * 1000) S.battle = b;
     Object.assign(S, { me: h.me, wallet: h.wallet, profile: h.profile, admin: h.admin, ref: h.ref, friends: f && Date.now() < f.at + f.week_left_s * 1000 ? f : null });
     try {
       applySkins();
       render();
       setTimeout(render, 2600); // hali ulanmagan bo'lsa yozuv chiqadi
     } catch {
-      Object.assign(S, { me: null, wallet: null, profile: null, admin: null, ref: null, friends: null });
+      Object.assign(S, { me: null, wallet: null, profile: null, admin: null, ref: null, friends: null, battle: undefined });
       store.del("home");
     }
   }
@@ -504,6 +511,10 @@
     lobbyTick++;
     if (S.table || document.hidden || !S.live) return;
     if ((S.screen === "open" && S.lobbyTab !== "tours") || (S.screen === "home" && lobbyTick % 4 === 0)) send({ type: "open_tables" });
+    // Jang ekrani ochiq turganda ochkolar jonli yangilanadi, unutib qoldirilganda esa besh daqiqadan keyin to'xtaydi.
+    // Muddat o'tgan bo'lsa natija so'raladi (server jangni yarim daqiqa ichida yopadi).
+    const btOver = btLive() && Date.now() > S.battle.at + S.battle.ends_in_s * 1000 + 3000;
+    if (btLive() && lobbyTick % 5 === 0 && (btOver || (S.screen === "battle" && Date.now() - S.btAt < 300000))) send({ type: "battle" });
   }, 4000);
 
   document.addEventListener("visibilitychange", () => {
@@ -538,12 +549,14 @@
   // Ochiq ekran ma'lumotini (qayta) so'rash.
   function refresh() {
     const q = { open: [{ type: "open_tables" }, { type: "league", game: S.leagueGame }], tasks: [{ type: "tasks" }], league: [{ type: "league", game: S.leagueGame }],
-      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }] }[S.screen];
-    (q || [{ type: "open_tables" }, { type: "friends" }]).forEach(send);
+      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }], battle: [{ type: "battle" }] }[S.screen];
+    (q || [{ type: "open_tables" }, { type: "friends" }].concat(S.battle ? [{ type: "battle" }] : [])).forEach(send);
   }
   function go(screen) {
     S.screen = screen;
     S.modal = null;
+    if (screen === "battle") { S.btAt = Date.now(); S.btSel = null; }
+    askRegion();
     refresh();
     render();
   }
@@ -576,11 +589,16 @@
           if (S.holdWait) send({ type: "join_table", code: hold });
         }
         send({ type: "shop" });
+        const battle = first && !tour && (m.battle || query.get("go") === "viloyat");
+        // Birinchi marta kirgan: kim chaqirgani va qaysi o'yin (taklif havolasida darhol stol ochiladi,
+        // jang havolasida esa avval viloyat tanlanadi).
+        const hello = m.new && !join && !tour;
+        S.fresh = !!(hello && battle);
         if (tour) openTour(tour);
+        else if (battle) go("battle");
         else if (first && (query.get("go") === "friends" || startParam() === "friends")) go("friends");
         else refresh();
-        // Birinchi marta kirgan: kim chaqirgani va qaysi o'yin (taklif havolasida darhol stol ochiladi).
-        if (m.new && !join && !tour) S.modal = { kind: "hello" };
+        if (hello && !battle) S.modal = { kind: "hello" };
         // Kirishni kutib turgan tugmalar. Uzoq kutilgani bajarilmaydi: odam allaqachon boshqa ishda.
         S.opening = 0;
         if (first) setTimeout(checkIcon, 2500);
@@ -658,7 +676,7 @@
         sfx("coin");
         render();
         break;
-      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); render(); break;
+      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); askRegion(); render(); break;
       case "profile": S.profile = m.profile; applySkins(); render(); break;
       case "xp":
         S.profile = Object.assign({}, S.profile || {}, m.gain.profile);
@@ -699,6 +717,22 @@
         render();
         break;
       }
+      case "battle": onBattle(m.battle); break;
+      case "battle_win":
+        S.after.battle = m;
+        if (m.region && S.battle && S.battle.me) S.battle.me.wins = m.wins;
+        render();
+        break;
+      case "battle_prize":
+        setBalance(m.balance);
+        sfx("win");
+        haptic("success");
+        banner({ ico: rgIcon(m.region), title: t("bt_won", { r: rg(m.region) }), sub: `${coin(m.reward, "", true)}${m.top ? ` · ${esc(itemName("back:toj"))}` : ""}`, act: S.table ? null : ["battle", "", t("bt_results")], ms: 9000 });
+        if (window.FX && !S.table) { FX.confetti(120); FX.coins($banner, $app.querySelector("[data-bal]"), 18); }
+        if (m.top) send({ type: "shop" });
+        send({ type: "battle" });
+        render();
+        break;
       case "friend_call": onFriendCall(m); break;
       case "called":
         S.called[m.player] = m.how;
@@ -755,10 +789,10 @@
   }
 
   let bannerTimer = 0;
-  // Do'stdan xabar: yuz, gap va bitta tugma, tepadan tushadi. sub: tayyor HTML.
+  // Do'stdan xabar: yuz (yoki tayyor belgi `ico`), gap va bitta tugma, tepadan tushadi. sub: tayyor HTML.
   function banner(o) {
     if (S.table && S.table.stage === "playing" && !o.act) { toast(o.title); return; } // o'yin ustini yopmaydi
-    $banner.innerHTML = `${o.pic ? Big(o.pic) : face(o.who)}<div class="grow"><b class="cut">${esc(o.title)}</b><small>${o.sub}</small></div>
+    $banner.innerHTML = `${o.ico || (o.pic ? Big(o.pic) : face(o.who))}<div class="grow"><b class="cut">${esc(o.title)}</b><small>${o.sub}</small></div>
       ${o.act ? `<button class="btn slim green" data-act="${o.act[0]}" data-v="${esc(o.act[1])}">${esc(o.act[2])}</button>` : ""}`;
     $banner.className = "show";
     placeBanner();
@@ -835,10 +869,10 @@
   function appLink(kind, id) {
     const { bot, app } = S.config;
     const me = S.me ? S.me.id : "";
-    const v = kind === "ref" ? `ref_${me}` : `${kind}_${id}_${me}`;
+    const v = id ? `${kind}_${id}_${me}` : `${kind}_${me}`; // id yo'q: umumiy taklif (ref) yoki viloyatlar jangi
     if (bot && app) return `https://t.me/${bot}/${app}?startapp=${v}`;
     if (bot) return `https://t.me/${bot}?start=${v}`;
-    return `${location.origin}${location.pathname}?${kind === "ref" ? "" : `${kind}=${id}&`}ref=${me}`;
+    return `${location.origin}${location.pathname}?${id ? `${kind}=${id}&` : kind === "ref" ? "" : `go=${kind}&`}ref=${me}`;
   }
   const tourName = (tr, id) => { const p = tr.players.find((x) => x.id === id); return p ? p.name : t("tour_tbd"); };
   function myMatch(tr) {
@@ -956,6 +990,7 @@
       return;
     }
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
+    S.btWait = null;
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
     if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
@@ -1160,6 +1195,7 @@
       S.taught = 0;
       if (S.modal && S.modal.kind !== "tourmatch") S.modal = null;
       hideBanner();
+      if (toastTimer && !$toast.classList.contains("err")) nextToast(); // oldingi ekranning xabari raqibni to'smasin
     }
     S.table = tbl;
     S.shownAt = performance.now();
@@ -1209,14 +1245,26 @@
     if (mine && window.FX) FX.nudge($app.querySelectorAll("[data-hand] .card:not(.sel)"));
   }
 
+  // Yakuniy o'rinlar, birinchisidan boshlab: [stol o'rni, joyi]. O'yin tugaguncha chiqib ketgan yutmaydi, garchi
+  // o'rnidagi bot birinchi bo'lsa ham: u oxirida turadi, qolganlar bir pog'ona ko'tariladi (serverda outcome() ham shunday).
+  function places(tbl) {
+    const g = buraView(tbl), v = durakView(tbl), quit = tbl.quit || [], out = [];
+    const all = tbl.seats.map((_, i) => i);
+    const groups = g ? (g.standings || []).map((x) => x.seats) : !v ? [] : v.loser == null ? [all] : [all.filter((i) => i !== v.loser), [v.loser]];
+    let place = 1;
+    for (const x of groups.map((grp) => grp.filter((i) => !quit.includes(i))).concat([quit])) {
+      for (const i of x) out.push([i, place]);
+      place += x.length;
+    }
+    return groups.length ? out : [];
+  }
   // Men uchun yakun: "win", "share" (Burada 2–3-o'rin, bankdan ulush), "draw" yoki "lose".
   function outcome(tbl) {
     if (tbl.you == null) return "lose";
     const v = durakView(tbl);
-    if (v) return v.loser == null ? "draw" : v.loser === tbl.you ? "lose" : "win";
-    const st = (buraView(tbl) || {}).standings || [];
-    const mine = st.find((x) => x.seats.includes(tbl.you));
-    if (mine && mine.place === 1) return "win";
+    if (v && v.loser == null) return "draw";
+    const mine = places(tbl).find((x) => x[0] === tbl.you);
+    if (mine && mine[1] === 1) return "win";
     return tbl.result && tbl.result[tbl.you] > 0 ? "share" : "lose";
   }
   // O'yin tugadi (oxirgi qo'l ko'rsatilib bo'lgach): natija oynasi, g'alaba ohangi va konfetti.
@@ -1259,7 +1307,8 @@
   // Uzun ism kesilib qolmasin: eni shu shriftning o'zida o'lchanadi (`--em`), CSS harfni joyga qarab biroz kichraytiradi.
   const ems = new Map();
   let ruler = null;
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ems.clear());
+  // Shrift ism chizilgandan keyin yetib kelsa eni boshqacha chiqadi: qayta o'lchanadi (yozuv kesilib qolmasin).
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { ems.clear(); render(); });
   const sized = (name) => {
     if (!ems.has(name)) {
       if (!ruler) {
@@ -1394,7 +1443,7 @@
     const tbl = S.table;
     if (tbl && tbl.stage === "waiting") return ["wait:" + tbl.code, waitingRoom(tbl)];
     if (tbl) return ["game:" + tbl.code, gameScreen(tbl)];
-    const f = { open: lobbyScreen, create: createScreen, shop: shopScreen, tasks: tasksScreen, league: leagueScreen, tours: toursScreen, tour: tourScreen, friends: friendsScreen, admin: S.admin && adminScreen }[S.screen];
+    const f = { open: lobbyScreen, create: createScreen, shop: shopScreen, tasks: tasksScreen, league: leagueScreen, tours: toursScreen, tour: tourScreen, friends: friendsScreen, battle: battleScreen, admin: S.admin && adminScreen }[S.screen];
     return f ? [S.screen, f()] : ["home", homeScreen()];
   }
   const netbar = () => {
@@ -1563,7 +1612,7 @@
         <div class="end">${balChip()}<button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="home-mid"><div class="hero">
-        <div class="brand-row">${S.ref && !side ? refBox() : `<div class="brand">${ART.logo(LOGO)}</div>`}<div class="gamesw" role="group">${sw("bura")}${sw("durak")}</div></div>
+        <div class="brand-row">${S.battle ? battleBox() : S.ref && !side ? refBox() : `<div class="brand">${ART.logo(LOGO)}</div>`}<div class="gamesw" role="group">${sw("bura")}${sw("durak")}</div></div>
         <div class="modes">
           <button class="mode m-bot shine" data-act="play-bot"><span class="fan">${fan}</span><b>${esc(t("m_bot"))}</b><small>${esc(t("m_free"))}</small>${tune("bot", `${ART.icon("user")}${seats}`)}</button>
           <button class="mode m-net" data-act="open-list">${hosts}<b>${esc(t("online"))}</b><small>${open.length ? `<i class="live"></i>${esc(t("m_open", { n: open.length }))}` : S.online >= 5 ? `<i class="live"></i>${esc(t("m_people", { n: fmt(S.online) }))}` : esc(t("m_net"))}</small></button>
@@ -1615,6 +1664,130 @@
           <div class="sec">${esc(t("fr_steps"))}<small>${esc(t("fr_n", { n: f.invited }))}</small></div><div class="steps">${steps}</div></div>
           <div class="col-foot"><button class="btn green big shine" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div></div>
         <div class="panel col w2"><div class="scroll"><div class="sec">${esc(t("fr_week"))}<small>${esc(t("left", { t: span(Math.max(0, f.week_left_s - Math.floor((Date.now() - f.at) / 1000))) }))}</small></div>${list}</div></div></div></div>`;
+  }
+
+  // ---------- viloyatlar jangi ----------
+  // Har g'alaba o'yinchi tanlagan viloyatga bitta ochko. Hamma hisob serverda (battle.rs), bu yerda faqat ko'rsatiladi.
+  const PAIR_DAILY = 5; // bir raqib bilan kuniga hisobga o'tadigan o'yinlar (battle.rs PAIR_DAILY)
+  const rg = (id) => t("rg_" + id);
+  const rgIcon = (id) => `<i class="rg-i">${ART.region(id)}</i>`;
+  const rgName = (id) => { const n = rg(id); return `<i${sized(n)}>${esc(n)}</i>`; };
+  const btLive = () => !!S.battle && !S.battle.finished;
+  // Viloyatning o'rni; ochkosi bo'lmasa 0.
+  const btPlace = (id) => { const i = S.battle.regions.findIndex((x) => x.id === id); return i >= 0 && S.battle.regions[i].wins ? i + 1 : 0; };
+  function btLeft() {
+    const s = Math.max(0, S.battle.ends_in_s - Math.floor((Date.now() - S.battle.at) / 1000));
+    return s > 86400 ? t("days_n", { n: Math.ceil(s / 86400) }) : span(s);
+  }
+  function onBattle(b) {
+    if (b && b.finished && !b.winner) b = null; // hech kim ochko olmagan jangning natijasi ham yo'q
+    if (b) b.at = Date.now();
+    S.battle = b;
+    const wait = S.btWait;
+    S.btWait = null;
+    if (wait && b && b.me && b.me.region === wait) {
+      toast(t("bt_moved", { r: rg(wait) }));
+      haptic("success");
+      sfx("spark");
+      if (window.FX) FX.confetti(70);
+      S.btSel = null;
+      if (S.modal && S.modal.kind === "region") S.modal = S.modal.prev || null;
+      if (S.after.battle && !S.after.battle.region) S.after.battle = { region: wait, picked: true };
+      if (S.fresh && !S.table) { S.fresh = false; S.modal = { kind: "hello" }; }
+    }
+    askRegion();
+    render();
+  }
+  // Bosh sahifada bir marta so'raladi: qaysi viloyat uchun o'ynaysiz. Yangi kelgan odamdan birinchi o'yinidan keyin.
+  function askRegion() {
+    if (S.table || S.pendingJoin || S.modal || S.screen !== "home") return;
+    if (S.fresh) { S.fresh = false; S.modal = { kind: "hello" }; return; }
+    const b = S.battle;
+    if (!btLive() || !S.live || b.me || store.get("btAsk") === b.id || !(store.get("games") || (S.profile && S.profile.xp > 0))) return;
+    store.set("btAsk", b.id);
+    pickRegion();
+  }
+  function pickRegion() {
+    S.btSel = (S.battle && S.battle.last) || null;
+    S.modal = { kind: "region", prev: S.modal };
+  }
+  // Bosh sahifadagi banner: tanlanmagan bo'lsa chaqiriq, tanlangan bo'lsa viloyatimning o'rni, tugaganda g'olib.
+  function battleBox() {
+    const b = S.battle, r = b.winner || (b.me && b.me.region), place = r && btPlace(r);
+    const sub = b.winner ? t("bt_winner", { r: rg(r) }) : r ? rg(r) + (place ? " · " + t("bt_place", { n: place }) : "") : t("bt_pick");
+    return `<button class="btbox shine" data-act="battle"><i class="pic ${r ? "" : "wig"}">${r ? ART.region(r) : ART.big("swords")}</i>
+      <span class="grow"><b>${esc(t("battle"))}</b><small class="cut">${esc(sub)}</small></span><span class="bt-time">${esc(b.finished ? t("bt_results") : btLeft())}</span></button>`;
+  }
+  const joinBtn = (r) => `<button class="btn green big ${r ? "shine" : ""}" data-act="bt-join" ${r && !S.btWait ? "" : "disabled"}>${r ? `${rgIcon(r)}<span class="cut">${esc(t("bt_join", { r: rg(r) }))}</span>` : esc(t("bt_pick"))}</button>`;
+  const regionGrid = () => `<div class="rgrid">${Object.keys(ART.MAP).sort((x, y) => rg(x).localeCompare(rg(y), lang)).map((k) => `<button class="${k === S.btSel ? "on" : ""}" data-key="p${k}" data-act="bt-pick" data-v="${k}" aria-pressed="${k === S.btSel}">${rgIcon(k)}<b class="grow cut fitc">${rgName(k)}</b></button>`).join("")}</div>`;
+  function regionSheet() {
+    return `<h2>${esc(t("bt_pick"))}</h2><div class="center small bt-sub">${esc(t("bt_sub"))}</div><div class="body">${regionGrid()}</div>
+      <div class="btns"><button class="btn ghost big" data-act="ask-no">${esc(t("bt_later"))}</button>${joinBtn(S.btSel)}</div>`;
+  }
+  // Xarita: rang — viloyatning kuchi (yetakchi oltin, ochkosizi to'q), bayroqcha — qaysi viloyatligi.
+  const HEAT = ["#6b5233", "#8f6a2c", "#b38427", "#d9a229", "#ffc93c"];
+  function battleMap(b, cur) {
+    const M = ART.MAP, keys = Object.keys(M), max = b.regions[0].wins, mine = b.me && b.me.region;
+    const won = {};
+    for (const x of b.regions) won[x.id] = x.wins;
+    const heat = (w) => HEAT[!w ? 0 : w === max ? 4 : 1 + Math.min(2, Math.floor((w / max) * 3))];
+    const line = (cls, k) => `<path class="ol ${cls}" d="${M[k].d}"/>`;
+    const land = `<svg viewBox="0 0 1000 655" aria-hidden="true"><g class="under" transform="translate(0 11)">${keys.map((k) => `<path d="${M[k].d}"/>`).join("")}</g>
+      ${keys.map((k) => `<path class="rgn" data-key="r${k}" data-act="bt-pick" data-v="${k}" fill="${heat(won[k])}" d="${M[k].d}"/>`).join("")}
+      ${mine ? line("mine", mine) : ""}${cur && cur !== mine ? line("cur", cur) : ""}
+      ${keys.filter((k) => M[k].at).map((k) => `<path class="ln" d="M${M[k].at.join(" ")}L${M[k].c.join(" ")}"/>`).join("")}</svg>`;
+    const flags = keys.map((k) => {
+      const [x, y] = M[k].at || M[k].c, place = btPlace(k);
+      return `<button class="mk ${k === cur ? "on" : ""} ${place === 1 ? "lead" : ""}" data-key="m${k}" data-act="bt-pick" data-v="${k}" style="left:${(x / 10).toFixed(1)}%;top:${(y / 6.55).toFixed(1)}%" aria-label="${esc(rg(k))}">${ART.region(k)}${place === 1 ? `<i class="crown">${ART.big("crown")}</i>` : place && place <= 3 ? `<span class="medal m${place}">${place}</span>` : ""}</button>`;
+    }).join("");
+    const c = cur && b.regions.find((x) => x.id === cur), place = c && btPlace(cur);
+    const info = c ? `<div class="bt-info">${rgIcon(cur)}<span><b>${esc(rg(cur))}</b><small>${place ? `${esc(t("bt_place", { n: place }))} · ` : ""}${esc(t("bt_wins", { n: fmt(c.wins) }))}</small><small>${esc(t("bt_people", { n: fmt(c.players) }))}</small></span></div>` : "";
+    const prize = `<div class="bt-prize"><div><b>TOP ${b.top_n}</b>${coinShort(b.top_prize)}<i class="bk" style="background-image:${ART.backThumb("toj")}"></i></div>${b.all_prize ? `<div><b>${esc(t("bt_others"))}</b>${coinShort(b.all_prize)}</div>` : ""}</div>`;
+    return `<div class="bt-map"><div class="bt-in">${land}${flags}</div>${info}${prize}</div>`;
+  }
+  function battleScreen() {
+    const b = S.battle;
+    const top = head(t("battle"), { bal: false, extra: `${btLive() ? `<span class="bt-time">${esc(KXV.V.iw < 660 ? btLeft() : t("left", { t: btLeft() }))}</span>` : ""}<button class="rbtn" data-act="bt-help" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` });
+    if (!b) return `<div class="page">${top}${b === undefined ? spin() : `<div class="empty"><i class="art">${ART.big("swords")}</i>${esc(t("bt_none"))}</div>`}</div>`;
+    const me = b.me, first = b.regions[0];
+    const cur = S.btSel || b.winner || (me && me.region) || (first.wins ? first.id : null);
+    const pick = !me && !b.finished; // tanlash paytida ro'yxat muhimroq: tor ekranda unga ko'proq joy
+    let side;
+    if (pick) side = `<div class="bt-h"><b>${esc(t("bt_pick"))}</b><small class="bt-sub">${esc(t("bt_sub"))}</small></div><div class="scroll">${regionGrid()}</div><div class="col-foot">${joinBtn(S.btSel)}</div>`;
+    else {
+      const tab = S.btTab, tb = (k, label) => `<button class="${tab === k ? "on" : ""}" data-act="bt-tab" data-v="${k}">${esc(label)}</button>`;
+      const win = b.winner ? `<div class="mybest">${rgIcon(b.winner)}<span class="grow"><b>${esc(t("bt_winner", { r: rg(b.winner) }))}</b></span>${Big("trophy")}</div>` : "";
+      // Hali ochkom bo'lmasa boshqa viloyatni belgilab unga o'tsa bo'ladi.
+      const move = me && !b.finished && !me.wins && S.btSel && S.btSel !== me.region;
+      const foot = b.finished ? "" : `<div class="col-foot">${move ? joinBtn(S.btSel) : `<div class="btns"><button class="btn green big shine" data-act="open-list">${esc(t("play"))}</button><button class="btn gold big bt-call" data-act="bt-share">${I("share")}<span>${esc(t("bt_call"))}</span></button></div>`}</div>`;
+      side = `<div class="tabs">${tb("regions", t("bt_regions"))}${tb("fighters", t("bt_fighters"))}</div><div class="scroll" data-key="${tab}">${win}${tab === "fighters" ? fighters(b) : regionRows(b, cur)}</div>${foot}`;
+    }
+    return `<div class="page fit bt">${top}<div class="cols"><div class="panel col ${pick && KXV.V.iw < 700 ? "" : "w2"}">${battleMap(b, cur)}</div><div class="panel col">${side}</div></div></div>`;
+  }
+  function regionRows(b, cur) {
+    return b.regions.map((x, i) => `<button class="row rgr ${b.me && x.id === b.me.region ? "self" : ""} ${x.id === cur ? "cur" : ""}" data-key="g${x.id}" data-act="bt-pick" data-v="${x.id}">${x.wins ? rankMark(i + 1) : `<span class="rk">–</span>`}${rgIcon(x.id)}<b class="grow cut fitc">${rgName(x.id)}</b><span class="val">${fmt(x.wins)}</span></button>`).join("");
+  }
+  // Viloyatimning eng kuchlilari (tugagan jangda g'olib viloyatniki) va TOP 5 gacha yo'lim.
+  function fighters(b) {
+    const me = b.me, own = me && b.top_of === me.region, fifth = own && b.top[b.top_n - 1];
+    const goal = Math.max(b.min_wins, fifth ? fifth.wins + 1 : 0);
+    const inTop = me && me.place && me.place <= b.top_n && me.wins >= b.min_wins;
+    const card = me && !b.finished ? `<div class="mybest"><span class="grow"><b>${esc(t("bt_wins", { n: me.wins }))}</b><small class="small">${esc(inTop ? t("bt_in_top", { m: b.top_n }) : t("bt_need", { m: b.top_n, n: Math.max(1, goal - me.wins) }))}</small>${inTop ? "" : bar(Math.min(1, me.wins / goal), `${me.wins}/${goal}`, "gold")}</span>${me.place ? rankMark(me.place) : ""}</div>` : "";
+    const rows = b.top.map((x, i) => `<div class="row ${x.id === S.me.id ? "self" : ""}" data-key="w${x.id}">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc">${rowName(x.id === S.me.id ? t("you") : x.name, 18)}</b><span class="val">${x.wins}</span></div>${i === b.top_n - 1 && b.top.length > b.top_n ? `<div class="bt-line" data-key="line">TOP ${b.top_n}</div>` : ""}`).join("");
+    return card + (rows || `<div class="empty">${esc(t("bt_empty"))}</div>`);
+  }
+  // Ega: jangni boshlash yoki to'xtatish va Instagram uchun havola.
+  function adminBattle() {
+    const b = S.battle, link = S.config.bot ? `https://t.me/${S.config.bot}?start=viloyat` : "";
+    const share = link ? `<div class="box"><div class="lbl">${esc(t("adm_bt_link"))}</div><button class="row" data-act="copy-text" data-v="${esc(link)}"><b class="grow cut">${esc(link)}</b>${I("copy")}</button></div>` : "";
+    if (btLive()) {
+      const n = b.regions.reduce((a, x) => a + x.players, 0), w = b.regions.reduce((a, x) => a + x.wins, 0);
+      return `<div class="row fw">${Big("swords")}<div class="grow"><b>${esc(t("left", { t: btLeft() }))}</b><small>${esc(t("adm_bt_sum", { n: fmt(n), w: fmt(w) }))} · TOP ${b.top_n}: ${coinShort(b.top_prize)} · ${esc(t("bt_others"))}: ${coinShort(b.all_prize)}</small></div>
+        <button class="btn slim red" data-act="bt-stop">${esc(t("adm_bt_stop"))}</button></div>${share}`;
+    }
+    return `<div class="box"><div class="lbl">${esc(t("adm_bt_days"))}</div>${seg("bt_days", [3, 7, 15, 30], S.btDays, (n) => t("days_n", { n }), null, "bt-days")}
+      <div class="row2"><div class="field"><div class="lbl">${esc(t("adm_bt_top"))}</div>${input("btop", "100000", "number")}</div><div class="field"><div class="lbl">${esc(t("adm_bt_all"))}</div>${input("ball", "10000", "number")}</div></div>
+      <button class="btn green big" data-act="bt-start">${esc(t("adm_bt_go"))}</button></div>${share}`;
   }
 
   // ---------- onlayn zal ----------
@@ -1736,8 +1909,8 @@
 
   function adminScreen() {
     const p = S.panel;
-    const mid = `<div class="mid"><div class="tabs" role="tablist">${["stats", "admins", "channels"].map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
-    const body = !p ? spin() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : adminChannels(p.channels);
+    const mid = `<div class="mid"><div class="tabs" role="tablist">${["stats", "admins", "channels"].concat(p && p.role === "owner" ? "battle" : []).map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
+    const body = !p ? spin() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : S.adminTab === "battle" ? adminBattle() : adminChannels(p.channels);
     return `<div class="page">${head("", { mid, bal: false, extra: `<button class="rbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>` })}
       <div class="cols"><div class="panel col"><div class="scroll">${body}</div></div></div></div>`;
   }
@@ -2341,12 +2514,14 @@
     const table = kind === "table" ? cur.id : p.table, back = kind === "back" ? cur.id : p.back;
     const bg = `style="background-image:${ART.backUrl(skinId(back))},${ART.backThumb(skinId(back))}"`;
     const deck = kind === "back" ? `<i class="card back" ${bg}></i>`.repeat(4) : `<i class="card back" ${bg}></i>`.repeat(2) + ["KS", "AH"].map((c) => `<i class="card${noImg(c)}">${cardImg(c)}</i>`).join("");
+    // Sotilmaydigan bezak qayerdan olinadi: amal, belgi va izoh.
+    const step = ((S.friends && S.friends.steps) || []).find((x) => x.item === cur.id);
+    const from = { "back:tun": ["daily", "gift", t("how_daily")], "back:toj": ["battle", "swords", t("how_battle")] }[cur.id] || ["friends", "friends", t("how_friends", { n: step ? step.n : 20 })];
     const btn = cur.id === eq ? `<span class="btn ghost">${I("check")}${esc(t("equipped"))}</span>`
       : cur.owned ? `<button class="btn green" data-act="equip" data-v="${cur.id}">${esc(t("equip"))}</button>`
       : cur.price ? `<button class="btn gold" data-act="buy" data-v="${cur.id}"><i class="coin"></i>${fmt(cur.price)}</button>`
-      : `<button class="btn" data-act="${cur.id === "back:tun" ? "daily" : "friends"}">${Big(cur.id === "back:tun" ? "gift" : "friends")}${esc(t("reward_only"))}</button>`;
-    const step = ((S.friends && S.friends.steps) || []).find((x) => x.item === cur.id);
-    const how = cur.owned || cur.price ? "" : cur.id === "back:tun" ? t("how_daily") : t("how_friends", { n: step ? step.n : 20 });
+      : `<button class="btn" data-act="${from[0]}">${Big(from[1])}${esc(t("reward_only"))}</button>`;
+    const how = cur.owned || cur.price ? "" : from[2];
     const grid = items.map((x) => `<button class="sitem ${x === cur ? "on" : ""}" data-key="i${x.id}" data-act="try" data-v="${x.id}">
         <i class="pv" style="background-image:${kind === "table" ? ART.tableThumb(skinId(x.id)) : ART.backThumb(skinId(x.id))}"></i>${esc(itemName(x.id))}
         ${x.id === eq ? `<span class="eq">${ART.icon("check")}</span>` : ""}${x.owned ? "" : x.price ? coinShort(x.price, x.price > balance() ? "poor" : "") : `<span class="own">${esc(t("reward_only"))}</span>`}</button>`).join("");
@@ -2375,7 +2550,8 @@
       case "player": return { cls: "pcardv", back: "clear", html: playerSheet(m) };
       case "profile": return { cls: "pcardv", html: profileSheet() };
       case "hello": return { x: false, lock: true, html: helloSheet() };
-      case "info": return { html: `<h2>${esc(m.title)}</h2><div class="body"><div class="txt">${esc(m.text)}</div></div>` };
+      case "region": return { cls: "wide", x: false, html: regionSheet() };
+      case "info": return { cls: m.wide ? "wide" : "", html: `<h2>${esc(m.title)}</h2><div class="body"><div class="txt">${esc(m.text)}</div></div>` };
       default: return { html: "" };
     }
   }
@@ -2530,8 +2706,7 @@
     if (!tbl) return "";
     const end = outcome(tbl), you = tbl.you, a = S.after;
     const g = buraView(tbl), v = durakView(tbl);
-    const order = g ? (g.standings || []).flatMap((x) => x.seats.map((i) => [i, x.place]))
-      : v ? tbl.seats.map((_, i) => [i, i === v.loser ? 2 : 1]).sort((x, y) => x[1] - y[1]) : [];
+    const order = places(tbl), quit = tbl.quit || [];
     const mine = order.find((x) => x[0] === you);
     const title = !mine ? t("result_title")
       : v ? t({ win: "you_not_durak", lose: "you_lost_durak", draw: "draw" }[end])
@@ -2540,7 +2715,7 @@
     const rows = order.map(([i, place]) => {
       const s = tbl.seats[i], d = tbl.result && tbl.result[i], name = s && (i === you ? t("you") : nick(s.name, 14));
       return s ? `<div class="st ${i === you ? "self" : ""}" data-key="r${i}">${v ? "" : rankMark(place)}${face(s, "xs")}<span class="grow cut fitc"><i${sized(name)}>${esc(name)}</i></span>
-        ${g ? `<span class="badge ${g.penalties[i] >= tbl.penalty_limit ? "red" : ""}">${g.penalties[i]}/${tbl.penalty_limit}</span>` : place === 2 ? `<span class="badge red">${esc(t("durak"))}</span>` : `<span class="badge green">✓</span>`}
+        ${quit.includes(i) ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : g ? `<span class="badge ${g.penalties[i] >= tbl.penalty_limit ? "red" : ""}">${g.penalties[i]}/${tbl.penalty_limit}</span>` : place > 1 ? `<span class="badge red">${esc(t("durak"))}</span>` : `<span class="badge green">✓</span>`}
         ${d ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${short(Math.abs(d))}</span>` : ""}</div>` : "";
     }).join("");
 
@@ -2556,6 +2731,13 @@
     if (a.xp) fact(ART.big("bolt"), `<b>+${a.xp.gained}</b>XP`);
     if (a.xp && a.xp.level_up) fact(ART.big("crown"), `${esc(t("lvl", { n: a.xp.profile.level }))}<b>+${short(a.xp.level_up)}</b>`, "up");
     if (a.rating && a.rating.new !== a.rating.old) { const d = a.rating.new - a.rating.old; fact(ART.leagueBadge(a.rating.league), `${a.rating.new}<b>${d > 0 ? "+" : "−"}${Math.abs(d)}</b>`, d > 0 ? "up" : "down"); }
+    if (a.battle) {
+      const r = a.battle.region, pic = r ? ART.region(r) : ART.big("swords");
+      if (!r) facts.push(`<span class="fact" data-key="bt">${pic}${esc(t("battle"))}<button class="btn slim green" data-act="bt-choose">${esc(t("bt_choose"))}</button></span>`);
+      else if (a.battle.picked) fact(pic, esc(rg(r)) + I("check"), "up");
+      else if (a.battle.counted) fact(pic, `${esc(rg(r))}<b>+1</b>${a.battle.place ? esc(t("bt_place", { n: a.battle.place })) : ""}`, "up");
+      else fact(pic, esc(t("bt_limit", { n: PAIR_DAILY })));
+    }
     if (a.done && a.done.streak > 1) fact(ART.big("fire"), `${esc(t("streak"))}<b>${a.done.streak}</b>`);
     if (a.done && a.done.points && friendList().length) fact(ART.big("friends"), `${esc(t("week"))}<b>+${a.done.points}</b>`);
     if (a.ref) { if (a.ref.balance != null) fact(ART.big("gift"), `${esc(t("fr_gift"))}<b>+${short(a.ref.reward)}</b>`, "up"); else fact(ART.big("gift"), `${esc(t("fr_gift"))}<b>${a.ref.games}/${a.ref.goal}</b>`); }
@@ -2600,7 +2782,7 @@
     } catch { /* eski versiya */ }
   }
   function onBack() {
-    if (S.modal && S.modal.kind === "ask") { handlers["ask-no"](); return; }
+    if (S.modal && ["ask", "region"].includes(S.modal.kind)) { handlers["ask-no"](); return; }
     if (S.modal && !["result", "hello"].includes(S.modal.kind)) { S.modal = null; render(); return; }
     if (S.chatOpen) { S.chatOpen = false; render(); return; }
     if (S.table) { handlers.leave(); return; }
@@ -2678,6 +2860,28 @@
     rules() { S.modal = { kind: "rules" }; render(); },
     "rules-game"(v) { S.modal = { kind: "rules", game: v }; render(); },
     "rules-more"() { S.modal = Object.assign({}, S.modal, { more: true }); render(); },
+
+    // ---------- viloyatlar jangi ----------
+    battle() { hideBanner(); go("battle"); },
+    "bt-tab"(v) { S.btTab = v; render(); },
+    "bt-pick"(v) { S.btSel = v; haptic("select"); render(); },
+    "bt-choose"() { pickRegion(); haptic("light"); render(); },
+    "bt-join"() {
+      if (!S.btSel || S.btWait) return;
+      S.btWait = S.btSel;
+      if (!send({ type: "battle_join", region: S.btSel })) { S.btWait = null; toast(t("offline"), true); }
+      haptic("light");
+      render();
+    },
+    "bt-help"() {
+      const b = S.battle || { top_n: 5, min_wins: 10, top_prize: 100000, all_prize: 10000 };
+      S.modal = { kind: "info", wide: true, title: t("battle"), text: t("bt_rules", { p: PAIR_DAILY, m: b.top_n, w: b.min_wins, a: fmt(b.top_prize), b: fmt(b.all_prize) }) };
+      render();
+    },
+    "bt-share"() {
+      const me = S.battle && S.battle.me, text = me ? t("bt_share", { r: rg(me.region) }) : t("bt_share_any");
+      shareInvite({ battle: true, title: t("bt_share_title"), text, button: t("bt_share_btn"), pic: "viloyat" }, () => shareLink(appLink("viloyat"), text));
+    },
 
     // ---------- do'stlar ----------
     // Umumiy taklif: havolamda mening raqamim bor, kelgan do'st shu orqali bog'lanadi.
@@ -2757,7 +2961,7 @@
     leave() {
       if (S.table && S.table.stage === "playing") { S.modal = { kind: "leave" }; render(); } else handlers["leave-yes"]();
     },
-    "leave-yes"() { quitTable(); render(); },
+    "leave-yes"() { quitTable(); askRegion(); render(); },
     "leave-tasks"() { quitTable(); go("tasks"); },
     ready() { if (S.table) send({ type: "ready", code: S.table.code }); haptic("light"); },
     "must-recheck"() {
@@ -2851,7 +3055,15 @@
     "tour-back"(v) { quitTable(); openTour(v); },
 
     // ---------- admin ----------
-    "admin-tab"(v) { S.adminTab = v; render(); },
+    "admin-tab"(v) { S.adminTab = v; if (v === "battle") send({ type: "battle" }); render(); },
+    "bt-days"(v) { S.btDays = parseInt(v, 10); haptic("select"); render(); },
+    "bt-start"() {
+      const a = parseInt(S.form.btop, 10), b = parseInt(S.form.ball, 10), days = S.btDays;
+      if (![a, b].every((n) => n >= 0 && n <= 1e7)) { toast(t("adm_bt_bad"), true); return; }
+      ask({ title: t("adm_bt_go_q", { n: days }), html: esc(t("adm_bt_go_d", { a: fmt(a), b: fmt(b) })), yes: t("adm_bt_go"), cls: "green" }, () => send({ type: "admin_battle_start", days, top_prize: a, all_prize: b }));
+    },
+    "bt-stop"() { ask({ title: t("adm_bt_stop_q"), yes: t("adm_bt_stop"), cls: "red" }, () => send({ type: "admin_battle_stop" })); },
+    "copy-text"(v) { haptic("light"); copy(v); },
     "admin-find"() {
       const q = (S.form.q || "").trim();
       if (q) send({ type: "admin_find", query: q });
