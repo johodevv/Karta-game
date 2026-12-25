@@ -570,7 +570,7 @@ impl Bank {
                        (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
                        (select coalesce(sum(amount), 0) from ledger
                           where kind = 'fee' and created_at > now() - interval '1 day')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon'))::bigint,
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle'))::bigint,
                        (select count(*) from ledger where kind = 'task')::bigint,
                        (select count(*) from ledger where kind = 'task' and created_at > now() - interval '1 day')::bigint,
                        (select count(*) from referrals)::bigint,

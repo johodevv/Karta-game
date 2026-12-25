@@ -121,6 +121,7 @@ async fn main() {
         tokio::spawn(handover::take_over(Arc::clone(&registry), bank.clone()));
     }
     tokio::spawn(kartaxona_server::league::season_worker(bank.clone()));
+    tokio::spawn(kartaxona_server::battle::worker(Arc::clone(&state.social.battles)));
     if config.static_dir.is_some() {
         tokio::spawn(state.web_app_js.clone().keep_fresh(kartaxona_server::webjs::SOURCE.into()));
     }

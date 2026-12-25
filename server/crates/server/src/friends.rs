@@ -44,7 +44,7 @@ pub static REF_STEPS: [RefStep; 4] = [
 const MAX_FRIENDS: i64 = 50;
 
 /// Mini App havolasidagi qiymat: `join_AB12CD`, `join_AB12CD_15`, `tour_ABCD2345_15`, `ref_15`,
-/// `friends` (do'stlar ekrani).
+/// `viloyat_15` (viloyatlar jangi), `friends` (do'stlar ekrani).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Start {
     pub join: Option<String>,
@@ -53,6 +53,8 @@ pub struct Start {
     pub inviter: Option<i64>,
     /// Do'stlar ekrani ochilsin.
     pub friends: bool,
+    /// Viloyatlar jangi ekrani ochilsin.
+    pub battle: bool,
 }
 
 impl Start {
@@ -62,6 +64,7 @@ impl Start {
         match (&self.join, &self.tour, self.inviter) {
             (Some(code), _, _) => Some(format!("join_{code}{who}")),
             (None, Some(id), _) => Some(format!("tour_{id}{who}")),
+            (None, None, _) if self.battle => Some(format!("viloyat{who}")),
             (None, None, Some(id)) => Some(format!("ref_{id}")),
             (None, None, None) => self.friends.then(|| "friends".to_string()),
         }
@@ -85,7 +88,10 @@ pub fn parse_start(raw: &str) -> Start {
         let (tour, inviter) = pair(rest);
         return Start { tour: crate::tour::normalize_id(&tour), inviter, ..Start::default() };
     }
-    Start { friends: raw == "friends", ..Start::default() }
+    if let Some(rest) = raw.strip_prefix("viloyat_") {
+        return Start { battle: true, inviter: id(rest), ..Start::default() };
+    }
+    Start { friends: raw == "friends", battle: raw == "viloyat", ..Start::default() }
 }
 
 /// Hafta raqami: dushanba 00:00 (Toshkent) dan. 1970-01-01 payshanba edi.

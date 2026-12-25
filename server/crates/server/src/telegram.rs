@@ -280,6 +280,20 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
                     "🏆 Open the tournament",
                 ),
             },
+            (None, None, _) if link.battle => match lang {
+                Lang::Uz => (
+                    "⚔️ Viloyatlar jangi!\n\nViloyatingizni tanlang: Bura yoki Durakda har g‘alabangiz unga ochko beradi. G‘olib viloyat o‘yinchilari sovrin oladi.".to_string(),
+                    "⚔️ Jangga kirish",
+                ),
+                Lang::Ru => (
+                    "⚔️ Битва областей!\n\nВыберите свою область: каждая победа в Буре или Дураке даёт ей очко. Игроки области-победителя получат призы.".to_string(),
+                    "⚔️ В бой",
+                ),
+                Lang::En => (
+                    "⚔️ Battle of regions!\n\nPick your region: every win in Bura or Durak gives it a point. Players of the winning region get prizes.".to_string(),
+                    "⚔️ Join the battle",
+                ),
+            },
             (None, None, Some(_)) => (friend_text(lang, &name), play),
             (None, None, None) => (
                 match lang {
@@ -334,6 +348,15 @@ pub struct TopAsk {
 
 /// `/top` buyrug'i (guruhda boshqa botga atalgani hisobga olinmaydi).
 pub fn wants_top(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
+    wants(update, bot, &["/top"])
+}
+
+/// `/viloyat` buyrug'i: viloyatlar jangi jadvali.
+pub fn wants_battle(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
+    wants(update, bot, &["/viloyat", "/viloyatlar"])
+}
+
+fn wants(update: &Update, bot: Option<&str>, names: &[&str]) -> Option<TopAsk> {
     let msg = update.message.as_ref()?;
     let group = match msg.chat.kind.as_str() {
         "private" => false,
@@ -344,7 +367,7 @@ pub fn wants_top(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
     let (name, target) = cmd.split_once('@').unwrap_or((cmd, ""));
     let ours = target.is_empty() || bot.is_some_and(|b| b.eq_ignore_ascii_case(target));
     let from = msg.from.as_ref()?;
-    (ours && name.eq_ignore_ascii_case("/top")).then(|| TopAsk {
+    (ours && names.iter().any(|n| name.eq_ignore_ascii_case(n))).then(|| TopAsk {
         chat_id: msg.chat.id,
         from: from.id,
         lang: Lang::from_code(from.language_code.as_deref()),
@@ -513,8 +536,8 @@ pub struct Telegram {
     /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
     /// guruh bir xil xabarlar bilan to'lib ketmasin.
     welcomes: Mutex<HashMap<i64, Vec<(i64, std::time::Instant)>>>,
-    /// Guruhda `/top` oxirgi marta qachon javob olgani: ketma-ket bosilsa bir marta yetadi.
-    tops: Mutex<HashMap<i64, std::time::Instant>>,
+    /// Guruhda `/top` va `/viloyat` oxirgi marta qachon javob olgani: ketma-ket bosilsa bir marta yetadi.
+    tops: Mutex<HashMap<(i64, &'static str), std::time::Instant>>,
 }
 
 const TOP_EVERY: Duration = Duration::from_secs(20);
@@ -559,6 +582,7 @@ impl Telegram {
         q.extend(link.tour.as_ref().map(|t| format!("tour={t}")));
         q.extend(link.inviter.map(|id| format!("ref={id}")));
         q.extend(link.friends.then(|| "go=friends".to_string()));
+        q.extend(link.battle.then(|| "go=viloyat".to_string()));
         q.extend(build_tag().map(|v| format!("v={v}")));
         if q.is_empty() {
             format!("{base}/")
@@ -700,14 +724,15 @@ impl Telegram {
             }),
         )
         .await?;
-        for (lang, start, top, help) in [
-            (None, "O‘yinni ochish", "Hafta kuchlilari", "Qanday o‘ynaladi"),
-            (Some("ru"), "Открыть игру", "Лучшие за неделю", "Как играть"),
-            (Some("en"), "Open the game", "Best of the week", "How to play"),
+        for (lang, start, top, battle, help) in [
+            (None, "O‘yinni ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
+            (Some("ru"), "Открыть игру", "Лучшие за неделю", "Битва областей", "Как играть"),
+            (Some("en"), "Open the game", "Best of the week", "Battle of regions", "How to play"),
         ] {
             let mut body = json!({"commands": [
                 {"command": "start", "description": start},
                 {"command": "top", "description": top},
+                {"command": "viloyat", "description": battle},
                 {"command": "help", "description": help},
             ]});
             if let Some(l) = lang {
@@ -756,16 +781,48 @@ impl Telegram {
         }
     }
 
-    /// `/top` javobi. Guruhda ketma-ket so'ralsa jim turamiz: ro'yxat hozirgina chiqqan.
+    /// Guruhda ketma-ket so'ralsa jim turamiz: ro'yxat hozirgina chiqqan.
+    fn just_sent(&self, ask: &TopAsk, what: &'static str) -> bool {
+        if ask.reply_to.is_none() {
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let mut last = self.tops.lock().expect("qulf");
+        last.retain(|_, at| now.duration_since(*at) < TOP_EVERY);
+        if last.contains_key(&(ask.chat_id, what)) {
+            return true;
+        }
+        last.insert((ask.chat_id, what), now);
+        false
+    }
+
+    /// `/viloyat` javobi: jadval va jang ekranini ochadigan tugma.
+    pub async fn send_battle(&self, ask: TopAsk, view: Option<&crate::battle::BattleView>) {
+        if self.just_sent(&ask, "viloyat") {
+            return;
+        }
+        let button = match (ask.lang, view.is_some()) {
+            (Lang::Uz, true) => "⚔️ Jangga kirish",
+            (Lang::Ru, true) => "⚔️ В бой",
+            (Lang::En, true) => "⚔️ Join the battle",
+            (Lang::Uz, false) => "🃏 O‘ynash",
+            (Lang::Ru, false) => "🃏 Играть",
+            (Lang::En, false) => "🃏 Play",
+        };
+        let reply = Reply {
+            chat_id: ask.chat_id,
+            text: crate::battle::battle_text(ask.lang, view),
+            button: button.into(),
+            link: Start { battle: view.is_some(), ..Start::default() },
+            reply_to: ask.reply_to,
+        };
+        self.send_reply(reply, true).await;
+    }
+
+    /// `/top` javobi.
     pub async fn send_top(&self, ask: TopAsk, top: &WeekTop) {
-        if ask.reply_to.is_some() {
-            let now = std::time::Instant::now();
-            let mut last = self.tops.lock().expect("qulf");
-            if last.get(&ask.chat_id).is_some_and(|at| now.duration_since(*at) < TOP_EVERY) {
-                return;
-            }
-            last.retain(|_, at| now.duration_since(*at) < TOP_EVERY);
-            last.insert(ask.chat_id, now);
+        if self.just_sent(&ask, "top") {
+            return;
         }
         let button = match ask.lang {
             Lang::Uz => "🃏 O‘ynash",

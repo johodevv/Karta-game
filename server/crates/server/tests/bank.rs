@@ -2,6 +2,8 @@
 //! qaytarish. Bir xil ssenariylar xotira daftarida va (agar
 //! `TEST_DATABASE_URL` berilgan bo'lsa) haqiqiy PostgreSQL'da tekshiriladi.
 
+mod common;
+
 use kartaxona_server::auth::PlayerInfo;
 use kartaxona_server::bank::{Bank, BankError, Pot, WELCOME_BONUS};
 use kartaxona_server::progress::{level_reward, CALENDAR, CALENDAR_ITEM};
@@ -791,4 +793,168 @@ async fn postgres_friends() {
     Bank::migrate(&url).await.unwrap();
     friends_flow(Bank::postgres(&url).unwrap()).await;
     friends_race(Bank::postgres(&url).unwrap()).await;
+}
+
+/// Viloyatlar jangi: tanlash, ochko, kunlik chegara, o'rinlar, yakun va sovrin.
+async fn battle_flow(bank: Bank) {
+    use kartaxona_server::battle::{BattleMe, MIN_WINS, PAIR_DAILY, TOP_N};
+    let mut ids = Ids::new();
+    let now = NOW as i64;
+    let day = DAY as i64;
+    assert_eq!(bank.battle_latest().await.unwrap(), None);
+    let b = bank.battle_start(1, 15, 100_000, 10_000, now).await.unwrap().expect("boshlandi");
+    assert_eq!((b.ends_at - b.starts_at, b.closed_at), (15 * day, None));
+    assert_eq!(bank.battle_start(1, 7, 5, 5, now).await.unwrap(), None, "bir vaqtda bitta jang");
+    assert_eq!(bank.battle_latest().await.unwrap(), Some(b.clone()));
+
+    let mut p = Vec::new();
+    for _ in 0..12 {
+        p.push(fresh(&bank, &mut ids).await);
+    }
+    let one = |v: Vec<kartaxona_server::battle::Scored>| {
+        assert_eq!(v.len(), 1);
+        (v[0].region.clone(), v[0].wins, v[0].counted)
+    };
+    // Tanlanmagan bo'lsa ochko yo'q, birinchi ochkogacha almashadi, keyin yo'q.
+    assert_eq!(one(bank.battle_score(b.id, &[p[0]], &[p[1]], now).await.unwrap()), (None, 0, false));
+    assert_eq!(bank.battle_me(b.id, p[0]).await.unwrap(), None);
+    assert_eq!(bank.battle_join(b.id, p[0], "buxoro", now).await.unwrap().as_deref(), Some("buxoro"));
+    assert_eq!(bank.battle_join(b.id, p[0], "xorazm", now).await.unwrap().as_deref(), Some("xorazm"));
+    let me = |region: &str, wins, place| Some(BattleMe { region: region.into(), wins, place });
+    assert_eq!(bank.battle_me(b.id, p[0]).await.unwrap(), me("xorazm", 0, 0));
+
+    // Bir juftlik kuniga PAIR_DAILY marta, ikki tomon birga hisoblanadi; ertasiga yana.
+    bank.battle_join(b.id, p[1], "navoiy", now).await.unwrap();
+    for i in 1..PAIR_DAILY {
+        assert_eq!(
+            one(bank.battle_score(b.id, &[p[0]], &[p[1]], now + 1).await.unwrap()),
+            (Some("xorazm".into()), i, true)
+        );
+    }
+    assert_eq!(
+        one(bank.battle_score(b.id, &[p[1]], &[p[0]], now + 2).await.unwrap()),
+        (Some("navoiy".into()), 1, true)
+    );
+    let full = one(bank.battle_score(b.id, &[p[0]], &[p[1]], now + 3).await.unwrap());
+    assert_eq!(full, (Some("xorazm".into()), PAIR_DAILY - 1, false), "chegara to'ldi");
+    assert!(!bank.battle_score(b.id, &[p[1]], &[p[0]], now + 3).await.unwrap()[0].counted);
+    // Stolda yangi raqib ham bo'lsa hisoblanadi; ertasiga chegara noldan.
+    assert!(bank.battle_score(b.id, &[p[0]], &[p[1], p[2]], now + 4).await.unwrap()[0].counted);
+    assert!(bank.battle_score(b.id, &[p[0]], &[p[1]], now + day).await.unwrap()[0].counted);
+    assert_eq!(bank.battle_join(b.id, p[0], "buxoro", now + day).await.unwrap().as_deref(), Some("xorazm"));
+
+    // Bir nechta g'olib (Durak): har biri o'z viloyatiga.
+    bank.battle_join(b.id, p[3], "xorazm", now).await.unwrap();
+    bank.battle_join(b.id, p[4], "navoiy", now).await.unwrap();
+    let v = bank.battle_score(b.id, &[p[4], p[3], p[5]], &[p[6]], now + 5).await.unwrap();
+    assert_eq!(v.iter().filter(|s| s.counted).count(), 2);
+    assert_eq!(v.iter().filter(|s| s.region.is_none()).map(|s| s.player).collect::<Vec<_>>(), [p[5]]);
+    // Durang yoki hammasi yutgan: hech narsa.
+    assert!(bank.battle_score(b.id, &[], &[p[6]], now).await.unwrap().is_empty());
+    assert!(bank.battle_score(b.id, &[p[3]], &[], now).await.unwrap().is_empty());
+
+    // Jadval: xorazm 6 + 1, navoiy 1 + 1.
+    let t = bank.battle_regions(b.id).await.unwrap();
+    let row = |i: usize| (t[i].id.as_str(), t[i].wins, t[i].players);
+    assert_eq!((t.len(), row(0), row(1)), (14, ("xorazm", 7, 2), ("navoiy", 2, 2)));
+    assert!(t[2..].iter().all(|r| r.wins == 0));
+    let top = bank.battle_top(b.id, "xorazm", 10).await.unwrap();
+    assert_eq!(top.iter().map(|x| (x.id, x.wins)).collect::<Vec<_>>(), [(p[0], 6), (p[3], 1)]);
+    assert_eq!(bank.battle_me(b.id, p[3]).await.unwrap(), me("xorazm", 1, 2));
+    assert_eq!(bank.battle_top(b.id, "xorazm", 1).await.unwrap().len(), 1);
+
+    // Eng zo'r beshlik: MIN_WINS dan kam yutgan katta sovrin olmaydi. Teng ochkoda oldin yetgani yuqorida.
+    let mut rivals = 0;
+    for (i, &q) in p[5..12].iter().enumerate() {
+        bank.battle_join(b.id, q, "xorazm", now).await.unwrap();
+        for _ in 0..if i < 4 { MIN_WINS } else { MIN_WINS - 1 } {
+            rivals += 1;
+            bank.battle_score(b.id, &[q], &[-(ids.0 + rivals)], now + 100 + i as i64).await.unwrap();
+        }
+    }
+    bank.battle_join(b.id, p[2], "xorazm", now).await.unwrap();
+    assert_eq!(bank.battle_me(b.id, p[6]).await.unwrap(), me("xorazm", MIN_WINS, 2));
+
+    // Muddat tugadi: ochko ham, tanlash ham yopiq; ikki nusxa birga yopsa ham sovrin bir marta.
+    assert_eq!(bank.battle_close(b.id, b.ends_at - 1).await.unwrap(), None, "hali vaqti bor");
+    assert!(bank.battle_score(b.id, &[p[0]], &[p[1]], b.ends_at).await.unwrap().is_empty());
+    assert_eq!(bank.battle_join(b.id, p[1], "navoiy", b.ends_at).await.unwrap(), None);
+    let mut jobs = Vec::new();
+    for _ in 0..4 {
+        let (bank, id, at) = (bank.clone(), b.id, b.ends_at + 5);
+        jobs.push(tokio::spawn(async move { bank.battle_close(id, at).await.unwrap() }));
+    }
+    let mut closed = Vec::new();
+    for j in jobs {
+        closed.extend(j.await.unwrap());
+    }
+    assert_eq!(closed.len(), 1, "bir marta yopiladi");
+    let c = &closed[0];
+    assert_eq!(c.winner.as_deref(), Some("xorazm"));
+    let best: Vec<i64> = c.prizes.iter().filter(|x| x.top).map(|x| x.player).collect();
+    assert_eq!(best, p[5..9], "beshinchisida {MIN_WINS} ta g'alaba yo'q");
+    assert!(best.len() < TOP_N);
+    assert_eq!(c.prizes.len(), 4 + 3 + 2, "bitta ham yutmagan p2 sovrinsiz");
+    assert_eq!(balance(&bank, p[5]).await, WELCOME_BONUS + 100_000);
+    assert_eq!(c.prizes[0].balance, WELCOME_BONUS + 100_000);
+    assert_eq!(balance(&bank, p[0]).await, WELCOME_BONUS + 10_000);
+    assert_eq!(balance(&bank, p[1]).await, WELCOME_BONUS, "boshqa viloyat");
+    assert_eq!(balance(&bank, p[2]).await, WELCOME_BONUS);
+    let has = |shop: Vec<kartaxona_server::progress::ShopItem>| shop.iter().any(|i| i.id == "back:toj" && i.owned);
+    assert!(has(bank.shop(p[5]).await.unwrap()) && !has(bank.shop(p[0]).await.unwrap()));
+    assert_eq!(bank.history(p[5], 1).await.unwrap()[0].kind, "battle");
+    let last = bank.battle_latest().await.unwrap().unwrap();
+    assert_eq!((last.winner.as_deref(), last.closed_at), (Some("xorazm"), Some(b.ends_at + 5)));
+
+    // Keyingi jang noldan boshlanadi; bekor qilinsa sovrin yo'q va oldingisi ko'rinadi.
+    let b2 = bank.battle_start(1, 3, 100, 100, b.ends_at + 10).await.unwrap().unwrap();
+    assert!(b2.id > b.id);
+    assert!(bank.battle_regions(b2.id).await.unwrap().iter().all(|r| r.wins == 0));
+    bank.battle_join(b2.id, p[1], "navoiy", b2.starts_at).await.unwrap();
+    assert!(bank.battle_score(b2.id, &[p[1]], &[p[0]], b2.starts_at).await.unwrap()[0].counted);
+    assert!(bank.battle_cancel(b2.id, b2.starts_at + 1).await.unwrap());
+    assert!(!bank.battle_cancel(b2.id, b2.starts_at + 1).await.unwrap());
+    assert_eq!(bank.battle_close(b2.id, b2.ends_at).await.unwrap(), None);
+    assert_eq!(bank.battle_latest().await.unwrap().unwrap().id, b.id);
+    // Hech kim o'ynamagan jang g'olibsiz yopiladi.
+    let b3 = bank.battle_start(1, 3, 100, 100, b2.ends_at).await.unwrap().unwrap();
+    assert!(b3.id > b2.id, "raqam takrorlanmaydi");
+    let c = bank.battle_close(b3.id, b3.ends_at).await.unwrap().unwrap();
+    assert_eq!((c.winner, c.prizes.len()), (None, 0));
+
+    // Bir vaqtda tugagan ko'p o'yin: hech bir ochko yo'qolmaydi, qulflanib ham qolmaydi.
+    let b4 = bank.battle_start(1, 3, 0, 0, b3.ends_at + 10).await.unwrap().unwrap();
+    for &q in &p {
+        bank.battle_join(b4.id, q, "andijon", b4.starts_at).await.unwrap();
+    }
+    let mut jobs = Vec::new();
+    for i in 0..p.len() {
+        for j in (0..p.len()).filter(|&j| j != i) {
+            let (bank, id, w, l, at) = (bank.clone(), b4.id, p[i], p[j], b4.starts_at + 1);
+            jobs.push(tokio::spawn(async move { bank.battle_score(id, &[w], &[l], at).await.unwrap()[0].counted }));
+        }
+    }
+    for j in jobs {
+        assert!(j.await.unwrap());
+    }
+    assert_eq!(bank.battle_regions(b4.id).await.unwrap()[0].wins, (p.len() * (p.len() - 1)) as i64);
+    // Sovrinsiz jang ham yopiladi: eng zo'rlar karta orqasini oladi.
+    let c = bank.battle_close(b4.id, b4.ends_at).await.unwrap().unwrap();
+    assert_eq!((c.prizes.len(), c.prizes.iter().all(|x| x.top && x.amount == 0)), (TOP_N, true));
+
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn memory_battle() {
+    battle_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_battle() {
+    let Some((url, schema)) = common::pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    battle_flow(Bank::postgres(&url).unwrap()).await;
+    common::drop_schema(&url, &schema).await;
 }

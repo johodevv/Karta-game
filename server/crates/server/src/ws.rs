@@ -71,6 +71,10 @@ async fn tasks_msg(app: &AppState, pid: i64) -> Result<ServerMsg, ApiError> {
     Ok(ServerMsg::Tasks { tasks, quests, quests_reset_s, icon })
 }
 
+async fn battle_msg(app: &AppState, pid: i64) -> Result<ServerMsg, ApiError> {
+    Ok(ServerMsg::Battle { battle: app.social.battles.view(pid).await?.map(Box::new) })
+}
+
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -141,6 +145,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         player: player.clone(),
         invite: start.join,
         tour: start.tour,
+        battle: start.battle || page.battle,
         wallet,
         admin,
         referral,
@@ -149,8 +154,11 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     });
     if no_wallet {
         tokio::spawn(wallet_later(Arc::clone(&app), session.clone(), conn.clone()));
-    } else if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
-        conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
+    } else {
+        tokio::spawn(show_battle(Arc::clone(&app), conn.clone()));
+        if let Ok(ready @ 1..) = app.bank.quests_ready(player.id, now_unix()).await {
+            conn.send(&ServerMsg::QuestReady { ready, new: Vec::new() });
+        }
     }
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     app.hub.add(&conn);
@@ -228,9 +236,17 @@ async fn wallet_later(app: Arc<AppState>, s: Session, conn: Conn) {
         let got = app.bank.ensure_profile(&s.player, s.lang.as_deref(), s.username.as_deref(), now_unix()).await;
         if let Ok(wallet) = got {
             conn.send(&ServerMsg::Wallet { wallet, gift: None });
+            show_battle(app, conn).await;
             return;
         }
         wait = (wait * 2).min(Duration::from_secs(30));
+    }
+}
+
+/// Jang ketayotgan (yoki hozirgina tugagan) bo'lsa bosh sahifada ko'rinadi. Kirishni kutdirmaydi.
+async fn show_battle(app: Arc<AppState>, conn: Conn) {
+    if let Ok(Some(view)) = app.social.battles.view(conn.player_id).await {
+        conn.send(&ServerMsg::Battle { battle: Some(Box::new(view)) });
     }
 }
 
@@ -604,10 +620,10 @@ async fn handle(
             conn.send(&ServerMsg::History { entries });
             Ok(())
         }
-        ClientMsg::ShareInvite { title, text, button, code, tour, pic } => {
+        ClientMsg::ShareInvite { title, text, button, code, tour, battle, pic } => {
             let gone = || ApiError::new(ErrorCode::NotFound, "stol yoki turnir topilmadi");
             // Har bir taklif meni ham aytadi: kelgan yangi o'yinchi uchun mukofot shundan.
-            let mut link = Start { inviter: Some(pid), ..Start::default() };
+            let mut link = Start { inviter: Some(pid), battle, ..Start::default() };
             if let Some(code) = code {
                 let live = normalize_code(&code).filter(|c| app.registry.stage(c).is_some());
                 link.join = Some(live.ok_or_else(gone)?);
@@ -634,6 +650,28 @@ async fn handle(
                 me.send(&ServerMsg::ShareReady { id: id.ok() });
                 Ok(())
             });
+            Ok(())
+        }
+        ClientMsg::Battle => {
+            conn.send(&battle_msg(app, pid).await?);
+            Ok(())
+        }
+        ClientMsg::BattleJoin { region } => {
+            app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
+            app.social.battles.join(pid, &region).await?;
+            conn.send(&battle_msg(app, pid).await?);
+            Ok(())
+        }
+        ClientMsg::AdminBattleStart { days, top_prize, all_prize } => {
+            need_role(app, pid, true).await?;
+            app.social.battles.start(pid, days, top_prize, all_prize).await?;
+            conn.send(&battle_msg(app, pid).await?);
+            Ok(())
+        }
+        ClientMsg::AdminBattleStop => {
+            need_role(app, pid, true).await?;
+            app.social.battles.cancel(pid).await?;
+            conn.send(&battle_msg(app, pid).await?);
             Ok(())
         }
         ClientMsg::Friends => {

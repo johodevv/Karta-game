@@ -863,10 +863,11 @@ impl TableState {
         self.seats.get(seat).and_then(|s| s.as_ref()).map_or_else(String::new, |s| s.name().to_string())
     }
 
-    /// Tugagan o'yin: stoldagi odamlar va yutganmi (tajriba uchun). Chiqib ketgan yutmaydi.
-    pub fn outcome(&self) -> Vec<(i64, bool)> {
+    /// O'rinlar kuchlisidan boshlab; har guruhda faqat `keep` ga mos o'rindagilar, bo'sh guruhlarsiz.
+    /// Durang o'yinda bo'sh ro'yxat.
+    fn ranked(&self, keep: impl Fn(&Seat) -> bool) -> Vec<Vec<usize>> {
         let n = self.seats.len();
-        let ranked: Vec<Vec<usize>> = match &self.game {
+        let all: Vec<Vec<usize>> = match &self.game {
             Some(Game::Bura(g)) => g.series.standings().into_iter().map(|s| s.seats).collect(),
             Some(Game::Durak(g)) => match g.loser() {
                 Some(l) => vec![(0..n).filter(|&s| s != l).collect(), vec![l]],
@@ -874,16 +875,18 @@ impl TableState {
             },
             None => Vec::new(),
         };
-        let top: Vec<usize> = ranked.into_iter().next().unwrap_or_default();
-        self.seats
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| {
-                let s = s.as_ref()?;
-                let pid = s.player_id()?;
-                Some((pid, top.contains(&i) && !forfeited(s)))
-            })
+        all.into_iter()
+            .map(|group| group.into_iter().filter(|&i| self.seats[i].as_ref().is_some_and(&keep)).collect::<Vec<_>>())
+            .filter(|group| !group.is_empty())
             .collect()
+    }
+
+    /// Tugagan o'yin: stoldagi odamlar va yutganmi. Chiqib ketgan yutmaydi: uning o'rnidagi bot birinchi
+    /// bo'lsa ham g'alaba bank kabi qolgan o'yinchiga yoziladi.
+    pub fn outcome(&self) -> Vec<(i64, bool)> {
+        let top = self.ranked(|s| !forfeited(s)).into_iter().next().unwrap_or_default();
+        let seat = |(i, s): (usize, &Option<Seat>)| Some((s.as_ref()?.player_id()?, top.contains(&i)));
+        self.seats.iter().enumerate().filter_map(seat).collect()
     }
 
     /// O'yinni oxirigacha o'zi o'ynagan odamlar (chiqib ketgan yoki o'rnini bot boshqargan emas).
@@ -903,26 +906,13 @@ impl TableState {
         if self.settings.stake == 0 && self.tour.is_none() {
             return None;
         }
-        let n = self.seats.len();
-        let present = |i: usize| self.seats[i].as_ref().is_some_and(|s| !s.is_bot() && !forfeited(s));
+        let groups = self.ranked(|s| !s.is_bot() && !forfeited(s));
         if let Some(Game::Bura(g)) = &self.game {
-            if n >= 3 && !self.settings.teams {
-                return Some(self.ranked_settlement(g, &present));
+            if self.seats.len() >= 3 && !self.settings.teams {
+                return Some(self.ranked_settlement(g, groups));
             }
         }
-        let ranked: Vec<Vec<usize>> = match &self.game {
-            Some(Game::Bura(g)) => g.series.standings().into_iter().map(|s| s.seats).collect(),
-            Some(Game::Durak(g)) => match g.loser() {
-                Some(l) => vec![(0..n).filter(|&s| s != l).collect(), vec![l]],
-                None => Vec::new(),
-            },
-            None => Vec::new(),
-        };
-        let seats = ranked
-            .into_iter()
-            .map(|group| group.into_iter().filter(|&s| present(s)).collect::<Vec<_>>())
-            .find(|group| !group.is_empty())
-            .unwrap_or_default();
+        let seats = groups.into_iter().next().unwrap_or_default();
         let winners = seats.iter().filter_map(|&s| self.seats[s].as_ref().and_then(Seat::player_id)).collect();
         Some(Settlement { round: self.round, winners, weights: Vec::new() })
     }
@@ -931,16 +921,9 @@ impl TableState {
     /// bo'yicha ulush oladi. Chiqib ketganlar o'rinlardan olib tashlanadi,
     /// keyingilar bir pog'ona ko'tariladi. Teng o'rinlar ulushni bo'lishadi.
     /// Hamma chegaraga yetgan bo'lsa birinchi o'rin(lar) bankni oladi.
-    fn ranked_settlement(&self, g: &BuraGame, present: &dyn Fn(usize) -> bool) -> Settlement {
+    fn ranked_settlement(&self, g: &BuraGame, groups: Vec<Vec<usize>>) -> Settlement {
         let limit = self.settings.penalty_limit;
         let pens = g.series.penalties();
-        let groups: Vec<Vec<usize>> = g
-            .series
-            .standings()
-            .into_iter()
-            .map(|st| st.seats.into_iter().filter(|&s| present(s)).collect::<Vec<_>>())
-            .filter(|grp| !grp.is_empty())
-            .collect();
         let safe: Vec<Vec<usize>> = groups
             .iter()
             .map(|grp| grp.iter().copied().filter(|&s| pens[s] < limit).collect::<Vec<_>>())
@@ -1894,9 +1877,41 @@ mod tests {
                     if players == 2 && !s.winners.is_empty() {
                         assert_eq!(s.winners, vec![1], "qolgan yagona o'yinchi yutadi");
                     }
+                    // G'alaba bankni olganga yoziladi (o'rnidagi bot birinchi bo'lsa ham).
+                    let won: Vec<i64> = t.outcome().into_iter().filter(|o| o.1).map(|o| o.0).collect();
+                    assert_eq!(won.is_empty(), s.winners.is_empty(), "{game:?} {players} seed {seed}");
+                    assert!(won.iter().all(|id| s.winners.contains(id)), "{game:?} {players} seed {seed}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn losing_to_a_bot_is_a_loss() {
+        let ali = p(1, "Ali");
+        let (mut wins, mut losses) = (0, 0);
+        for seed in 0..12 {
+            let mut now = Instant::now();
+            let s = settings(GameKind::Bura, 2, TableMode::Bot);
+            let mut t = TableState::new("B".into(), s, &ali, fast(), Some(seed)).unwrap();
+            t.join(&ali, now).unwrap();
+            let mut req = 0;
+            loop {
+                run_until_human(&mut t, &mut now);
+                if t.stage() == Stage::Finished {
+                    break;
+                }
+                let v = t.view(Some(1), now);
+                let Some(GameView::Bura(b)) = &v.play else { unreachable!() };
+                req += 1;
+                t.apply(1, v.rev, req, GameMove::Bura { cards: bot::bura_move(&b.deal).unwrap() }, now).unwrap();
+            }
+            let Some(GameView::Bura(b)) = t.view(Some(1), now).play else { unreachable!() };
+            let first = b.standings.unwrap()[0].seats.contains(&0);
+            assert_eq!(t.outcome(), vec![(1, first)], "seed {seed}");
+            *if first { &mut wins } else { &mut losses } += 1;
+        }
+        assert!(wins > 0 && losses > 0, "ikkala holat ham topilsin: {wins} / {losses}");
     }
 
     #[test]

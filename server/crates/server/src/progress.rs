@@ -38,7 +38,7 @@ pub enum ItemKind {
 pub struct CatalogItem {
     pub id: &'static str,
     pub kind: ItemKind,
-    /// `None`: sotilmaydi (kalendar yoki do'st taklif qilish mukofoti).
+    /// `None`: sotilmaydi (kalendar, do'st taklif qilish yoki viloyatlar jangi mukofoti).
     pub price: Option<i64>,
     /// Hammaga tekin va boshidan bor.
     pub free: bool,
@@ -49,7 +49,7 @@ const fn item(id: &'static str, kind: ItemKind, price: Option<i64>, free: bool) 
 }
 
 /// Nomlar Mini App'dagi `art.js` bilan bir xil (`table:firuza` → `TABLES` dagi `firuza`).
-pub static CATALOG: [CatalogItem; 17] = [
+pub static CATALOG: [CatalogItem; 18] = [
     item("table:firuza", ItemKind::Table, None, true),
     item("table:zumrad", ItemKind::Table, Some(5_000), false),
     item("table:anor", ItemKind::Table, Some(8_000), false),
@@ -67,6 +67,7 @@ pub static CATALOG: [CatalogItem; 17] = [
     item("back:yol", ItemKind::Back, Some(12_000), false),
     item("back:tun", ItemKind::Back, None, false),
     item("back:dost", ItemKind::Back, None, false),
+    item("back:toj", ItemKind::Back, None, false),
 ];
 pub const DEFAULT_TABLE: &str = "table:firuza";
 pub const DEFAULT_BACK: &str = "back:girih";

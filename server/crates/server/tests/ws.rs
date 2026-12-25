@@ -1,16 +1,20 @@
 //! Haqiqiy WebSocket orqali to'liq tekshiruv: kirish, stol yaratish,
 //! do'st qo'shilishi, yurish, eskirgan va takroriy yurish, chiqish.
 
+mod common;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use common::{drop_schema, pg_schema};
 use futures_util::{SinkExt, StreamExt};
 use kartaxona_server::app::{self, AppState};
 use kartaxona_server::auth::AuthConfig;
 use kartaxona_server::bank::Bank;
 use kartaxona_server::config::Config;
 use kartaxona_server::handover::hand_over;
+use kartaxona_server::social::Finished;
 use kartaxona_server::table::Timing;
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
@@ -69,7 +73,11 @@ async fn send(ws: &mut Ws, v: Value) {
 
 /// Shartga mos keladigan birinchi xabarni kutadi.
 async fn recv_until(ws: &mut Ws, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    recv_within(ws, 5, what, pred).await
+}
+
+async fn recv_within(ws: &mut Ws, secs: u64, what: &str, pred: impl Fn(&Value) -> bool) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
     loop {
         let msg = tokio::time::timeout_at(deadline, ws.next())
             .await
@@ -392,6 +400,150 @@ async fn leaver_loses_stake_to_player_who_stayed() {
     send(&mut ali, json!({"type": "leave", "code": code})).await;
     assert_eq!(balance(&mut ali).await, 5450);
 
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Viloyatlar jangi: ega boshlaydi, o'yinchi viloyatini tanlaydi, haqiqiy g'alaba ochko beradi,
+/// muddat tugaganda g'olib viloyat sovrin oladi.
+#[tokio::test]
+async fn regions_battle_from_start_to_prizes() {
+    let bank = Bank::memory();
+    let (addr, app) = start_copy(Duration::from_millis(60), bank.clone()).await;
+    let battle = |v: &Value| v["type"] == "battle";
+    let err = |v: &Value| v["type"] == "error";
+
+    // Jang yo'q: ekran bo'sh, viloyat tanlab bo'lmaydi.
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    send(&mut ali, json!({"type": "battle"})).await;
+    assert_eq!(recv_until(&mut ali, "jang", battle).await["battle"], Value::Null);
+    send(&mut ali, json!({"type": "battle_join", "region": "samarqand"})).await;
+    assert_eq!(recv_until(&mut ali, "xato", err).await["code"], "not_found");
+
+    // Faqat ega (dev -1) boshlaydi; muddat va sovrin tekshiriladi.
+    let (mut vali, w) = login_wallet(addr, 2, "Vali").await;
+    assert!(w.get("battle").is_none());
+    let start =
+        |days: i64, top: i64| json!({"type": "admin_battle_start", "days": days, "top_prize": top, "all_prize": 1000});
+    send(&mut vali, start(15, 100_000)).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", err).await["code"], "forbidden");
+    for bad in [start(4, 100_000), start(15, -1), start(15, 10_000_001)] {
+        send(&mut ali, bad).await;
+        assert_eq!(recv_until(&mut ali, "xato", err).await["code"], "bad_request");
+    }
+    send(&mut ali, start(15, 100_000)).await;
+    let b = recv_until(&mut ali, "boshlandi", battle).await["battle"].clone();
+    assert_eq!((b["days"].as_i64(), b["finished"].as_bool()), (Some(15), Some(false)));
+    assert_eq!(
+        (b["top_n"].as_i64(), b["min_wins"].as_i64(), b["item"].as_str()),
+        (Some(5), Some(10), Some("back:toj"))
+    );
+    assert!(b["ends_in_s"].as_i64().unwrap() > 15 * 86_400 - 60);
+    assert_eq!(b["regions"].as_array().unwrap().len(), 14);
+    assert!(b.get("me").is_none());
+    send(&mut ali, start(7, 5)).await;
+    assert_eq!(recv_until(&mut ali, "ikkinchisi", err).await["code"], "started");
+
+    // Viloyat birinchi ochkogacha almashadi.
+    send(&mut ali, json!({"type": "battle_join", "region": "mars"})).await;
+    assert_eq!(recv_until(&mut ali, "xato", err).await["code"], "bad_request");
+    for r in ["buxoro", "samarqand"] {
+        send(&mut ali, json!({"type": "battle_join", "region": r})).await;
+        let b = recv_until(&mut ali, "tanlandi", battle).await["battle"].clone();
+        assert_eq!(b["me"], json!({"region": r, "wins": 0, "place": 0}));
+    }
+
+    // Haqiqiy o'yin: Vali chiqib ketadi, Ali yutadi va viloyatiga ochko tushadi.
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "friends", "penalty_limit": 6, "stake": 500})).await;
+    let s = recv_until(&mut ali, "stol", is_state).await;
+    let code = s["table"]["code"].as_str().unwrap().to_string();
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    recv_until(&mut vali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    send(&mut vali, json!({"type": "leave", "code": code})).await;
+    let win = |v: &Value| v["type"] == "battle_win";
+    let w = recv_within(&mut ali, 30, "ochko", win).await;
+    assert_eq!(
+        w,
+        json!({"type": "battle_win", "region": "samarqand", "wins": 1, "place": 1, "total": 1, "counted": true})
+    );
+
+    // Viloyat tanlamagan g'olibga eslatiladi; bir raqib bilan kuniga 5 o'yin hisoblanadi.
+    let game = |a: (i64, bool), b: (i64, bool)| Finished {
+        code: "AB23CD".into(),
+        outcome: vec![a, b],
+        played: vec![],
+        private: false,
+    };
+    app.social.game_over(&game((-1, false), (-2, true))).await;
+    let w = recv_until(&mut vali, "eslatma", win).await;
+    assert_eq!((w.get("region"), w["counted"].as_bool()), (None, Some(false)));
+    for i in 2..=6 {
+        app.social.game_over(&game((-1, true), (-2, false))).await;
+        let w = recv_until(&mut ali, "ochko", win).await;
+        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i.min(5)), Some(i <= 5)), "{w}");
+    }
+    // Bot bilan o'yin (yolg'iz odam) ochko bermaydi.
+    let alone = Finished { code: "AB23CD".into(), outcome: vec![(-1, true)], played: vec![], private: false };
+    app.social.game_over(&alone).await;
+    send(&mut ali, json!({"type": "battle_join", "region": "buxoro"})).await;
+    let b = recv_until(&mut ali, "almashmaydi", battle).await["battle"].clone();
+    assert_eq!(b["me"], json!({"region": "samarqand", "wins": 5, "place": 1}));
+    assert_eq!((b["top_of"].as_str(), b["top"][0]["name"].as_str()), (Some("samarqand"), Some("Ali")));
+    assert_eq!(b["regions"][0], json!({"id": "samarqand", "wins": 5, "players": 1}));
+
+    // Jang havolasi: ekran ochilsin va taklif qilgan odam ham tanilsin.
+    let mut guli = connect(addr).await;
+    send(&mut guli, json!({"type": "hello", "init_data": "dev:3:Guli", "start": "viloyat_-1"})).await;
+    let w = recv_until(&mut guli, "welcome", |v| v["type"] == "welcome").await;
+    assert_eq!((w["battle"].as_bool(), w["ref"]["from"]["name"].as_str()), (Some(true), Some("Ali")));
+    recv_until(&mut guli, "bosh sahifadagi jang", battle).await;
+
+    // To'xtatilsa sovrin yo'q.
+    let before = bank.wallet(-1, 0).await.unwrap().balance;
+    send(&mut vali, json!({"type": "admin_battle_stop"})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", err).await["code"], "forbidden");
+    send(&mut ali, json!({"type": "admin_battle_stop"})).await;
+    assert_eq!(recv_until(&mut ali, "to'xtadi", battle).await["battle"], Value::Null);
+    send(&mut ali, json!({"type": "admin_battle_stop"})).await;
+    assert_eq!(recv_until(&mut ali, "xato", err).await["code"], "not_found");
+    assert_eq!(bank.wallet(-1, 0).await.unwrap().balance, before);
+
+    // Muddati tugaydigan jang (oldinroq boshlangan): yakunda g'olib viloyatga sovrin.
+    let now =
+        i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
+    let b = bank.battle_start(-1, 3, 70_000, 2_000, now - 3 * 86_400 + 2).await.unwrap().unwrap();
+    bank.battle_join(b.id, -1, "xorazm", now).await.unwrap();
+    bank.battle_join(b.id, -2, "xorazm", now).await.unwrap();
+    bank.battle_join(b.id, -3, "navoiy", now).await.unwrap();
+    for i in 0..10 {
+        // Har safar boshqa raqib: kunlik chegara xalaqit bermaydi.
+        bank.battle_score(b.id, &[-1], &[-100 - i], now).await.unwrap();
+    }
+    bank.battle_score(b.id, &[-2], &[-3], now).await.unwrap();
+    bank.battle_score(b.id, &[-3], &[-2], now).await.unwrap();
+    app.social.battles.forget();
+    app.social.battles.close_due().await.unwrap();
+    assert_eq!(bank.battle_latest().await.unwrap().unwrap().closed_at, None, "hali vaqti bor");
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
+    app.social.battles.close_due().await.unwrap();
+    let prize = |v: &Value| v["type"] == "battle_prize";
+    let p = recv_until(&mut ali, "sovrin", prize).await;
+    assert_eq!(
+        p,
+        json!({"type": "battle_prize", "region": "xorazm", "reward": 70_000, "top": true, "balance": before + 70_000})
+    );
+    let p = recv_until(&mut vali, "sovrin", prize).await;
+    assert_eq!((p["reward"].as_i64(), p["top"].as_bool()), (Some(2_000), Some(false)));
+    // Natija hali ko'rinadi, ikkinchi marta yopilmaydi.
+    send(&mut guli, json!({"type": "battle"})).await;
+    let b = recv_until(&mut guli, "natija", battle).await["battle"].clone();
+    assert_eq!(
+        (b["finished"].as_bool(), b["winner"].as_str(), b["top_of"].as_str()),
+        (Some(true), Some("xorazm"), Some("xorazm"))
+    );
+    assert_eq!((b["top"][0]["wins"].as_i64(), b["me"]["region"].as_str()), (Some(10), Some("navoiy")));
+    app.social.battles.close_due().await.unwrap();
+    assert_eq!(bank.wallet(-1, 0).await.unwrap().balance, before + 70_000);
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 }
@@ -1112,25 +1264,6 @@ async fn stakes_return_when_nobody_takes_over_postgres() {
     Bank::migrate(&url).await.unwrap();
     stop_without_an_heir(Bank::postgres(&url).unwrap()).await;
     drop_schema(&url, &schema).await;
-}
-
-/// PostgreSQL'da har sinovga alohida sxema: server nusxasi bazadagi hamma ochiq stol va tikishni ko'radi,
-/// boshqa sinovlarniki aralashmasin. Qaytadi: baza manzili va sxema nomi.
-async fn pg_schema() -> Option<(String, String)> {
-    let Some(url) = std::env::var("TEST_DATABASE_URL").ok().filter(|u| !u.is_empty()) else {
-        eprintln!("TEST_DATABASE_URL yo'q: PostgreSQL sinovi o'tkazib yuborildi");
-        return None;
-    };
-    let schema = format!("sinov_{:08x}", rand::random::<u32>());
-    let db = sqlx::PgPool::connect(&url).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}"))).execute(&db).await.unwrap();
-    let url = format!("{url}{}options[search_path]={schema}", if url.contains('?') { '&' } else { '?' });
-    Some((url, schema))
-}
-
-async fn drop_schema(url: &str, schema: &str) {
-    let db = sqlx::PgPool::connect(url).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("drop schema {schema} cascade"))).execute(&db).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::auth::PlayerInfo;
 use crate::bank::{unix_secs, Bank};
+use crate::battle::Battles;
 use crate::friends::{Person, RefPaid, RefProgress, Start, REF_GOAL, REF_REWARD, REF_STEPS};
 use crate::hub::Hub;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableSummary};
@@ -40,6 +41,7 @@ pub struct Social {
     calls: Mutex<HashMap<(i64, i64), Instant>>,
     called: Mutex<HashMap<i64, Instant>>,
     joined: Mutex<HashMap<i64, Instant>>,
+    pub battles: Arc<Battles>,
 }
 
 /// Bot xabaridagi ism (havolasiz); bo'sh chiqsa «do'stingiz».
@@ -71,7 +73,9 @@ fn pass<K: std::hash::Hash + Eq + Copy>(map: &Mutex<HashMap<K, Instant>>, key: K
 
 impl Social {
     pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Arc<Social> {
+        let battles = Battles::new(bank.clone(), Arc::clone(&hub), telegram.clone());
         Arc::new(Social {
+            battles,
             bank,
             hub,
             telegram,
@@ -308,6 +312,9 @@ impl Social {
                 }
                 Err(e) => tracing::warn!(error = ?e, "o'yinchi hisobi yozilmadi"),
             }
+        }
+        if online {
+            self.battles.game_over(&g.outcome).await;
         }
         for &pid in &g.played {
             let r = match self.bank.ref_game(pid).await {

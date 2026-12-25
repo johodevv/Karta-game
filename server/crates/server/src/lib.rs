@@ -6,6 +6,7 @@ pub mod admin;
 pub mod app;
 pub mod auth;
 pub mod bank;
+pub mod battle;
 pub mod config;
 pub mod friends;
 pub mod handover;

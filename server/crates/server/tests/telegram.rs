@@ -530,6 +530,140 @@ async fn friends_get_messages_from_the_bot() {
     assert_eq!((card.games, card.wins, card.best), (5, 4, 4));
 }
 
+/// Viloyatlar jangi: `/viloyat` jadvali, `viloyat` havolasi, ulashish va g'oliblarga bot xabari.
+#[tokio::test]
+async fn regions_battle_in_the_bot() {
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let commands: Vec<Value> = {
+        let calls = calls.lock().unwrap();
+        calls.iter().filter(|(m, _)| m == "setMyCommands").map(|(_, b)| b["commands"].clone()).collect()
+    };
+    assert!(commands.len() == 3 && commands.iter().all(|c| c[2]["command"] == "viloyat"), "{commands:?}");
+    let router = app::router(state.clone(), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    let write = |id: i64, chat: i64, from: i64, text: &str| {
+        let kind = if chat < -1000 { "supergroup" } else { "private" };
+        json!({
+            "update_id": id,
+            "message": {"message_id": id, "chat": {"id": chat, "type": kind},
+                        "from": {"id": from, "first_name": "Ali", "language_code": "uz"}, "text": text}
+        })
+        .to_string()
+    };
+    let sent = |chat: i64| {
+        let calls = calls.lock().unwrap();
+        calls
+            .iter()
+            .filter(|(m, b)| m == "sendMessage" && b["chat_id"] == chat)
+            .map(|(_, b)| b.clone())
+            .collect::<Vec<Value>>()
+    };
+    let ask = async |body: String, chat: i64, n: usize| {
+        assert!(http(addr, "POST", "/telegram/webhook", &header, &body).await.starts_with("HTTP/1.1 200"));
+        for _ in 0..50 {
+            if sent(chat).len() >= n {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let got = sent(chat);
+        assert_eq!(got.len(), n, "{got:?}");
+        got.last().cloned().unwrap()
+    };
+
+    // Jang yo'q.
+    let m = ask(write(1, 7, 7, "/viloyat"), 7, 1).await;
+    assert!(m["text"].as_str().unwrap().contains("Hozir jang yo‘q"), "{m}");
+    assert_eq!(m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], "https://kartaxona.example/");
+
+    // Jang ketyapti: jadval, mening hisobim va jang ekranini ochadigan tugma.
+    let now =
+        i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap();
+    state.social.battles.start(0, 15, 100_000, 10_000).await.unwrap();
+    let id = state.bank.battle_latest().await.unwrap().unwrap().id;
+    let (ali, _) = login(addr, 1).await;
+    drop(ali);
+    state.bank.battle_join(id, -1, "samarqand", now).await.unwrap();
+    state.bank.battle_score(id, &[-1], &[-2], now).await.unwrap();
+    let m = ask(write(2, -1, -1, "/viloyat"), -1, 1).await;
+    let text = m["text"].as_str().unwrap();
+    assert!(text.contains("🥇 Samarqand — 1") && text.contains("15 kun qoldi"), "{text}");
+    assert!(text.contains("Siz: Samarqand, 1 ta g‘alaba"), "{text}");
+    assert_eq!(m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], "https://kartaxona.example/?go=viloyat");
+    // Guruhda: ketma-ket so'ralsa bitta javob, lekin `/top` ga xalaqit bermaydi.
+    let m = ask(write(3, -100555, 98, "/viloyat@KartaXonaTestBot"), -100555, 1).await;
+    assert_eq!(m["reply_parameters"]["message_id"], 3);
+    assert_eq!(
+        m["reply_markup"]["inline_keyboard"][0][0]["url"],
+        "https://t.me/KartaXonaTestBot/play?startapp=viloyat"
+    );
+    ask(write(4, -100555, 98, "/viloyat"), -100555, 1).await;
+    ask(write(5, -100555, 98, "/viloyat@BoshqaBot"), -100555, 1).await;
+    ask(write(6, -100555, 98, "/top"), -100555, 2).await;
+
+    // Instagramdagi havola: t.me/bot?start=viloyat.
+    let m = ask(write(7, 8, 8, "/start viloyat"), 8, 1).await;
+    assert!(m["text"].as_str().unwrap().starts_with("⚔️ Viloyatlar jangi!"), "{m}");
+    assert_eq!(m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], "https://kartaxona.example/?go=viloyat");
+
+    // Viloyatdoshlarni chaqirish: tugma jangni ochadi, taklif qilgan odam ham yoziladi.
+    let (mut ali, _) = login(addr, 1).await;
+    let share =
+        json!({"type": "share_invite", "title": "a", "text": "b", "button": "c", "battle": true, "pic": "invite"});
+    send(&mut ali, share).await;
+    recv(&mut ali, "share_ready").await;
+    let prep = calls.lock().unwrap().iter().rev().find(|(m, _)| m == "savePreparedInlineMessage").unwrap().1.clone();
+    assert_eq!(
+        prep["result"]["reply_markup"]["inline_keyboard"][0][0]["url"],
+        "https://t.me/KartaXonaTestBot/play?startapp=viloyat_-1"
+    );
+    drop(ali);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    // Yakun: ilovada yo'q g'olibga bot xabari.
+    state.social.battles.cancel(0).await.unwrap();
+    let b = state.bank.battle_start(0, 3, 70_000, 2_000, now - 3 * 86_400 - 5).await.unwrap().unwrap();
+    let during = b.ends_at - 100;
+    state.bank.battle_join(b.id, -1, "fargona", during).await.unwrap();
+    for i in 0..10 {
+        state.bank.battle_score(b.id, &[-1], &[-100 - i], during).await.unwrap();
+    }
+    let before = sent(-1).len();
+    state.social.battles.close_due().await.unwrap();
+    for _ in 0..50 {
+        if sent(-1).len() > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let m = sent(-1).last().cloned().unwrap();
+    let text = m["text"].as_str().unwrap();
+    assert!(text.contains("Farg‘ona viloyatlar jangida yutdi") && text.contains("70 000 tanga"), "{text}");
+    assert!(text.contains("«Toj» karta orqasi"), "{text}");
+}
+
 /// Telegram javob bermay osilib qolsa ham odam kutib qolmaydi: savol yangi ulanish bilan qayta so'raladi,
 /// xabarlar esa fonda ketadi.
 #[tokio::test]

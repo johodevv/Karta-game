@@ -105,11 +105,28 @@ pub enum ClientMsg {
         code: Option<String>,
         #[serde(default)]
         tour: Option<String>,
+        /// Tugma viloyatlar jangi ekranini ochadi.
+        #[serde(default)]
+        battle: bool,
         /// Rasmli xabar: `invite` yoki `win` (`assets/share/<nom>.jpg`). Stol va turnir
         /// berilmasa tugma mening taklif havolamni ochadi.
         #[serde(default)]
         pic: Option<String>,
     },
+    /// Viloyatlar jangi ekrani.
+    Battle,
+    /// Viloyatimni tanlash (birinchi ochkogacha almashtirsa bo'ladi).
+    BattleJoin {
+        region: String,
+    },
+    /// Ega: yangi jang boshlash.
+    AdminBattleStart {
+        days: i64,
+        top_prize: i64,
+        all_prize: i64,
+    },
+    /// Ega: jangni sovrinsiz to'xtatish.
+    AdminBattleStop,
     /// Do'stlar: taklif holati, mukofot bosqichlari va haftalik reyting.
     Friends,
     /// Do'stni kutish xonasidagi stolimga chaqirish (ilovada yoki bot xabari bilan).
@@ -260,6 +277,9 @@ pub enum ServerMsg {
         /// Turnir taklifi (`startapp=tour_ID`).
         #[serde(skip_serializing_if = "Option::is_none")]
         tour: Option<String>,
+        /// Viloyatlar jangi havolasi bilan kelgan: o'sha ekran ochiladi.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        battle: bool,
         /// Hamyon. Tanga hisobi vaqtincha ishlamasa `null`.
         wallet: Option<Wallet>,
         /// `owner` yoki `admin`; oddiy o'yinchida yo'q.
@@ -454,6 +474,29 @@ pub enum ServerMsg {
         code: String,
     },
     Pong,
+    /// Viloyatlar jangi. Jang yo'q bo'lsa `battle: null`.
+    Battle {
+        battle: Option<Box<crate::battle::BattleView>>,
+    },
+    /// Jang paytida yutdim. `counted`: viloyatimga ochko yozildi. `region` yo'q: hali viloyat
+    /// tanlamaganman; bor, lekin `counted: false`: bu raqib bilan bugungi chegara to'lgan.
+    BattleWin {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        region: Option<String>,
+        /// Mening ochkolarim, viloyatning o'rni va hamma ochkosi.
+        wins: i32,
+        place: usize,
+        total: i64,
+        counted: bool,
+    },
+    /// Jang tugadi, viloyatim yutdi.
+    BattlePrize {
+        region: &'static str,
+        reward: i64,
+        /// Eng zo'r beshlikdan: maxsus karta orqasi ham berildi.
+        top: bool,
+        balance: i64,
+    },
     /// `ShareInvite` javobi: tayyorlangan xabar raqami. `None` bo'lsa mijoz
     /// oddiy ulashish havolasiga qaytadi.
     ShareReady {
