@@ -336,6 +336,7 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .both .faces { display: flex; grid-row: 1 / 3; } .both .ava { width: 42px; height: 42px; } .both .ava + .ava { margin-left: -9px; }
 .both .ava.q .fc { background: #4a3826; box-shadow: 0 0 0 2px #fff3c8a6; color: #ffe39a; }
 .both small { align-self: end; font-size: 12px; font-weight: 500; line-height: 1.25; color: var(--soft); } .both .coins { align-self: start; justify-self: start; font-size: 19px; }
+.p-rt { display: flex !important; align-items: center; gap: 4px; font-weight: 700; color: #ffe39a; } .p-n { display: inline-flex; align-items: center; gap: 5px; } .p-n svg { width: 16px; height: 16px; opacity: .8; } .p-rt .lg { width: 16px; height: 16px; } .frow.busy { opacity: .62; }
 .vs-n { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; font-weight: 700; color: #ffe39a; vertical-align: top; } .vs-n svg { width: 12px; height: 12px; }
 /* mukofot yo'li: 3, 5, 10, 20 do'st */
 /* oltin a'zolik */

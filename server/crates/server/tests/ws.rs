@@ -956,6 +956,87 @@ async fn gold_frame_shows_without_reconnecting() {
     assert_eq!(seats.iter().filter(|p| p["gold"] == true).count(), 1, "faqat Ali: {s}");
 }
 
+/// Onlayn odamlar ro'yxati: begonani faqat ochiq stolga, u ilovada va bo'sh bo'lsa chaqirsa bo'ladi.
+#[tokio::test]
+async fn strangers_are_called_only_to_an_open_table() {
+    let addr = start_with(Duration::from_secs(10), Bank::memory()).await;
+    let mut ali = login(addr, 81, "Ali").await;
+    let mut vali = login(addr, 82, "Vali").await;
+    let mut soli = login(addr, 83, "Soli").await;
+    let mut jim = login(addr, 84, "Jim").await;
+    send(&mut jim, json!({"type": "set_calls", "on": false})).await;
+    wallet_balance(&mut jim).await;
+    let people = |v: &Value| v["type"] == "people";
+    send(&mut ali, json!({"type": "people"})).await;
+    let p = recv_until(&mut ali, "odamlar", people).await;
+    let names: Vec<_> = p["list"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Soli", "Vali"], "o'zim va chaqiruvni o'chirgan odam yo'q: {p}");
+    assert_eq!((p["list"][0]["rating"].as_i64(), p["list"][0]["busy"].as_bool()), (Some(1000), Some(false)));
+
+    let table = |mode: &str| json!({"type": "create_table", "game": "durak", "players": 2, "mode": mode, "stake": 100});
+    let is_err = |v: &Value| v["type"] == "error";
+    let called = |v: &Value| v["type"] == "called";
+    // Yopiq stolga begonani chaqirib bo'lmaydi, ochiqqa bo'ladi.
+    send(&mut ali, table("friends")).await;
+    let code = recv_until(&mut ali, "stol", is_state).await["table"]["code"].clone();
+    send(&mut ali, json!({"type": "call_friend", "player": -82, "code": code})).await;
+    assert_eq!(recv_until(&mut ali, "taqiq", is_err).await["code"], "forbidden");
+    send(&mut ali, json!({"type": "leave_table", "code": code})).await;
+    send(&mut ali, table("public")).await;
+    let open = recv_until(&mut ali, "ochiq stol", |v| is_state(v) && v["table"]["code"] != code).await;
+    let code = open["table"]["code"].clone();
+    let call = |who: i64| json!({"type": "call_friend", "player": who, "code": code});
+    send(&mut ali, call(-82)).await;
+    assert_eq!(recv_until(&mut ali, "javob", called).await["how"], "online");
+    let c = recv_until(&mut vali, "chaqiruv", |v| v["type"] == "friend_call").await;
+    assert_eq!((&c["code"], c["from"]["name"].as_str()), (&code, Some("Ali")));
+    send(&mut ali, call(-82)).await;
+    assert_eq!(recv_until(&mut ali, "tez-tez emas", is_err).await["code"], "limit");
+    send(&mut ali, call(-84)).await;
+    assert_eq!(recv_until(&mut ali, "o'chirgan", called).await["how"], "no");
+    send(&mut ali, call(-81)).await;
+    assert_eq!(recv_until(&mut ali, "o'zini", is_err).await["code"], "forbidden");
+
+    // Vali keldi: endi ikkalasi band, Soli esa ularni ro'yxat oxirida ko'radi.
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    recv_until(&mut vali, "o'yin", |v| is_state(v) && v["table"]["stage"] == "playing").await;
+    send(&mut soli, json!({"type": "people"})).await;
+    let p = recv_until(&mut soli, "odamlar", people).await;
+    assert!(p["list"].as_array().unwrap().iter().all(|x| x["busy"] == true), "{p}");
+    send(&mut soli, table("public")).await;
+    let code = recv_until(&mut soli, "stol", is_state).await["table"]["code"].clone();
+    send(&mut soli, json!({"type": "call_friend", "player": -82, "code": code})).await;
+    assert_eq!(recv_until(&mut soli, "band", called).await["how"], "busy");
+    send(&mut soli, json!({"type": "call_friend", "player": -999, "code": code})).await;
+    assert_eq!(recv_until(&mut soli, "notanish", called).await["how"], "no");
+}
+
+/// Kunlik turnir o'zi ochiladi, bepul va e'lon qilingan vaqtgacha boshlanmaydi.
+#[tokio::test]
+async fn daily_tournament_opens_itself() {
+    let (addr, state) = start_copy(Duration::from_secs(10), Bank::memory()).await;
+    let mut ali = login(addr, 91, "Ali").await;
+    let tours = |v: &Value| v["type"] == "tours";
+    send(&mut ali, json!({"type": "tours"})).await;
+    assert_eq!(recv_until(&mut ali, "bo'sh", tours).await["tours"], json!([]));
+    state.tours.daily().await;
+    state.tours.daily().await;
+    send(&mut ali, json!({"type": "tours"})).await;
+    let list = recv_until(&mut ali, "kunlik", tours).await["tours"].clone();
+    let t = &list[0];
+    assert_eq!((list.as_array().unwrap().len(), t["official"].as_bool(), t["fee"].as_i64()), (1, Some(true), Some(0)));
+    assert!(t["starts_in_s"].as_i64().unwrap() <= 86_400);
+    send(&mut ali, json!({"type": "join_tour", "id": t["id"]})).await;
+    let t = recv_until(&mut ali, "yozildim", |v| v["type"] == "tour").await;
+    assert_eq!(
+        (t["tour"]["status"].as_str(), t["tour"]["players"][0]["name"].as_str()),
+        (Some("registering"), Some("Ali"))
+    );
+    // Oddiy odam uni boshlab ham, bekor qilib ham yubora olmaydi.
+    send(&mut ali, json!({"type": "start_tour", "id": t["tour"]["id"]})).await;
+    assert_eq!(recv_until(&mut ali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+}
+
 /// Do'stni stolga chaqirish, raqib kartochkasi, o'zaro hisob va do'stlar ro'yxati.
 #[tokio::test]
 async fn friends_call_each_other_and_keep_score() {

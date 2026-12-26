@@ -546,6 +546,13 @@ impl TableState {
             host: first.map_or_else(|| self.host.clone(), |s| s.name().to_string()),
             photo: first.and_then(|s| s.photo()).map(str::to_string),
             present: self.seats.iter().flatten().filter(|s| !s.is_bot() && s.connected).count(),
+            people: self
+                .seats
+                .iter()
+                .flatten()
+                .filter(|s| s.connected && !s.left)
+                .filter_map(|s| s.player_id())
+                .collect(),
         }
     }
 

@@ -512,7 +512,7 @@
   setInterval(() => {
     lobbyTick++;
     if (S.table || document.hidden || !S.live) return;
-    if ((S.screen === "open" && S.lobbyTab !== "tours") || (S.screen === "home" && lobbyTick % 4 === 0)) send({ type: "open_tables" });
+    if (S.screen === "open" && S.lobbyTab === "people") { if (lobbyTick % 2 === 0) send({ type: "people" }); } else if ((S.screen === "open" && S.lobbyTab !== "tours") || (S.screen === "home" && lobbyTick % 4 === 0)) send({ type: "open_tables" });
     // Jang ekrani ochiq turganda ochkolar jonli yangilanadi, unutib qoldirilganda esa besh daqiqadan keyin to'xtaydi.
     // Muddat o'tgan bo'lsa natija so'raladi (server jangni yarim daqiqa ichida yopadi).
     const btOver = btLive() && Date.now() > S.battle.at + S.battle.ends_in_s * 1000 + 3000;
@@ -608,6 +608,7 @@
         render();
         break;
       }
+      case "people": S.people = m.list || []; render(); break;
       case "tours": S.tours = (m.tours || []).map((x) => Object.assign(x, { _at: Date.now() })); render(); break;
       case "tour": onTour(m.tour); break;
       case "tour_match": onTourMatch(m); break;
@@ -739,7 +740,8 @@
       case "friend_call": onFriendCall(m); break;
       case "called":
         S.called[m.player] = m.how;
-        if (m.how === "no") { toast(t("call_no")); handlers.invite(); } else toast(t(m.how === "online" ? "call_ok" : "call_tg"));
+        if (m.how === "no") { toast(t("call_no")); handlers.invite(); } else toast(t({ online: "call_ok", busy: "call_busy", away: "call_away" }[m.how] || "call_tg"));
+        if (m.how === "busy" || m.how === "away") delete S.called[m.player];
         render();
         break;
       case "card":
@@ -946,9 +948,10 @@
     const medal = (i) => `<span class="medal ${i ? "m" + Math.min(i + 1, 3) : ""}">${i + 1}</span>`;
     const pay = tr.payouts && tr.payouts.length;
     const share = tr.size <= 2 ? [100] : tr.size <= 4 ? [70, 30] : [50, 25, 12.5, 12.5];
+    // Qo'shimcha sovrin butunlay chempionga, badallar o'rinlarga bo'linadi (tour.rs).
     const pool = tr.pool + tr.bonus;
     const prizesHtml = pay ? tr.payouts.map((p, i) => `<div class="row ${p[0] === S.me.id ? "self" : ""}">${medal(i)}<b class="grow cut">${esc(p[0] === S.me.id ? t("you") : nick(tourName(tr, p[0]), 14))}</b>${coin(p[1])}</div>`).join("")
-      : pool ? `<div class="ladder">${share.map((w, i) => `<div class="st">${medal(i)}${coinShort(Math.floor((pool * w) / 100))}</div>`).join("")}</div>` : "";
+      : pool ? `<div class="ladder">${share.map((w, i) => Math.floor((tr.pool * w) / 100) + (i ? 0 : tr.bonus)).map((n, i) => (n ? `<div class="st">${medal(i)}${coinShort(n)}</div>` : "")).join("")}</div>` : "";
     const info = `<div class="center small"><b>${esc(gameName(tr.game))} · ${esc(t("tour_players", { n: tr.players.length, m: tr.size }))}</b><br>${statusLine(tr)}</div>
       <div class="t-money"><div><small>${esc(t("tour_fee"))}</small>${tr.fee ? coin(tr.fee) : `<b>${esc(t("tour_free"))}</b>`}</div>
         <div><small>${esc(t("tour_pool"))}</small>${coin(pool)}</div></div>${prizesHtml}`;
@@ -1642,7 +1645,7 @@
       const n = Math.max(1, Math.min(4, Math.floor((KXV.h() / KXV.V.z - 200 - (S.ref ? 62 : 0)) / 44)));
       const me = list.findIndex((x) => x.me), all = list.map((x, i) => [x, i]);
       const show = me < n ? all.slice(0, n) : all.slice(0, n - 1).concat([all[me]]);
-      body = `<div class="sec">${esc(t("fr_week"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc">${rowName(x.me ? t("you") : x.name, 12)}</b><span class="val">${x.points}</span></button>`).join("");
+      body = `<div class="sec">${esc(t("fr_week_h"))}</div>` + show.map(([x, i]) => `<button class="row ${x.me ? "self" : ""}" data-key="s${x.id}" data-act="friends">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc">${rowName(x.me ? t("you") : x.name, 12)}</b><span class="val">${x.points}</span></button>`).join("");
     } else body = `<div class="pitch">${S.ref && KXV.h() < 400 ? "" : `<i class="art">${ART.big("gift")}</i>`}<span>${esc(t("fr_both"))}</span>${coin(refReward())}</div>`;
     return `<div class="panel side-fr">${S.ref ? refBox() : ""}${body}<button class="btn gold" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div>`;
   }
@@ -1655,6 +1658,11 @@
     if (!f.gold_every) return "";
     const n = f.invited % f.gold_every, left = goldLeft();
     return `<div class="goldbox ${left ? "on" : ""}">${face(Object.assign({}, S.me, { gold: true }))}<div class="grow"><b><span class="cut">${esc(t("gold_t"))}</span><em>${left ? "✓ " : ""}${esc(t("days_n", { n: left ? Math.ceil(left / 86400) : f.gold_days }))}</em></b><small>${esc(t("gold_d"))}</small><span class="gp">${pips(n, f.gold_every)}<i>${n}/${f.gold_every}</i></span></div></div>`;
+  }
+  // Kim ko'p do'st olib kelgani: faqat o'ynagan do'stlar, oxirgi 30 kun.
+  function inviterRows(f) {
+    const rows = f.inviters || [];
+    return `<div class="sec">${esc(t("fr_refs_h"))}<small>${esc(t("days_n", { n: 30 }))}</small></div>${rows.length ? rows.map((x, i) => `<div class="row lr ${x.me ? "self" : ""}" data-key="r${i}">${rankMark(i + 1)}${face(x, "xs")}<b class="grow cut fitc">${rowName(x.me ? t("you") : x.name, 22)}</b><span class="val p-n">${ART.icon("users")}${x.count}</span></div>`).join("") : `<div class="empty"><i class="art">${ART.big("crown")}</i>${esc(t("fr_refs_empty"))}</div>`}`;
   }
   function friendsScreen() {
     const f = S.friends;
@@ -1678,7 +1686,8 @@
           ${goldBox(f)}
           <div class="sec">${esc(t("fr_steps"))}<small>${esc(t("fr_n", { n: f.invited }))}</small></div><div class="steps">${steps}</div></div>
           <div class="col-foot"><button class="btn green big shine" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div></div>
-        <div class="panel col w2"><div class="scroll"><div class="sec">${esc(t("fr_week"))}<small>${esc(t("left", { t: span(Math.max(0, f.week_left_s - Math.floor((Date.now() - f.at) / 1000))) }))}</small></div>${list}</div></div></div></div>`;
+        <div class="panel col w2"><div class="tabs">${["week", "refs"].map((k) => `<button class="${(S.frTab || "week") === k ? "on" : ""}" data-act="fr-tab" data-v="${k}">${esc(t("fr_" + k))}</button>`).join("")}</div>
+          <div class="scroll">${S.frTab === "refs" ? inviterRows(f) : `<div class="sec">${esc(t("fr_friends"))}<small>${esc(t("left", { t: span(Math.max(0, f.week_left_s - Math.floor((Date.now() - f.at) / 1000))) }))}</small></div>${list}`}</div></div></div></div>`;
   }
 
   // ---------- viloyatlar jangi ----------
@@ -1817,17 +1826,26 @@
   function boardRows(L, max) {
     return L.top.map((r) => `<div class="row lr ${r.id === S.me.id ? "self" : ""}" data-key="b${r.id}">${rankMark(r.rank)}${face(r, "xs")}<b class="grow cut fitc">${rowName(r.id === S.me.id ? t("you") : r.name, max)}</b>${lgIcon(r.league)}<span class="val">${r.rating}</span></div>`).join("");
   }
+  // Hozir ilovada turganlar: bir bosishda ochiq stol ochilib, shu odam chaqiriladi.
+  function peopleRows() {
+    const list = S.people;
+    if (!list) return spin();
+    if (!list.length) return `<div class="empty"><i class="art">${ART.big("crown")}</i>${esc(t("people_empty"))}<button class="btn green slim" data-act="invite-me">${I("share")}${esc(t("fr_invite"))}</button></div>`;
+    return list.map((x) => `<div class="row frow ${x.busy ? "busy" : ""}" data-key="p${x.id}">${face(x, "", "", true)}
+        <div class="grow"><b class="cut fitc">${rowName(x.name, 20)}</b><small class="p-rt">${lgIcon(x.league)}${x.rating}</small></div>
+        ${x.busy ? `<span class="small muted">${esc(t("is_playing"))}</span>` : `<button class="btn slim call green" data-act="call-any" data-v="${x.id}" aria-label="${esc(t("call"))}">${I("sword")}<span>${esc(t("call"))}</span></button>`}</div>`).join("");
+  }
   function lobbyScreen() {
-    const tab = S.lobbyTab === "tours" ? "tours" : "tables";
+    const tab = S.lobbyTab === "tours" || S.lobbyTab === "people" ? S.lobbyTab : "tables";
     const list = S.openList, tl = S.tours;
     const body = tab === "tours"
       ? !tl ? spin() : tl.length ? tourRows(tl) : `<div class="empty"><i class="art">${ART.big("trophy")}</i>${esc(t("tours_empty"))}</div>`
-      : !list ? spin() : list.length ? list.map(tableRow).join("") : `<div class="empty"><i class="art">${ART.big("swords")}</i>${esc(t("no_open"))}</div>`;
+      : tab === "people" ? peopleRows() : !list ? spin() : list.length ? list.map(tableRow).join("") : `<div class="empty"><i class="art">${ART.big("swords")}</i>${esc(t("no_open"))}</div>`;
     const L = S.league && S.league.game === S.leagueGame ? S.league : null;
     const lg = !L ? spin() : `<button class="mybest" data-act="league">${lgIcon(L.me.league)}<span class="grow"><b>${esc(t("lg_" + L.me.league))}</b><small class="small">${L.me.games ? esc(t("lg_rank", { n: L.me.rank })) : esc(t("lg_no_games"))}</small></span><span class="val">${L.me.rating}</span></button>${boardRows(L, 12)}`;
     const tb = (k, label, n) => `<button class="${tab === k ? "on" : ""}" data-act="lobby-tab" data-v="${k}">${esc(label)}${n ? ` · ${n}` : ""}</button>`;
     return `<div class="page fit lobby">${head(t("online"), { extra: S.online >= 5 ? `<span class="online"><i></i>${fmt(S.online)}</span>` : "" })}
-      <div class="cols"><div class="panel col w2"><div class="tabs">${tb("tables", t("lobby_tables"), list && list.length)}${tb("tours", t("tours"))}</div><div class="scroll">${body}</div></div>
+      <div class="cols"><div class="panel col w2"><div class="tabs">${tb("tables", t("lobby_tables"), list && list.length)}${tb("people", t("lobby_people"))}${tb("tours", t("tours"))}</div><div class="scroll">${body}</div></div>
         <div class="panel col"><div class="tabs">${["bura", "durak"].map((g) => `<button class="${S.leagueGame === g ? "on" : ""}" data-act="league-game" data-v="${g}">${esc(gameName(g))}</button>`).join("")}</div><div class="scroll">${lg}</div></div></div>
       <div class="foot"><button class="btn slim ghost" data-act="code">${I("key")}<span>${esc(t("join_code"))}</span></button>
         ${tab === "tours" ? `<button class="btn gold big" data-act="tour-new">${I("plus")}${esc(t("tour_new"))}</button>` : `<button class="btn green big" data-act="setup" data-v="online">${I("plus")}${esc(t("create"))}</button>`}</div></div>`;
@@ -2843,7 +2861,8 @@
     // ---------- ekranlar ----------
     home() { go("home"); },
     "open-list"() { S.lobbyTab = "tables"; go("open"); },
-    "lobby-tab"(v) { S.lobbyTab = v; send({ type: v === "tours" ? "tours" : "open_tables" }); render(); },
+    "fr-tab"(v) { S.frTab = v; render(); },
+    "lobby-tab"(v) { S.lobbyTab = v; send({ type: v === "tours" || v === "people" ? v : "open_tables" }); render(); },
     league() { go("league"); },
     "league-game"(v) { S.leagueGame = v; send({ type: "league", game: v }); render(); },
     "lg-help"() { S.modal = { kind: "info", title: t("league"), text: t("lg_rules") }; render(); },
@@ -2914,6 +2933,15 @@
       S.called[id] = "…";
       send({ type: "call_friend", player: id, code: tbl.code });
       render();
+    },
+    // Do'st bo'lmagan odam ochiq stolga chaqiriladi: u kelmasa ham boshqa odam o'tirishi mumkin.
+    "call-any"(v) {
+      haptic("light");
+      if (S.table) return;
+      if (!myStake()) { noCoins(); return; }
+      S.setup.players = 2;
+      S.afterOpen = { call: parseInt(v, 10) };
+      createTable("public");
     },
     "answer-call"(v) {
       hideBanner();

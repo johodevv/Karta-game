@@ -7,8 +7,8 @@ window.I18N = {
     hello_ref: "{name} sizni chaqirdi!", hello_gift: "Sizga sovg‘a:", hello_bura: "Kesing va ochko yig‘ing", hello_durak: "Kartadan tez qutuling",
     // do'stlar
     gold_t: "Oltin a’zolik", gold_d: "Oltin ramka, kunlik sovg‘a ×2", gold_got: "Siz oltin a’zosiz!", fr_both: "Ikkalangizga ham", fr_rule: "Do‘stingiz kirib {n} ta o‘yin o‘ynasa, ikkalangizga ham", fr_invite: "Do‘st chaqirish", fr_steps: "Katta sovg‘alar", fr_n: "{n} do‘st",
-    fr_week: "Haftalik reyting", fr_empty: "Do‘stlaringiz kelsa, kim kuchli ekani shu yerda ko‘rinadi", fr_joined: "{name} keldi!",
-    fr_after: "{n} o‘yindan keyin", fr_paid: "{name} o‘ynadi, sovg‘a sizniki!", fr_calls: "{name} o‘yinga chaqiryapti", fr_gift: "Do‘st sovg‘asi", fr_calls_on: "Do‘stlar meni chaqira oladi",
+    call_busy: "U hozir o‘ynayapti", call_away: "U ilovadan chiqib ketdi", lobby_people: "O‘yinchilar", people_empty: "Hozir boshqa o‘yinchi yo‘q", is_playing: "o‘ynayapti", fr_refs: "Takliflar", fr_refs_h: "Eng ko‘p do‘st olib kelganlar", fr_refs_empty: "Birinchi o‘rin bo‘sh. Do‘stingizni chaqiring!", fr_friends: "Do‘stlar", fr_week: "Hafta", fr_week_h: "Haftalik reyting", fr_empty: "Do‘stlaringiz kelsa, kim kuchli ekani shu yerda ko‘rinadi", fr_joined: "{name} keldi!",
+    fr_after: "{n} o‘yindan keyin", fr_paid: "{name} o‘ynadi, sovg‘a sizniki!", fr_calls: "{name} o‘yinga chaqiryapti", fr_gift: "Do‘st sovg‘asi", fr_calls_on: "Meni o‘yinga chaqirish mumkin",
     call: "Chaqirish", call_ok: "Chaqirildi", call_tg: "Telegramiga xabar bordi", call_no: "Unga xabar bormadi, havolani yuboring", ref_box: "{n} ta o‘yin o‘ynang: {c} sizniki",
     ref_title: "🃏 Bura va Durak — Telegramda",
     ref_text: "Kel, karta o‘ynaymiz! Tirik raqiblar, liga va turnirlar bor, hech narsa o‘rnatish shart emas.\n🎁 Shu havoladan kirsang, ikkalamizga ham {n} tanga.\n👇 Bos va kir:",
@@ -216,8 +216,8 @@ window.I18N = {
     hello_gift: "Ваш подарок:", hello_bura: "Бейте и собирайте очки", hello_durak: "Избавьтесь от карт первым",
     // do'stlar
     gold_t: "Золото", gold_d: "Золотая рамка, подарок дня ×2", gold_got: "У вас золотой статус!", fr_both: "И вам, и другу", fr_rule: "Друг сыграет {n} игры — монеты обоим", fr_invite: "Позвать друга", fr_steps: "Подарки", fr_n: "друзей: {n}",
-    fr_week: "Рейтинг недели", fr_empty: "Здесь будет видно, кто из друзей сильнее", fr_joined: "{name} уже здесь!", fr_after: "после {n} игр",
-    fr_paid: "Подарок за {name}!", fr_calls: "{name} зовёт играть", fr_gift: "Подарок за друга", fr_calls_on: "Друзья могут звать меня", call: "Позвать", call_ok: "Приглашение отправлено",
+    call_busy: "Сейчас играет", call_away: "Уже вышел из приложения", lobby_people: "Игроки", people_empty: "Сейчас нет других игроков", is_playing: "играет", fr_refs: "Приглашения", fr_refs_h: "Кто привёл больше друзей", fr_refs_empty: "Первое место свободно. Позовите друга!", fr_friends: "Друзья", fr_week: "Неделя", fr_week_h: "Рейтинг недели", fr_empty: "Здесь будет видно, кто из друзей сильнее", fr_joined: "{name} уже здесь!", fr_after: "после {n} игр",
+    fr_paid: "Подарок за {name}!", fr_calls: "{name} зовёт играть", fr_gift: "Подарок за друга", fr_calls_on: "Меня можно звать в игру", call: "Позвать", call_ok: "Приглашение отправлено",
     call_tg: "Сообщение ушло в Telegram", call_no: "Сообщение не дошло, отправьте ссылку", ref_box: "Сыграйте {n} игры: {c} ваши", ref_title: "🃏 Бура и Дурак — в Telegram",
     ref_text: "Сыграем в карты? Живые соперники, лига и турниры, ничего не нужно устанавливать.\n🎁 Зайдёшь по этой ссылке — нам обоим по {n} монет.\n👇 Жми и заходи:", ref_btn: "🃏 Играть",
     // stol ochish, do'kon, o'yinchi
@@ -424,9 +424,9 @@ window.I18N = {
     hello_gift: "Your gift:", hello_bura: "Cut cards, collect points", hello_durak: "Get rid of your cards first",
     // do'stlar
     gold_t: "Gold member", gold_d: "Golden frame, daily gift ×2", gold_got: "You are a gold member!", fr_both: "For both of you", fr_rule: "When your friend joins and plays {n} games, you both get it", fr_invite: "Invite a friend", fr_steps: "Bigger gifts",
-    fr_n: "{n} friends", fr_week: "Weekly ranking", fr_empty: "See here which of your friends is the strongest",
+    fr_n: "{n} friends", call_busy: "Playing right now", call_away: "Has left the app", lobby_people: "Players", people_empty: "No other players right now", is_playing: "playing", fr_refs: "Invites", fr_refs_h: "Who brought the most friends", fr_refs_empty: "First place is free. Invite a friend!", fr_friends: "Friends", fr_week: "Week", fr_week_h: "Weekly ranking", fr_empty: "See here which of your friends is the strongest",
     fr_joined: "{name} is here!", fr_after: "after {n} games", fr_paid: "{name} played: a gift for you!", fr_calls: "{name} calls you to play", fr_gift: "Friend gift",
-    fr_calls_on: "Friends can call me", call: "Call", call_ok: "Invitation sent", call_tg: "Message sent in Telegram", call_no: "The message didn’t get through, send the link",
+    fr_calls_on: "Others can call me to play", call: "Call", call_ok: "Invitation sent", call_tg: "Message sent in Telegram", call_no: "The message didn’t get through, send the link",
     ref_box: "Play {n} games: {c} is yours", ref_title: "🃏 Bura and Durak in Telegram",
     ref_text: "Let’s play cards! Live players, leagues and tournaments, nothing to install.\n🎁 Join by this link and we both get {n} coins.\n👇 Tap to play:", ref_btn: "🃏 Play",
     // stol ochish, do'kon, o'yinchi

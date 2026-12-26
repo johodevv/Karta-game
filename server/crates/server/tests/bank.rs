@@ -537,6 +537,7 @@ async fn tour_flow(bank: Bank) {
         champion: None,
         payouts: Vec::new(),
         finished_at: None,
+        reminded: false,
     };
     bank.save_tour(&t).await.unwrap();
     let mut t2 = t.clone();
@@ -747,7 +748,21 @@ async fn friends_flow(bank: Bank) {
     let v = bank.friends(ali, NOW).await.unwrap();
     assert_eq!((v.pending.len(), v.pending[0].who.id, v.pending[0].games), (1, f, 1));
 
+    // Takliflar reytingi: faqat o'ynagan do'stlar, oxirgi 30 kun; onlayn ro'yxatda reyting va ruxsat.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let top = bank.top_inviters(ali, 5000, now).await.unwrap();
+    let mine = top.iter().find(|r| r.me).expect("men borman");
+    assert_eq!(mine.count, 5);
+    assert!(top.windows(2).all(|w| w[0].count >= w[1].count));
+    assert!(bank.top_inviters(ali, 5000, now + 31 * DAY).await.unwrap().iter().all(|r| !r.me));
+    let p = bank.people(&[ali, vali, ghost], 10, now).await.unwrap();
+    assert_eq!(p.iter().map(|x| (x.who.id, x.rating, x.busy)).collect::<Vec<_>>(), {
+        let mut v = vec![(ali, 1000, false), (vali, 1000, false)];
+        v.sort();
+        v
+    });
     bank.set_calls(ali, false).await.unwrap();
+    assert_eq!(bank.people(&[ali, vali], 10, now).await.unwrap().len(), 1);
     assert!(!bank.contact(ali).await.unwrap().unwrap().1 && !bank.friends(ali, NOW).await.unwrap().calls);
     bank.set_calls(ali, true).await.unwrap();
     assert!(bank.friends(ali, NOW).await.unwrap().calls);

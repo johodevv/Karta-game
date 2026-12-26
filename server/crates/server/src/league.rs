@@ -180,7 +180,7 @@ type RatingKey = (i64, String, i32);
 #[derive(Default)]
 pub(crate) struct MemLeague {
     /// (o'yinchi, o'yin, mavsum) → (reyting, eng yuqori, o'yinlar, g'alabalar)
-    ratings: HashMap<RatingKey, (i32, i32, i32, i32)>,
+    pub(crate) ratings: HashMap<RatingKey, (i32, i32, i32, i32)>,
     pairs: HashMap<(i32, String, i64, i64), i32>,
     closed: Vec<i32>,
 }

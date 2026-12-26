@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use crate::bank::{day_of, pg_credit, unix_now, Bank, BankError, Store, DAY, DAY_SHIFT};
+use crate::league::{League, START_RATING};
 use crate::progress::level_of;
 
 /// Taklif qilingan do'st shuncha o'yinni oxirigacha o'ynasa mukofot beriladi.
@@ -54,6 +55,9 @@ pub fn gold_dots(count: i64) -> String {
 
 /// Do'stlar ro'yxatida ko'rsatiladigan eng ko'p odam.
 const MAX_FRIENDS: i64 = 50;
+/// Takliflar reytingi: oxirgi necha kun va nechta odam.
+pub const REF_TOP_DAYS: i64 = 30;
+const REF_TOP: i64 = 20;
 
 /// Mini App havolasidagi qiymat: `join_AB12CD`, `join_AB12CD_15`, `tour_ABCD2345_15`, `ref_15`,
 /// `viloyat_15` (viloyatlar jangi), `friends` (do'stlar ekrani).
@@ -159,6 +163,32 @@ pub struct FriendRow {
     pub me: bool,
 }
 
+/// Hozir ilovada turgan odam: o'yinga chaqirish ro'yxati.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OnlinePerson {
+    #[serde(flatten)]
+    pub who: Person,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gold: bool,
+    /// Ikkala o'yindagi eng yuqori reytingi.
+    pub rating: i32,
+    pub league: League,
+    /// Odamlar bilan o'ynayapti.
+    pub busy: bool,
+}
+
+/// Eng ko'p do'st olib kelganlar (oxirgi `REF_TOP_DAYS` kun).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct InviterRow {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gold: bool,
+    pub count: i64,
+    pub me: bool,
+}
+
 /// Havolam bilan kirgan, lekin hali yetarli o'ynamagan do'st.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PendingRef {
@@ -180,7 +210,8 @@ pub struct FriendsView {
     pub pending: Vec<PendingRef>,
     pub list: Vec<FriendRow>,
     pub week_left_s: u64,
-    /// Do'stlar meni o'yinga chaqira oladi.
+    pub inviters: Vec<InviterRow>,
+    /// Meni o'yinga chaqirish mumkin.
     pub calls: bool,
 }
 
@@ -238,6 +269,7 @@ pub(crate) struct MemRef {
     inviter: i64,
     games: i32,
     paid: bool,
+    paid_at: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -354,7 +386,7 @@ impl Bank {
                 if played || back || m.friends.refs.contains_key(&invitee) {
                     return Ok(false);
                 }
-                m.friends.refs.insert(invitee, MemRef { inviter, games: 0, paid: false });
+                m.friends.refs.insert(invitee, MemRef { inviter, games: 0, paid: false, paid_at: 0 });
                 Ok(true)
             }
             Store::Pg(pool) => {
@@ -436,6 +468,7 @@ impl Bank {
                     return Ok(Some(RefGame { inviter, games, paid: None }));
                 }
                 r.paid = true;
+                r.paid_at = unix_now();
                 m.credit(&take, "friend", Some(invitee), REF_REWARD, None)?;
                 m.credit(&give, "friend", Some(inviter), REF_REWARD, None)?;
                 let count = m.friends.refs.values().filter(|r| r.inviter == inviter && r.paid).count() as i64;
@@ -735,8 +768,95 @@ impl Bank {
             pending,
             list,
             week_left_s: week_left(now),
+            inviters: self.top_inviters(me, REF_TOP, now).await?,
             calls,
         })
+    }
+
+    /// Oxirgi kunlarda eng ko'p do'st olib kelganlar. Faqat o'ynagan do'stlar hisoblanadi.
+    pub async fn top_inviters(&self, me: i64, limit: i64, now: u64) -> Result<Vec<InviterRow>, BankError> {
+        type Row = (i64, String, Option<String>, bool, i64);
+        let since = now as i64 - REF_TOP_DAYS * 86_400;
+        let rows: Vec<Row> = match &self.store {
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                let mut n: HashMap<i64, i64> = HashMap::new();
+                for r in m.friends.refs.values().filter(|r| r.paid && r.paid_at > since) {
+                    *n.entry(r.inviter).or_default() += 1;
+                }
+                let mut v: Vec<Row> = n
+                    .into_iter()
+                    .filter_map(|(id, count)| {
+                        let p = m.players.get(&id)?;
+                        Some((id, p.name.clone(), p.photo.clone(), p.gold_until > now as i64, count))
+                    })
+                    .collect();
+                v.sort_by_key(|r| (-r.4, r.0));
+                v.truncate(limit as usize);
+                v
+            }
+            Store::Pg(pool) => {
+                sqlx::query_as(
+                    "select p.id, p.name, p.photo, coalesce(p.gold_until > now(), false), r.n
+                       from (select inviter, count(*) as n from referrals
+                              where rewarded_at > to_timestamp($1::bigint)
+                              group by inviter order by n desc, inviter limit $2) r
+                       join players p on p.id = r.inviter order by r.n desc, p.id",
+                )
+                .bind(since)
+                .bind(limit)
+                .fetch_all(pool)
+                .await?
+            }
+        };
+        let row = |(id, name, photo, gold, count)| InviterRow { name, photo, gold, count, me: id == me };
+        Ok(rows.into_iter().map(row).collect())
+    }
+
+    /// Chaqirish mumkin bo'lgan odamlar: reytingi balandlari oldinda. Chaqiruvni o'chirganlar ko'rinmaydi.
+    pub async fn people(&self, ids: &[i64], limit: i64, now: u64) -> Result<Vec<OnlinePerson>, BankError> {
+        type Row = (i64, String, Option<String>, bool, i32);
+        let season = crate::league::season_at(now).0;
+        let rows: Vec<Row> =
+            match &self.store {
+                Store::Memory(m) => {
+                    let m = m.lock().expect("qulf");
+                    let mut v: Vec<Row> = ids
+                        .iter()
+                        .filter(|id| !m.friends.no_calls.contains(id))
+                        .filter_map(|id| {
+                            let p = m.players.get(id)?;
+                            let mine =
+                                m.league.ratings.iter().filter(|((who, _, s), r)| who == id && *s == season && r.2 > 0);
+                            let best = mine.map(|(_, r)| r.0).max().unwrap_or(START_RATING);
+                            Some((*id, p.name.clone(), p.photo.clone(), p.gold_until > now as i64, best))
+                        })
+                        .collect();
+                    v.sort_by_key(|r| (-r.4, r.0));
+                    v.truncate(limit as usize);
+                    v
+                }
+                Store::Pg(pool) => sqlx::query_as(
+                    "select p.id, p.name, p.photo, coalesce(p.gold_until > now(), false), coalesce(max(r.rating), $3)
+                       from players p left join ratings r on r.player_id = p.id and r.season = $2 and r.games > 0
+                      where p.id = any($1) and p.calls
+                      group by p.id order by 5 desc, p.id limit $4",
+                )
+                .bind(ids)
+                .bind(season)
+                .bind(START_RATING)
+                .bind(limit)
+                .fetch_all(pool)
+                .await?,
+            };
+        let row = |(id, name, photo, gold, rating)| OnlinePerson {
+            who: Person { id, name, photo },
+            gold,
+            rating,
+            league: League::of(rating),
+            busy: false,
+        };
+        Ok(rows.into_iter().map(row).collect())
     }
 
     /// Haftaning eng kuchlilari (botdagi `/top`): ismi va ochkosi, so'ragan odamning o'rni.

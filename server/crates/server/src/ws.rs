@@ -29,6 +29,8 @@ const READ_TIMEOUT: Duration = Duration::from_secs(75);
 const PING_EVERY: Duration = Duration::from_secs(25);
 /// Bitta ulanish bir vaqtda o'tira oladigan stollar.
 const MAX_TABLES_PER_CONN: usize = 4;
+/// Onlayn odamlar ro'yxatida ko'pi bilan.
+const PEOPLE_LIMIT: i64 = 40;
 
 pub async fn handler(ws: WebSocketUpgrade, State(app): State<Arc<AppState>>) -> Response {
     // Server o'chyapti: ilova birozdan keyin yangi nusxaga ulanadi.
@@ -686,13 +688,26 @@ async fn handle(
             conn.send(&ServerMsg::Friends { view: Box::new(view) });
             Ok(())
         }
+        ClientMsg::People => {
+            let mut ids = app.hub.ids();
+            ids.retain(|id| *id != pid);
+            let mut list = app.bank.people(&ids, PEOPLE_LIMIT, now_unix()).await?;
+            let playing = app.registry.playing();
+            for p in &mut list {
+                p.busy = playing.contains(&p.who.id);
+            }
+            list.sort_by_key(|p| p.busy);
+            conn.send(&ServerMsg::People { list });
+            Ok(())
+        }
         ClientMsg::CallFriend { player, code } => {
             // Faqat o'zim o'tirgan, hali boshlanmagan stolga.
             table(joined, &code)?;
             let summary = app.registry.summary(&code).ok_or_else(closed)?;
             let (social, from, me) = (Arc::clone(&app.social), session.player.clone(), conn.clone());
+            let busy = app.registry.playing().contains(&player);
             aside(app, conn, async move {
-                let how = social.call(&from, player, &summary).await?;
+                let how = social.call(&from, player, &summary, busy).await?;
                 me.send(&ServerMsg::Called { player, how });
                 Ok(())
             });

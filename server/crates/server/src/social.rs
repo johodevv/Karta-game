@@ -13,7 +13,7 @@ use crate::friends::{
     gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
 };
 use crate::hub::Hub;
-use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableSummary};
+use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSummary};
 use crate::telegram::{plain_name, thousands, Lang, Telegram};
 
 /// Bitta do'stni qayta chaqirish oralig'i: ilovadagi va bot xabari bilan.
@@ -21,6 +21,9 @@ const CALL_GAP_ONLINE: Duration = Duration::from_secs(20);
 const CALL_GAP_CHAT: Duration = Duration::from_secs(3 * 60);
 /// Bitta odamga chaqiruv xabari (kim chaqirsa ham) shundan tez-tez yuborilmaydi.
 const CALLED_GAP: Duration = Duration::from_secs(60);
+/// Do'st bo'lmagan odam: bitta odam uni qayta chaqirishi va undan qat'i nazar umumiy oraliq.
+const CALL_GAP_STRANGER: Duration = Duration::from_secs(60);
+const NUDGE_GAP: Duration = Duration::from_secs(20);
 /// «Do'stingiz kirdi» bot xabari shundan tez-tez yuborilmaydi.
 const JOINED_GAP: Duration = Duration::from_secs(3_600);
 
@@ -42,6 +45,7 @@ pub struct Social {
     telegram: Option<Arc<Telegram>>,
     calls: Mutex<HashMap<(i64, i64), Instant>>,
     called: Mutex<HashMap<i64, Instant>>,
+    nudged: Mutex<HashMap<i64, Instant>>,
     joined: Mutex<HashMap<i64, Instant>>,
     pub battles: Arc<Battles>,
 }
@@ -83,6 +87,7 @@ impl Social {
             telegram,
             calls: Mutex::default(),
             called: Mutex::default(),
+            nudged: Mutex::default(),
             joined: Mutex::default(),
         })
     }
@@ -224,12 +229,20 @@ impl Social {
         });
     }
 
-    /// Do'stni stolga chaqirish. Qaytadi: `online`, `telegram` yoki `no`.
-    pub async fn call(&self, from: &PlayerInfo, to: i64, table: &TableSummary) -> Result<&'static str, ApiError> {
+    /// Do'stni (yoki ochiq stolga hozir ilovada turgan odamni) chaqirish.
+    /// Qaytadi: `online`, `telegram`, `busy`, `away` yoki `no`.
+    pub async fn call(
+        &self,
+        from: &PlayerInfo,
+        to: i64,
+        table: &TableSummary,
+        busy: bool,
+    ) -> Result<&'static str, ApiError> {
         if table.stage != Stage::Waiting || table.seated >= table.settings.players {
             return Err(ApiError::new(ErrorCode::Started, "stolda bo'sh o'rin yo'q"));
         }
-        if self.bank.pair_score(from.id, to).await?.is_none() {
+        let friend = self.bank.pair_score(from.id, to).await?.is_some();
+        if !friend && (table.settings.mode != TableMode::Public || to == from.id) {
             return Err(ApiError::new(ErrorCode::Forbidden, "faqat do'stlarni chaqirish mumkin"));
         }
         let Some((lang, allowed)) = self.bank.contact(to).await? else { return Ok("no") };
@@ -239,8 +252,16 @@ impl Social {
         let s = &table.settings;
         let early = || ApiError::new(ErrorCode::Limit, "do'stingiz hozirgina chaqirilgan");
         if self.hub.is_online(to) {
-            if !pass(&self.calls, (from.id, to), CALL_GAP_ONLINE) {
+            // O'yinchi chaqiruvni ko'rmaydi: chaqirgan odam ham buni bilsin.
+            if busy {
+                return Ok("busy");
+            }
+            if !pass(&self.calls, (from.id, to), if friend { CALL_GAP_ONLINE } else { CALL_GAP_STRANGER }) {
                 return Err(early());
+            }
+            // Begonalar birin-ketin chaqirib bezovta qilmasin.
+            if !friend && !pass(&self.nudged, to, NUDGE_GAP) {
+                return Ok("busy");
             }
             let who = Person { id: from.id, name: from.name.clone(), photo: from.photo.clone() };
             let msg = ServerMsg::FriendCall {
@@ -253,6 +274,9 @@ impl Social {
             if self.hub.send(to, &msg) {
                 return Ok("online");
             }
+        }
+        if !friend {
+            return Ok("away");
         }
         let Some(tg) = self.telegram.as_ref() else { return Ok("no") };
         if !pass(&self.calls, (from.id, to), CALL_GAP_CHAT) || !pass(&self.called, to, CALLED_GAP) {

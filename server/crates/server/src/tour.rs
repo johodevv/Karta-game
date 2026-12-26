@@ -40,6 +40,14 @@ pub const MAX_OWN: usize = 2;
 pub const MAX_REPLAYS: u32 = 3;
 /// Tugagan turnir ro'yxatda shuncha turadi.
 const KEEP_FINISHED: i64 = 86_400;
+/// Kunlik turnir har kuni shu vaqtda boshlanadi: 21:00 Toshkent (16:00 UTC).
+pub const DAILY_AT: i64 = 16 * 3_600;
+/// Kunlik turnir chempioniga sovrin. Qatnashish bepul.
+pub const DAILY_BONUS: i64 = 10_000;
+/// Kunlik turnirning «egasi»: hech kim (Telegram id 0 bo'lmaydi).
+const DAILY_CREATOR: i64 = 0;
+/// Yozilganlarga boshlanishidan shuncha soniya oldin eslatiladi.
+const REMIND_BEFORE: i64 = 600;
 const ID_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ID_LEN: usize = 8;
 
@@ -109,6 +117,9 @@ pub struct Tour {
     pub champion: Option<i64>,
     pub payouts: Vec<(i64, i64)>,
     pub finished_at: Option<i64>,
+    /// Boshlanishidan oldin eslatma yuborilgan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reminded: bool,
 }
 
 /// Mijozga yuboriladigan ko'rinish.
@@ -136,6 +147,20 @@ impl Tour {
 
     fn joined(&self, player: i64) -> bool {
         self.players.iter().any(|p| p.id == player)
+    }
+
+    /// Har kuni o'zi ochiladigan turnir.
+    fn daily(&self) -> bool {
+        self.creator == DAILY_CREATOR
+    }
+
+    /// Yozilganlarga eslatma vaqti keldi (faqat ancha oldin e'lon qilingan turnir).
+    fn remind_due(&self, now: i64) -> bool {
+        let left = self.starts_at - now;
+        !self.reminded
+            && self.status == TourStatus::Registering
+            && (60..=REMIND_BEFORE).contains(&left)
+            && self.starts_at - self.created_at >= 3 * REMIND_BEFORE
     }
 
     fn active(&self) -> bool {
@@ -395,6 +420,7 @@ enum Cmd {
     Cancel { player: i64, admin: bool, id: String, reply: Reply<TourView> },
     Get { id: String, reply: Reply<TourView> },
     List { player: i64, reply: Reply<Vec<TourView>> },
+    Daily,
 }
 
 /// Turnir xizmatiga murojaat.
@@ -426,6 +452,11 @@ impl Tours {
         let (rep_tx, rep_rx) = mpsc::channel(256);
         tokio::spawn(run(deps, rx, rep_tx, rep_rx));
         Tours { tx }
+    }
+
+    /// Kunlik turnirni yoqish: har kuni o'zi ochiladi (`DAILY_AT`).
+    pub async fn daily(&self) {
+        let _ = self.tx.send(Cmd::Daily).await;
     }
 
     async fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> Cmd) -> Result<T, ApiError> {
@@ -461,6 +492,7 @@ struct Service {
     deps: Deps,
     tours: HashMap<String, Tour>,
     reports: mpsc::Sender<MatchReport>,
+    daily: bool,
 }
 
 async fn run(
@@ -469,7 +501,7 @@ async fn run(
     rep_tx: mpsc::Sender<MatchReport>,
     mut rep_rx: mpsc::Receiver<MatchReport>,
 ) {
-    let mut svc = Service { deps, tours: HashMap::new(), reports: rep_tx };
+    let mut svc = Service { deps, tours: HashMap::new(), reports: rep_tx, daily: false };
     svc.recover().await;
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
@@ -582,13 +614,22 @@ impl Service {
                 };
                 let _ = reply.send(r);
             }
+            Cmd::Daily => {
+                self.daily = true;
+                self.open_daily().await;
+            }
             Cmd::Get { id, reply } => {
                 let _ = reply.send(self.view(&id));
             }
             Cmd::List { player, reply } => {
                 let now = unix_now();
-                let mut list: Vec<&Tour> =
-                    self.tours.values().filter(|t| t.official || t.joined(player) || t.creator == player).collect();
+                // Hech kim yig'ilmagan kunlik turnir ro'yxatda osilib turmaydi.
+                let shown = |t: &&Tour| {
+                    (t.official && !(t.daily() && t.status == TourStatus::Cancelled))
+                        || t.joined(player)
+                        || t.creator == player
+                };
+                let mut list: Vec<&Tour> = self.tours.values().filter(shown).collect();
                 list.sort_by_key(|t| {
                     (t.status as u8, if t.active() { t.starts_at } else { -t.finished_at.unwrap_or(0) })
                 });
@@ -634,6 +675,7 @@ impl Service {
             champion: None,
             payouts: Vec::new(),
             finished_at: None,
+            reminded: false,
         };
         // Yopiq turnirni ochgan o'zi birinchi qatnashchi.
         if !req.official && t.fee > 0 {
@@ -666,7 +708,8 @@ impl Service {
         }
         let t = self.tours.get_mut(id).expect("bor");
         t.players.push(entrant(&player, lang));
-        let full = t.players.len() >= t.size;
+        // Kunlik turnir to'lsa ham e'lon qilingan vaqtida boshlanadi.
+        let full = t.players.len() >= t.size && !t.daily();
         if full {
             self.begin(id).await;
         } else {
@@ -877,13 +920,82 @@ impl Service {
         tracing::info!(tour = %id, champion = champ, "turnir tugadi");
     }
 
+    /// Navbatdagi kunlik turnir ro'yxatda turadi: Bura va Durak kunma-kun almashadi.
+    /// Raqami kundan yasaladi, shuning uchun bir kunga ikkitasi ochilmaydi.
+    async fn open_daily(&mut self) {
+        if !self.daily {
+            return;
+        }
+        let now = unix_now();
+        let (id, game, starts_at) = daily_slot(now);
+        if self.tours.contains_key(&id) {
+            return;
+        }
+        let t = Tour {
+            id: id.clone(),
+            name: "KartaXona kubogi".into(),
+            game,
+            size: 32,
+            fee: 0,
+            bonus: DAILY_BONUS,
+            official: true,
+            creator: DAILY_CREATOR,
+            creator_name: "KartaXona".into(),
+            created_at: now,
+            starts_at,
+            status: TourStatus::Registering,
+            players: Vec::new(),
+            rounds: Vec::new(),
+            champion: None,
+            payouts: Vec::new(),
+            finished_at: None,
+            reminded: false,
+        };
+        self.tours.insert(id.clone(), t);
+        self.save(&id).await;
+    }
+
+    /// «10 daqiqadan keyin boshlanadi»: kelmaganlar texnik mag'lub bo'lib qolmasin.
+    async fn remind(&mut self, id: &str) {
+        let Some(t) = self.tours.get_mut(id) else { return };
+        t.reminded = true;
+        let t = t.clone();
+        self.save(id).await;
+        let Some(tg) = self.deps.telegram.clone() else { return };
+        let min = ((t.starts_at - unix_now()) as f64 / 60.0).round().max(1.0) as i64;
+        let link = crate::friends::Start { tour: Some(t.id.clone()), ..Default::default() };
+        let away: Vec<Entrant> =
+            t.players.iter().filter(|p| p.id > 0 && !self.deps.hub.is_online(p.id)).cloned().collect();
+        tokio::spawn(async move {
+            for p in away {
+                let (text, button) = match p.lang.as_deref().map(|l| &l[..l.len().min(2)]) {
+                    Some("ru") => {
+                        (format!("🏆 «{}» начнётся через {min} мин. Соперники уже собираются!", t.name), "🃏 Войти")
+                    }
+                    Some("en") => {
+                        (format!("🏆 «{}» starts in {min} min. Your rivals are gathering!", t.name), "🃏 Enter")
+                    }
+                    _ => (
+                        format!("🏆 «{}» {min} daqiqadan keyin boshlanadi. Raqiblar yig‘ilyapti!", t.name),
+                        "🃏 Kirish",
+                    ),
+                };
+                if let Err(e) = tg.send_app_message(p.id, &text, button, &link).await {
+                    tracing::debug!(player = p.id, error = %e, "turnir eslatmasi yuborilmadi");
+                }
+            }
+        });
+    }
+
     async fn tick(&mut self) {
         let now = unix_now();
+        self.open_daily().await;
         let ids: Vec<String> = self.tours.keys().cloned().collect();
         for id in ids {
             let Some(t) = self.tours.get(&id) else { continue };
             match t.status {
                 TourStatus::Registering if now >= t.starts_at => self.begin(&id).await,
+                TourStatus::Registering if t.remind_due(now) => self.remind(&id).await,
                 TourStatus::Running if champion(&t.rounds).is_some() => {
                     self.finish(&id).await;
                     self.changed(&id).await;
@@ -901,6 +1013,17 @@ impl Service {
             }
         }
     }
+}
+
+/// Navbatdagi kunlik turnir: raqami, o'yini va boshlanish vaqti.
+fn daily_slot(now: i64) -> (String, GameKind, i64) {
+    let day = (now - DAILY_AT).div_euclid(86_400) + 1;
+    let mut id = String::from("KUB");
+    for shift in [20, 15, 10, 5, 0] {
+        id.push(ID_ALPHABET[(day >> shift) as usize & 31] as char);
+    }
+    let game = if day % 2 == 0 { GameKind::Bura } else { GameKind::Durak };
+    (id, game, day * 86_400 + DAILY_AT)
 }
 
 /// Bosqich nomi: final, yarim final, chorak final yoki «N-bosqich».
@@ -926,6 +1049,20 @@ pub fn stage_name(round: usize, total: usize, lang: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_tour_has_one_slot_a_day() {
+        // 2026-12-25 15:59:59 UTC = 20:59:59 Toshkent: bugungi 21:00 turniri.
+        let day = 20_812 * 86_400;
+        let (a, game, at) = daily_slot(day + DAILY_AT - 1);
+        assert_eq!(at, day + DAILY_AT);
+        assert_eq!(normalize_id(&a).as_deref(), Some(a.as_str()));
+        assert_eq!(daily_slot(day - 5 * 3_600).0, a);
+        // Boshlanishi bilan ertangisi ochiladi, o'yini almashadi.
+        let (b, next, later) = daily_slot(day + DAILY_AT);
+        assert_eq!(later, at + 86_400);
+        assert!(a != b && next != game);
+    }
 
     fn play(rounds: &mut [Vec<Match>], pick: impl Fn(i64, i64) -> i64) {
         loop {

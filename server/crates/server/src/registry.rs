@@ -1,6 +1,6 @@
 //! Ochiq stollar ro'yxati: kod → stol aktori.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -214,6 +214,15 @@ impl Registry {
 
     pub fn summary(&self, code: &str) -> Option<TableSummary> {
         self.tables.lock().expect("qulf").get(code).map(|e| e.summary.borrow().clone())
+    }
+
+    /// Odamlar bilan o'ynayotganlar: ularga chaqiruv ko'rsatilmaydi (bot bilan o'yin xalaqit bermaydi).
+    pub fn playing(&self) -> HashSet<i64> {
+        let tables = self.tables.lock().expect("qulf");
+        let busy = tables.values().map(|e| e.summary.borrow());
+        busy.filter(|s| s.stage == Stage::Playing && s.settings.mode != TableMode::Bot)
+            .flat_map(|s| s.people.clone())
+            .collect()
     }
 
     pub fn remove(&self, code: &str) {

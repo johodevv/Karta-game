@@ -31,6 +31,11 @@ impl Hub {
         self.conns.lock().expect("qulf").contains_key(&player)
     }
 
+    /// Hozir ilovada turgan odamlar.
+    pub fn ids(&self) -> Vec<i64> {
+        self.conns.lock().expect("qulf").keys().copied().collect()
+    }
+
     /// Hozir ilovada nechta odam bor.
     pub fn players(&self) -> usize {
         self.conns.lock().expect("qulf").len()

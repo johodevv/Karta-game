@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::admin::{AdminRow, Channel, IconTask, PlayerRow, Stats, Task};
 use crate::auth::PlayerInfo;
 use crate::bank::{LedgerEntry, Wallet};
-use crate::friends::{FriendsView, GameStats, Person, PlayerCard, RefProgress, RefStep};
+use crate::friends::{FriendsView, GameStats, OnlinePerson, Person, PlayerCard, RefProgress, RefStep};
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
 use crate::quests::Quest;
 
@@ -129,7 +129,10 @@ pub enum ClientMsg {
     AdminBattleStop,
     /// Do'stlar: taklif holati, mukofot bosqichlari va haftalik reyting.
     Friends,
+    /// Hozir ilovada turgan odamlar (chaqirish uchun).
+    People,
     /// Do'stni kutish xonasidagi stolimga chaqirish (ilovada yoki bot xabari bilan).
+    /// Do'st bo'lmagan odam faqat ochiq stolga va faqat u ilovada bo'lsa chaqiriladi.
     CallFriend {
         player: i64,
         code: String,
@@ -331,7 +334,12 @@ pub enum ServerMsg {
         players: usize,
         stake: u32,
     },
-    /// `CallFriend` javobi: `online` (ilovada ko'rdi), `telegram` (bot xabar yubordi)
+    /// `People` javobi.
+    People {
+        list: Vec<OnlinePerson>,
+    },
+    /// `CallFriend` javobi: `online` (ilovada ko'rdi), `telegram` (bot xabar yubordi), `busy`
+    /// (tikishli o'yin o'ynayapti), `away` (begona odam, ilovadan chiqib ketgan)
     /// yoki `no` (xabar yetkazib bo'lmadi: havola yuborish kerak).
     Called {
         player: i64,
@@ -575,6 +583,9 @@ pub struct TableSummary {
     /// Hozir ulangan odamlar. Hech kim ulanmagan stol ochiq ro'yxatda ko'rinmaydi.
     #[serde(skip)]
     pub present: usize,
+    /// Stolda o'tirgan, ulangan odamlar (botlarsiz).
+    #[serde(skip)]
+    pub people: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
