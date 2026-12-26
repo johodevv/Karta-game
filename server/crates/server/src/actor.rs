@@ -73,7 +73,6 @@ pub enum TableCmd {
         conn_id: u64,
         player_id: i64,
         on: bool,
-        practice: bool,
     },
     /// AI ochgan stol kerak emas: hali hech kim kirmagan bo'lsa yopiladi.
     CloseRoom,
@@ -570,8 +569,8 @@ impl Actor {
                     self.conns.retain(|c| c.id != id);
                 }
             }
-            TableCmd::AllowAi { conn_id, player_id, on, practice } => {
-                if let Err(e) = self.state.allow_ai(player_id, on, practice, now()) {
+            TableCmd::AllowAi { conn_id, player_id, on } => {
+                if let Err(e) = self.state.allow_ai(player_id, on, now()) {
                     self.reply_error(conn_id, None, &e);
                 }
             }

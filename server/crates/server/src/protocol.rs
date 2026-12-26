@@ -171,7 +171,7 @@ pub enum ClientMsg {
     AllowAi {
         code: String,
         on: bool,
-        /// Odam rad etmadi, kutib turib bot bilan mashqqa ketdi: boshqa kutayotganlarga AI kelaveradi.
+        /// v=40 ilovasi mashqqa ketganda yuborardi; endi mashq AI kelishini to'smaydi va bu xabar hisobga olinmaydi.
         #[serde(default)]
         practice: bool,
     },

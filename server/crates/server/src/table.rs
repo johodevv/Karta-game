@@ -102,6 +102,8 @@ enum Closed {
     },
 }
 
+/// Natija oynasida ilovani yopgan raqib shuncha kutiladi (qayta kirishga ulgursin).
+const REMATCH_GRACE: Duration = Duration::from_secs(12);
 /// AI shundan katta tikishga o'ynamaydi: kattaroq stolda o'yin do'stona bo'ladi va tikish qaytadi.
 pub const AI_MAX_STAKE: u32 = 1_000;
 /// AI bitta yurish uchun ko'pi bilan shuncha xayoliy taqsimot va vaqt sarflaydi.
@@ -303,8 +305,6 @@ pub struct TableState {
     ai_at: Option<Instant>,
     /// «Odam kutaman» deganlar: ulardan biri stolda ekan AI kelmaydi.
     ai_no: Vec<i64>,
-    /// Kutib turib bot bilan mashq qilayotganlar: faqat hamma mashqda bo'lsa AI kelmaydi.
-    ai_busy: Vec<i64>,
     /// Stolni AI o'zi ochgan: odam kelguncha joyida o'tiradi.
     hosted: bool,
     /// AI bilan o'yin do'stona bo'ladi: boshlanganda tikish egasiga qaytadi.
@@ -339,8 +339,6 @@ struct Saved {
     quit: Vec<usize>,
     #[serde(default)]
     ai_no: Vec<i64>,
-    #[serde(default)]
-    ai_busy: Vec<i64>,
     #[serde(default)]
     hosted: bool,
     #[serde(default)]
@@ -435,7 +433,6 @@ impl TableState {
             deadline_for: Vec::new(),
             ai_at: None,
             ai_no: Vec::new(),
-            ai_busy: Vec::new(),
             hosted: false,
             friendly: false,
             unstaked: false,
@@ -479,7 +476,6 @@ impl TableState {
             result: self.result.clone(),
             quit: self.quit.clone(),
             ai_no: self.ai_no.clone(),
-            ai_busy: self.ai_busy.clone(),
             hosted: self.hosted,
             friendly: self.friendly,
             unstaked: self.unstaked,
@@ -522,7 +518,6 @@ impl TableState {
             deadline_for: Vec::new(),
             ai_at: None,
             ai_no: s.ai_no,
-            ai_busy: s.ai_busy,
             hosted: s.hosted,
             friendly: s.friendly,
             unstaked: s.unstaked,
@@ -691,8 +686,6 @@ impl TableState {
             seat.autopilot = false;
             seat.timeouts = 0;
             if returned {
-                // Ilovani qayta ochdi: mashqda bo'lsa ilova o'zi yana aytadi.
-                self.ai_busy.retain(|&id| id != player.id);
                 self.touch(now);
             }
             return Ok(i);
@@ -749,7 +742,6 @@ impl TableState {
 
     fn forget_wish(&mut self, player_id: i64) {
         self.ai_no.retain(|&id| id != player_id);
-        self.ai_busy.retain(|&id| id != player_id);
     }
 
     pub fn friendly(&self) -> bool {
@@ -790,7 +782,8 @@ impl TableState {
             && self.seats.iter().any(Option::is_none)
     }
 
-    /// Stoldagi biror odam AI'ni xohlamaydi yoki uni kutayotgan odamning o'zi yo'q (hamma mashqda, uzilgan).
+    /// Stoldagi biror odam AI'ni xohlamaydi yoki hamma uzilib qolgan. Kutib turib mashq qilayotgan odam
+    /// ham kutyapti: AI kelsa ilova uni stolga qaytaradi (xuddi odam kelgandagidek).
     fn ai_refused(&self) -> bool {
         let mut waiting = false;
         for s in self.seats.iter().flatten() {
@@ -798,26 +791,23 @@ impl TableState {
             if self.ai_no.contains(&id) {
                 return true;
             }
-            waiting |= s.connected && !self.ai_busy.contains(&id);
+            waiting |= s.connected;
         }
         !waiting
     }
 
-    /// AI kelishiga rozilik yoki `on = false`: «Odam kutaman», `practice` bilan esa mashqqa ketdi.
-    pub fn allow_ai(&mut self, player_id: i64, on: bool, practice: bool, now: Instant) -> Result<(), ApiError> {
+    /// AI kelishiga rozilik yoki `on = false`: «Odam kutaman».
+    pub fn allow_ai(&mut self, player_id: i64, on: bool, now: Instant) -> Result<(), ApiError> {
         self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
         if self.stage != Stage::Waiting {
             return Err(ApiError::new(ErrorCode::Started, "o'yin allaqachon boshlangan"));
         }
-        let was = (self.ai_no.contains(&player_id), self.ai_busy.contains(&player_id));
-        if was != (!on && !practice, !on && practice) {
+        if self.ai_no.contains(&player_id) == on {
             self.forget_wish(player_id);
             if !on {
-                if practice { &mut self.ai_busy } else { &mut self.ai_no }.push(player_id);
-                if self.ai_refused() {
-                    self.hosted = false; // AI ochgan stol ham endi shu odamniki
-                    self.clear_ai();
-                }
+                self.ai_no.push(player_id);
+                self.hosted = false; // AI ochgan stol ham endi shu odamniki
+                self.clear_ai();
             }
             self.touch(now);
         }
@@ -914,7 +904,7 @@ impl TableState {
             let seat = self.seats[i].as_mut().expect("o'rin bor");
             if seat.connected != connected {
                 seat.connected = connected;
-                let waiting = self.stage == Stage::Waiting && self.tour.is_none();
+                let waiting = self.stage != Stage::Playing && self.tour.is_none();
                 seat.away_since = (!connected && waiting).then_some(now);
                 self.touch(now);
             }
@@ -1440,10 +1430,48 @@ impl TableState {
 
     /// Kutish xonasida ulanmagan o'yinchining eng yaqin chiqarilish vaqti.
     fn away_deadline(&self) -> Option<Instant> {
-        if self.stage != Stage::Waiting {
-            return None;
+        let grace = match self.stage {
+            Stage::Waiting => self.timing.wait_grace,
+            Stage::Finished if self.someone_ready() => self.rematch_grace(),
+            _ => return None,
+        };
+        self.seats
+            .iter()
+            .flatten()
+            .filter(|s| !s.left && !s.ready)
+            .filter_map(|s| s.away_since)
+            .min()
+            .map(|t| t + grace)
+    }
+
+    /// Onlayn stolda kimdir «Yana o'ynash»ni bosib qolganlarni kutyapti.
+    fn someone_ready(&self) -> bool {
+        self.settings.mode == TableMode::Public
+            && self.seats.iter().flatten().any(|s| !s.is_bot() && !s.left && s.ready && s.connected)
+    }
+
+    fn rematch_grace(&self) -> Duration {
+        self.timing.wait_grace.min(REMATCH_GRACE)
+    }
+
+    /// O'yin tugagach ilovani yopib ketganlar cheksiz kutilmaydi: o'rni bo'shaydi, «Yana o'ynash»ni
+    /// bosganlar davom etadi (bo'sh o'ringa odam yoki AI keladi).
+    fn drop_silent(&mut self, now: Instant) -> bool {
+        if self.stage != Stage::Finished || !self.someone_ready() {
+            return false;
         }
-        self.seats.iter().flatten().filter_map(|s| s.away_since).min().map(|t| t + self.timing.wait_grace)
+        let grace = self.rematch_grace();
+        let mut gone = false;
+        for s in self.seats.iter_mut().flatten().filter(|s| !s.left && !s.ready) {
+            if s.away_since.is_some_and(|t| t + grace <= now) {
+                s.left = true;
+                gone = true;
+            }
+        }
+        gone && (self.maybe_rematch(now) || {
+            self.touch(now);
+            true
+        })
     }
 
     /// Kutish xonasidan chiqib ketib qaytmaganlar o'rnidan chiqariladi: stol
@@ -1497,7 +1525,7 @@ impl TableState {
         if self.no_show(now) {
             return true;
         }
-        if self.drop_away(now) {
+        if self.drop_away(now) || self.drop_silent(now) {
             return true;
         }
         if self.stage == Stage::Waiting && self.start_at.is_some_and(|t| t <= now) {
@@ -2763,13 +2791,13 @@ mod tests {
         let mut t = ai_table(GameKind::Bura, 2, TableMode::Public, 100, now);
         let at = now + Duration::from_secs(30);
         call_ai(&mut t, &[sardor()], true, at);
-        t.allow_ai(1, false, false, at).unwrap();
+        t.allow_ai(1, false, at).unwrap();
         assert!(!t.has_ai() && t.start_at.is_none() && t.ai_at.is_none());
         t.tick(late);
         assert!(t.take_ai_due().is_none() && t.stage() == Stage::Waiting);
-        t.allow_ai(1, true, false, late).unwrap();
+        t.allow_ai(1, true, late).unwrap();
         assert_eq!(t.ai_at, Some(late + Duration::from_secs(30)));
-        assert!(t.allow_ai(5, false, false, late).is_err(), "begona odam boshqara olmaydi");
+        assert!(t.allow_ai(5, false, late).is_err(), "begona odam boshqara olmaydi");
         // Nom bergan admin yo'q: AI kelmaydi.
         call_ai(&mut t, &[], true, late + Duration::from_secs(30));
         assert!(!t.has_ai() && t.start_at.is_none());
@@ -2777,8 +2805,8 @@ mod tests {
         let me = || Face { id: 1, name: "Ali".into(), photo: None };
         call_ai(&mut t, &[me(), sardor()], true, late + Duration::from_secs(60));
         assert_eq!(t.ai_names(), ["Sardor AI"]);
-        t.allow_ai(1, false, false, late).unwrap();
-        t.allow_ai(1, true, false, late).unwrap();
+        t.allow_ai(1, false, late).unwrap();
+        t.allow_ai(1, true, late).unwrap();
         call_ai(&mut t, &[me()], true, late + Duration::from_secs(60));
         assert_eq!(t.ai_names(), ["Ali AI"]);
         // Odam sanoq paytida ketsa AI ham ketadi.
@@ -2786,30 +2814,51 @@ mod tests {
         assert!(!t.has_ai());
     }
 
-    /// Jonli serverda bo'lgan: birinchi odam kutib turib mashqqa kirdi, keyin kelganlarga ham AI kelmadi.
     #[test]
     fn one_players_wish_does_not_lock_the_table() {
         let now = Instant::now();
         let sec = |s| now + Duration::from_secs(s);
         let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
-        t.allow_ai(1, false, true, now).unwrap();
-        assert!(t.ai_at.is_none(), "yolg'iz odam mashqda: shoshirilmaydi");
         t.join(&p(2, "Vali"), sec(10)).unwrap();
-        assert_eq!(t.ai_at, Some(sec(40)), "Vali kutyapti");
+        assert_eq!(t.ai_at, Some(sec(30)));
         // Yana kimdir kirib chiqdi.
         let mut four = ai_table(GameKind::Durak, 4, TableMode::Public, 100, now);
         four.join(&p(2, "Vali"), sec(20)).unwrap();
         assert_eq!(four.ai_at, Some(sec(30)), "yangi odam kelsa kutish boshidan sanalmaydi");
-        call_ai(&mut t, &[sardor()], true, sec(40));
-        t.tick(sec(45));
+        call_ai(&mut t, &[sardor()], true, sec(30));
+        t.tick(sec(35));
         assert_eq!(t.stage(), Stage::Playing);
         // «Odam kutaman» degan odam ketsa stol yana ochiq.
         let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
         t.join(&p(2, "Vali"), now).unwrap();
-        t.allow_ai(1, false, false, now).unwrap();
+        t.allow_ai(1, false, now).unwrap();
         assert!(t.ai_at.is_none());
         t.leave(1, sec(5)).unwrap();
         assert_eq!(t.ai_at, Some(sec(35)));
+    }
+
+    #[test]
+    fn a_closed_app_does_not_hold_the_rematch() {
+        let mut now = Instant::now();
+        let set = TableSettings { stake: 100, ..settings(GameKind::Durak, 2, TableMode::Public) };
+        let mut t = TableState::new("Q".into(), set, &p(1, "Ali"), fast(), Some(3)).unwrap();
+        t.join(&p(1, "Ali"), now).unwrap();
+        t.join(&p(2, "Vali"), now).unwrap();
+        t.tick(now);
+        run_to_end(&mut t, &mut now);
+        // Vali natija oynasida ilovani yopdi. Hech kim qayta o'ynamoqchi bo'lmasa u shoshirilmaydi.
+        t.set_connected(2, false, now);
+        assert!(t.next_wake().is_none() && !t.tick(now + REMATCH_GRACE));
+        t.ready(1, now).unwrap();
+        assert_eq!((t.stage(), t.next_wake()), (Stage::Finished, Some(now + REMATCH_GRACE)));
+        now += REMATCH_GRACE;
+        assert!(t.tick(now));
+        assert_eq!((t.stage(), t.humans_present()), (Stage::Waiting, 1));
+        assert_eq!(t.ai_at, Some(now + Duration::from_secs(30)), "bo'sh o'ringa AI keladi");
+        // Qaytib kelsa oddiy o'yinchidek yana o'tiradi.
+        t.join(&p(2, "Vali"), now).unwrap();
+        t.tick(now);
+        assert_eq!(t.stage(), Stage::Playing);
     }
 
     #[test]
@@ -2895,7 +2944,7 @@ mod tests {
         t.set_friendly(true);
         t.join(&p(1, "Ali"), now).unwrap();
         // «Odam kutaman»: AI ketadi, stol shu odamniki bo'lib qoladi.
-        t.allow_ai(1, false, false, now).unwrap();
+        t.allow_ai(1, false, now).unwrap();
         assert!(!t.has_ai() && !t.hosted() && t.summary().host == "Ali" && t.summary().open());
         t.join(&p(2, "Vali"), now).unwrap();
         t.tick(now + Duration::from_secs(5));

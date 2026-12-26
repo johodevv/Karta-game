@@ -1718,7 +1718,8 @@ async fn ai_calls_only_free_players() {
     assert_eq!(a["from"]["name"], "Soli AI");
 }
 
-/// Birinchi odam kutib turib mashqqa kirdi, ikkinchisi kutyapti: AI baribir keladi (jonli serverda topilgan xato).
+/// Odam kutib turib mashqqa kirdi: AI baribir keladi (jonli serverda topilgan xato). Eski ilova bu paytda
+/// `practice` bilan xabar yuborardi, u hisobga olinmaydi.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ai_comes_even_if_someone_is_practising() {
     let (addr, app) = start_ai(Duration::from_secs(10), Bank::memory(), Duration::from_millis(500)).await;
@@ -1729,13 +1730,12 @@ async fn ai_comes_even_if_someone_is_practising() {
     send(&mut ali, new).await;
     let code = recv_until(&mut ali, "stol", is_state).await["table"]["code"].clone();
     send(&mut ali, json!({"type": "allow_ai", "code": code, "on": false, "practice": true})).await;
-    let off = |v: &Value| is_state(v) && v["table"]["ai_in_ms"].is_null();
-    recv_until(&mut ali, "mashqda", off).await;
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    send(&mut ali, json!({"type": "create_table", "game": "durak", "players": 2, "mode": "bot"})).await;
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
     send(&mut vali, json!({"type": "join_table", "code": code})).await;
     let on = |v: &Value| is_state(v) && v["table"]["stage"] == "playing";
     let t = recv_until(&mut vali, "AI keldi", on).await["table"].clone();
+    recv_until(&mut ali, "mashqdagi odam ham", |v| on(v) && v["table"]["code"] == code).await;
     // Yagona nom egasi (Ali) stolda bo'lsa ham AI uning nomi bilan o'ynaydi, to'qima nom bilan emas.
     assert_eq!((t["seats"][2]["name"].as_str(), t["seats"][2]["ai"].as_bool()), (Some("Ali AI"), Some(true)), "{t}");
 }

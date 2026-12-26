@@ -1070,7 +1070,7 @@
     store.del("table");
     if (S.modal && ["result", "leave", "player"].includes(S.modal.kind)) S.modal = null;
     const h = S.hold;
-    if (h) { S.hold = null; store.del("hold"); if (S.noAi !== h.code) allowAi(h, true); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
+    if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
     if (newWeb) setTimeout(renew, 600);
     if (S.me && S.conn === "open") refresh();
     offerIcon();
@@ -1118,8 +1118,6 @@
   // ---------- raqib kutayotganda bot bilan o'ynab turish ----------
   // Onlayn stol orqada ochiq turadi (S.hold). Stol to'lishi bilan bot o'yini yopiladi va
   // onlayn stolning 5 soniyalik sanog'i ko'rsatiladi.
-  // Bot bilan o'ynab turganda AI onlayn stolga o'tirib o'yinni bo'lib qo'ymasin; qaytganda yana kelishi mumkin.
-  const allowAi = (tbl, on, practice = false) => { if (tbl.mode === "public" && !tbl.tour) send({ type: "allow_ai", code: tbl.code, on, practice }); };
   const seated = (tbl) => tbl.seats.filter(Boolean).length;
   function onHold(tbl) {
     const more = S.hold && seated(tbl) > seated(S.hold);
@@ -1133,7 +1131,6 @@
     S.hold = null;
     store.del("hold");
     quitTable();
-    if (S.noAi !== tbl.code) allowAi(tbl, true);
     onState(tbl);
     sfx("call");
     haptic("success");
@@ -1158,13 +1155,8 @@
     if (S.leftCode && tbl.code === S.leftCode) return;
     if (S.pendingJoin && S.pendingJoin.code === tbl.code) S.pendingJoin = null;
     if ((S.hold && S.hold.code === tbl.code) || S.holdWait === tbl.code) {
-      const back = S.holdWait === tbl.code;
       S.holdWait = null;
-      if (S.table && S.table.code !== tbl.code && S.table.mode === "bot") {
-        if (back && S.noAi !== tbl.code) allowAi(tbl, false, true); // ilova qayta ochildi, mashq davom etyapti
-        onHold(tbl);
-        return;
-      }
+      if (S.table && S.table.code !== tbl.code && S.table.mode === "bot") { onHold(tbl); return; }
       S.hold = null;
     }
     // Yangi o'yin boshlandi: oldingi natijalar (tajriba, reyting, seriya) tozalanadi.
@@ -1223,7 +1215,7 @@
     const prev = S.table && S.table.code === tbl.code ? S.table : null;
     if (!prev) {
       if (tbl.mode !== "bot") dropHold();
-      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); if (S.noAi !== S.hold.code) allowAi(S.hold, false, true); }
+      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); }
       S.sel = [];
       S.over = S.paid = false;
       S.queued = null;
@@ -2965,7 +2957,7 @@
     },
     "play-bot"() { haptic("light"); createTable("bot"); },
     // «Odam kutaman»: AI joyini bo'shatadi va bu stolga boshqa kelmaydi.
-    "no-ai"() { if (S.table) { haptic("light"); S.noAi = S.table.code; allowAi(S.table, false); } },
+    "no-ai"() { if (S.table) { haptic("light"); send({ type: "allow_ai", code: S.table.code, on: false }); } },
     "wait-bot"() { if (S.table && S.table.stage === "waiting") { haptic("light"); createTable("bot", S.table.game); } },
     // Do'st bilan: yopiq stol bir bosishda ochiladi. Do'stlari yo'q bo'lsa ulashish oynasi ham o'zi chiqadi.
     "play-friend"() { haptic("light"); friendTable(friendList().length ? null : { share: true }); },

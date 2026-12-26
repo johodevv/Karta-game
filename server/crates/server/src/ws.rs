@@ -842,9 +842,10 @@ async fn handle(
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Ready { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
         }
-        ClientMsg::AllowAi { code, on, practice } => {
+        ClientMsg::AllowAi { practice: true, .. } => Ok(()),
+        ClientMsg::AllowAi { code, on, .. } => {
             let tx = table(joined, &code)?;
-            tx.send(TableCmd::AllowAi { conn_id: conn.id, player_id: pid, on, practice }).await.map_err(|_| closed())
+            tx.send(TableCmd::AllowAi { conn_id: conn.id, player_id: pid, on }).await.map_err(|_| closed())
         }
         ClientMsg::MoveSeat { code, seat } => {
             let tx = table(joined, &code)?;
