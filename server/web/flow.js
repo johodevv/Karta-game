@@ -90,8 +90,9 @@
       { t: frame(cleared, { _won: taker ?? null, _hold: true }), ms: T.sweep },
     ];
     const cards = gained(cleared.hand_counts, b.hand_counts);
-    // Avval hujumchi, oxirida himoyachi oladi (core/durak.rs end_round).
-    if (cards) out.push({ t: frame({ ...b, table: [], finished: false }, { _deal: { first: a.attacker, last: a.defender, by: "seat" }, _deck: a.stock, _hold: true }), ms: dealMs(cards) });
+    // Avval raundni boshlagan, oxirida himoyachi oladi (core/durak.rs end_round).
+    const first = a.opener ?? a.attacker;
+    if (cards) out.push({ t: frame({ ...b, table: [], finished: false }, { _deal: { first, last: a.defender === first ? null : a.defender, by: "seat" }, _deck: a.stock, _hold: true }), ms: dealMs(cards) });
     out.push({ t: N, ms: 0 });
     return out;
   }

@@ -5,7 +5,7 @@
   --av: 46px; --dk: 58px; --sidew: min(calc(23 * var(--vw)), 190px); --fan: .85;
   /* tepa burchakdagi tugmalar eni: to'liq ekranda Telegram'niki, aks holda o'zimizning menyu */
   --cl: calc(var(--safe-l) + 60px); --cr: calc(var(--safe-r) + 60px);
-  position: fixed; inset: 0; overflow: hidden; touch-action: manipulation;
+  position: fixed; inset: 0; overflow: hidden; overflow: clip; touch-action: manipulation;
   background: radial-gradient(75% 80% at 50% 45%, #0000 40%, #0000008c 100%), var(--table-bg) center / cover no-repeat, var(--table-bg-s) center / cover no-repeat, #0f3236;
 }
 html.tgtop .game { --cl: calc(var(--sys-l) + 112px); --cr: calc(var(--sys-r) + 104px); }
@@ -166,6 +166,7 @@ html.low .dealsum { padding: 4px 8px 7px; } html.low .dealsum .st { padding: 1px
 .pchip.gold { background: linear-gradient(#ffd96a, #ffc93c 50%, #f59e0b); color: #2a1700; }
 .pchip.green { background: linear-gradient(#4ade80, #22c55e 55%, #16a34a); text-shadow: 0 1px 2px #0005; }
 .pchip.dark { background: linear-gradient(#5b4632, #3b2c1e); }
+.pchip.two { min-height: 38px; padding: 4px 18px; font-size: 15px; }
 .pchip:active { transform: scale(.95); }
 .oops { position: absolute; z-index: 8; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 9px 18px; border-radius: 14px; background: #9f1239f2; color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 6px 20px #000a; pointer-events: none; animation: oops 1.6s ease forwards; white-space: nowrap; }
 @keyframes oops { 0% { opacity: 0; transform: translate(-50%, -30%); } 10% { opacity: 1; transform: translate(-50%, -50%) rotate(-1.5deg); } 18% { transform: translate(-50%, -50%) rotate(1.5deg); } 26%, 80% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, -50%); } }

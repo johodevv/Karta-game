@@ -158,8 +158,13 @@ pub fn durak_move(view: &DurakView) -> Option<DurakAction> {
         let card = *view.hand.iter().min_by_key(|c| durak_value(**c, trump)).expect("qo'l bo'sh emas");
         return Some(DurakAction::Attack(vec![card]));
     }
-    // Qo'li bo'sh yoki chegara to'lgan hujumchidan javob kutilmaydi.
-    if !(view.taking || all_beaten) || view.done[me] || view.hand.is_empty() || view.table.len() >= view.limit {
+    // Himoyachining yonida bo'lmagan tashlamaydi, qo'li bo'sh yoki chegara to'lgan hujumchidan javob kutilmaydi.
+    if !view.throwers.contains(&me)
+        || !(view.taking || all_beaten)
+        || view.done[me]
+        || view.hand.is_empty()
+        || view.table.len() >= view.limit
+    {
         return None;
     }
     let ranks: Vec<_> =
@@ -168,7 +173,10 @@ pub fn durak_move(view: &DurakView) -> Option<DurakAction> {
         .hand
         .iter()
         .copied()
-        .filter(|c| c.suit != trump && ranks.contains(&c.rank) && c.rank < crate::card::Rank::Queen)
+        // Dasta tugagach yirik kartani asrashning foydasi yo'q: qo'lni tezroq bo'shatgan yutadi.
+        .filter(|c| {
+            c.suit != trump && ranks.contains(&c.rank) && (view.stock == 0 || c.rank < crate::card::Rank::Queen)
+        })
         .min_by_key(|c| c.rank);
     if let Some(card) = cheap {
         return Some(DurakAction::Attack(vec![card]));

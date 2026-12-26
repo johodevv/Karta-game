@@ -332,3 +332,123 @@ fn round_history_matches_hands_in_bot_games() {
         assert!(g.is_finished());
     }
 }
+
+/// Himoyachiga faqat ikki yonidagi o'yinchi tashlaydi: to'rt kishida qarshisidagi kutadi va uning
+/// «Bito» sini ham hech kim kutmaydi.
+#[test]
+fn only_neighbours_throw_in() {
+    let a = ["8H", "6C", "7S", "QD", "6S", "9C"];
+    let b = ["10H", "KS", "AC", "9D", "JH", "6D"];
+    let cc = ["8C", "10C", "7D", "QS", "QH", "JC"];
+    let d = ["8D", "10D", "7C", "KD", "KH", "AS"];
+    let mut g = Durak::new(cfg(4, false), deck_with(&[a, b, cc, d], "AH"), Some(0)).unwrap();
+    g.act(0, DurakAction::Attack(vec![c("8H")])).unwrap();
+    assert_eq!(g.view(3).throwers, [0, 2]);
+    g.act(1, DurakAction::Beat { attack: c("8H"), with: c("10H") }).unwrap();
+    assert_eq!(g.awaiting(), [0, 2]);
+    assert_eq!(g.act(3, DurakAction::Attack(vec![c("10D")])), Err(DurakError::NotYourRole));
+    assert_eq!(g.act(3, DurakAction::Done), Err(DurakError::NotYourRole));
+    assert_eq!(bot::durak_move(&g.view(3)), None);
+    g.act(2, DurakAction::Attack(vec![c("10C")])).unwrap();
+    g.act(1, DurakAction::Take).unwrap();
+    assert_eq!(g.act(3, DurakAction::Attack(vec![c("8D")])), Err(DurakError::NotYourRole), "olayotganga ham");
+    g.act(2, DurakAction::Attack(vec![c("8C")])).unwrap();
+    g.act(0, DurakAction::Done).unwrap();
+    g.act(2, DurakAction::Done).unwrap();
+    // Olgan o'tkazib yuboradi: 2 yuradi, 3 himoyada, endi tashlaydiganlar 2 va 0.
+    assert_eq!((g.attacker(), g.defender()), (2, 3));
+    assert_eq!(g.view(0).throwers, [0, 2]);
+}
+
+/// O'tkazilgach yonidagilar yangi himoyachiga qarab hisoblanadi.
+#[test]
+fn neighbours_follow_the_transfer() {
+    let a = ["8H", "6C", "7S", "QD", "6S", "9C"];
+    let b = ["8S", "KS", "AC", "9D", "JH", "6D"];
+    let cc = ["9H", "10C", "7D", "QS", "QH", "JC"];
+    let d = ["8D", "10D", "7C", "KD", "KH", "AS"];
+    let mut g = Durak::new(cfg(4, true), deck_with(&[a, b, cc, d], "AH"), Some(0)).unwrap();
+    g.act(0, DurakAction::Attack(vec![c("8H")])).unwrap();
+    g.act(1, DurakAction::Transfer(vec![c("8S")])).unwrap();
+    assert_eq!((g.defender(), g.view(0).throwers), (2, vec![1, 3]));
+    assert_eq!(g.act(0, DurakAction::Attack(vec![c("8H")])), Err(DurakError::CardNotInHand(c("8H"))));
+    g.act(3, DurakAction::Attack(vec![c("8D")])).unwrap();
+}
+
+/// Bir o'yinchi chiqib uch kishi qolsa hamma yonma-yon: ikkalasi ham tashlaydi. Butun o'yin davomida
+/// tashlaydiganlar har doim himoyachining faol qo'shnilari va kutilayotganlar shulardan.
+#[test]
+fn throwers_are_always_the_active_neighbours() {
+    for seed in 0..120u64 {
+        let players = 2 + (seed % 3) as usize;
+        let mut rng = Lcg(seed * 97 + 5);
+        let mut deck = deck36();
+        rng.shuffle(&mut deck);
+        let mut g = Durak::new(cfg(players, seed % 2 == 0), deck, None).unwrap();
+        while !g.is_finished() {
+            let v = g.view(0);
+            let active: Vec<usize> = (0..players).filter(|&s| !v.out[s]).collect();
+            let at = active.iter().position(|&s| s == v.defender).unwrap();
+            let n = active.len();
+            let mut near = vec![active[(at + n - 1) % n], active[(at + 1) % n]];
+            near.sort_unstable();
+            near.dedup();
+            assert_eq!(v.throwers, near);
+            assert!(near.contains(&v.attacker));
+            assert!(g.awaiting().iter().all(|s| near.contains(s) || *s == v.defender));
+            let (s, a) = (0..players).find_map(|s| bot::durak_move(&g.view(s)).map(|a| (s, a))).unwrap();
+            g.act(s, a).unwrap();
+        }
+    }
+}
+
+/// Kesa olmay olgan o'yinchi yurmaydi: keyingisi undan keyingiga yuradi, to'rt kishida olgan odam
+/// o'sha yurishga karta ham qo'sha olmaydi.
+#[test]
+fn who_takes_loses_the_turn() {
+    let a = ["8H", "6C", "7S", "QD", "6S", "9C"];
+    let b = ["10H", "KS", "AC", "9D", "JH", "6D"];
+    let cc = ["8C", "10C", "7D", "QS", "QH", "JC"];
+    let d = ["8D", "10D", "7C", "KD", "KH", "AS"];
+    let mut g = Durak::new(cfg(4, false), deck_with(&[a, b, cc, d], "AH"), Some(0)).unwrap();
+    g.act(0, DurakAction::Attack(vec![c("8H")])).unwrap();
+    g.act(1, DurakAction::Take).unwrap();
+    g.act(0, DurakAction::Done).unwrap();
+    g.act(2, DurakAction::Done).unwrap();
+    assert_eq!(g.awaiting(), [2], "olganning navbati o'tdi");
+    assert_eq!(g.act(1, DurakAction::Attack(vec![c("6D")])), Err(DurakError::NotYourRole));
+    g.act(2, DurakAction::Attack(vec![c("8C")])).unwrap();
+    assert_eq!(g.defender(), 3);
+    assert_eq!(g.act(1, DurakAction::Attack(vec![c("8H")])), Err(DurakError::NotYourRole));
+}
+
+/// Dastadan: raundni boshlagan birinchi, keyin navbat bilan, himoyachi oxirida. O'tkazilgani tartibni o'zgartirmaydi.
+#[test]
+fn opener_draws_first_even_after_transfer() {
+    let a = ["8H", "6C", "7S", "QD", "6S", "9C"];
+    let b = ["8S", "KS", "AC", "9D", "JH", "6D"];
+    let cc = ["9H", "10C", "7D", "QS", "QH", "JC"];
+    let deck = deck_with(&[a, b, cc], "AH");
+    let mut g = Durak::new(cfg(3, true), deck.clone(), Some(0)).unwrap();
+    g.act(0, DurakAction::Attack(vec![c("8H")])).unwrap();
+    g.act(1, DurakAction::Transfer(vec![c("8S")])).unwrap();
+    assert_eq!((g.view(0).attacker, g.view(0).opener), (1, 0));
+    g.act(2, DurakAction::Beat { attack: c("8H"), with: c("9H") }).unwrap();
+    g.act(2, DurakAction::Beat { attack: c("8S"), with: c("QS") }).unwrap();
+    g.act(0, DurakAction::Done).unwrap();
+    g.act(1, DurakAction::Done).unwrap();
+    let rest: Vec<Card> = deck[19..].to_vec();
+    assert_eq!(g.hand(0).last(), Some(&rest[0]), "boshlagan birinchi oladi");
+    assert_eq!(g.hand(1).last(), Some(&rest[1]));
+    assert_eq!(g.hand(2)[4..], rest[2..4], "himoyachi oxirida");
+
+    // Ikki kishida hujum boshlaganning o'ziga qaytdi: baribir u birinchi oladi.
+    let mut g = Durak::new(cfg(2, true), deck_with(&[a, b], "AH"), Some(0)).unwrap();
+    let top = deck_with(&[a, b], "AH")[13];
+    g.act(0, DurakAction::Attack(vec![c("8H")])).unwrap();
+    g.act(1, DurakAction::Transfer(vec![c("8S")])).unwrap();
+    g.act(0, DurakAction::Take).unwrap();
+    g.act(1, DurakAction::Done).unwrap();
+    assert_eq!(g.hand(0).len(), 7);
+    assert_eq!(g.hand(1).last(), Some(&top));
+}

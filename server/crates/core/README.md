@@ -42,15 +42,15 @@ Manba — [TZ 12-bo‘lim](../../../outputs/KartaXona-TZ.md). Modul: `durak`.
 | Qoida | Kodda |
 |---|---|
 | 36 karta, 6 tadan, 2–4 o‘yinchi. Kozir ochilib dastaning ostiga qo‘yiladi | `Durak::new` |
-| Birinchi o‘yinda eng kichik kozir egasi hujum qiladi | `Durak::new` |
+| Birinchi o‘yinda eng kichik kozir egasi hujum qiladi, qayta o‘yinda yutqazgandan keyingi o‘yinchi | `Durak::new` (`first_attacker`) |
 | Yopish: o‘sha mastdagi kattaroq karta yoki kozir. Tartib 6…10, J, Q, K, A | `durak::beats` |
 | Birinchi hujum bir xil qiymatdagi 1 yoki bir nechta karta | `DurakAction::Attack` |
-| Ustiga tashlash: himoyachidan boshqa hamma, faqat stoldagi qiymatlar, asosiy hujumchi birinchi | `DurakAction::Attack` |
+| Ustiga tashlash: faqat himoyachining ikki yonidagi o‘yinchi (4 kishida qarshisidagi tashlamaydi), faqat stoldagi qiymatlar, asosiy hujumchi birinchi | `DurakAction::Attack` |
 | Chegara: birinchi hujum 5, keyingilari 6, himoyachining hujum boshidagi kartalaridan oshmaydi | `Durak::limit` |
 | «Olaman»dan keyin ham chegaragacha qo‘shish mumkin | `DurakAction::Take` |
 | «Bito»: hamma yopilgan va har bir hujumchi «boshqa qo‘shmayman» degan | `DurakAction::Done` |
 | O‘tkazish varianti: himoya boshlanmasdan bir xil qiymatli karta bilan, keyingi o‘yinchida yetarli karta bo‘lsa | `DurakAction::Transfer` |
-| Karta olish: avval asosiy hujumchi, keyin boshqa hujumchilar, oxirida himoyachi | `Durak::end_round` |
+| Karta olish: avval raundni boshlagan (hujum o‘tkazilgan bo‘lsa ham), keyin navbat bilan, oxirida himoyachi | `Durak::end_round` |
 | Muvaffaqiyatli himoyachi keyingi hujumchi. Olgan himoyachi navbatni o‘tkazib yuboradi | `Durak::end_round` |
 | Dasta tugagach kartasi tugagan o‘yinchi chiqadi. Oxirgi kartali o‘yinchi yutqazadi. Hamma bir vaqtda tugatsa durang | `Durak::loser` |
 | Kozir 6 ni almashtirish va so‘nggi 6 jarimasi standartda o‘chiq | qo‘shilmagan |
@@ -68,7 +68,7 @@ Manba — [TZ 12-bo‘lim](../../../outputs/KartaXona-TZ.md). Modul: `durak`.
 Modul: `bot`. Bot faqat o‘z ko‘rinishini (`DealView`, `DurakView`) oladi, shuning uchun raqiblarning yopiq kartalarini va dasta tartibini tuzilishi bo‘yicha ko‘ra olmaydi.
 
 - **Bura:** arzon kartadan yuradi, kombinatsiya bo‘lsa uni ishlatadi. Ochkoli yurishni eng arzon to‘plam bilan yopadi, kozirni faqat kamida 10 ochkolik yurish uchun sarflaydi, aks holda eng arzon kartalarni tashlaydi.
-- **Durak:** eng kichik kartadan hujum qiladi, Q dan past kozir bo‘lmagan kartalarni ustiga tashlaydi. Faqat o‘yin uni kutayotganda yuradi. Himoyada hamma kartani yopish rejasi tuzadi, bo‘lmasa oladi. O‘tkazish variantida arzon mos karta bo‘lsa o‘tkazadi.
+- **Durak:** eng kichik kartadan hujum qiladi, Q dan past kozir bo‘lmagan kartalarni ustiga tashlaydi (dasta tugagach yiriklarini ham). Faqat o‘yin uni kutayotganda yuradi. Himoyada hamma kartani yopish rejasi tuzadi, bo‘lmasa oladi. O‘tkazish variantida arzon mos karta bo‘lsa o‘tkazadi.
 
 Bu boshlang‘ich daraja. Keyin «oson» va «qiyin» bot qo‘shiladi.
 

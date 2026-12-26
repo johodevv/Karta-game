@@ -175,6 +175,9 @@ pub struct Durak {
     stock: VecDeque<Card>,
     table: Vec<Pair>,
     attacker: usize,
+    /// Raundni boshlagan: o'tkazilsa ham dastadan birinchi bo'lib shu oladi.
+    #[serde(default)]
+    opener: Option<usize>,
     defender: usize,
     limit: usize,
     taking: bool,
@@ -238,6 +241,7 @@ impl Durak {
             stock,
             table: Vec::new(),
             attacker,
+            opener: None,
             defender: attacker,
             limit: 0,
             taking: false,
@@ -328,6 +332,7 @@ impl Durak {
 
     fn start_round(&mut self, attacker: usize) {
         self.attacker = attacker;
+        self.opener = Some(attacker);
         self.defender = self.next_active(attacker);
         let cap = if self.first_round { FIRST_ROUND_CAP } else { ROUND_CAP };
         self.limit = cap.min(self.hands[self.defender].len());
@@ -352,9 +357,12 @@ impl Durak {
         self.table.iter().any(|p| p.attack.rank == card.rank || p.defense.is_some_and(|d| d.rank == card.rank))
     }
 
-    /// Bu o'yinchi hozir hujumchi sifatida qatnasha oladimi.
+    /// Bu o'yinchi hozir hujumchi sifatida qatnasha oladimi: himoyachiga faqat ikki yonidagi
+    /// o'yinchi (yurgan va himoyachidan keyingi) tashlaydi. To'rt kishida qarshisidagi kutadi.
     fn is_attacker_side(&self, seat: usize) -> bool {
-        seat != self.defender && !self.out[seat]
+        seat != self.defender
+            && !self.out[seat]
+            && (self.next_active(seat) == self.defender || self.next_active(self.defender) == seat)
     }
 
     /// O'yinchi qo'shishni kutmasa ham bo'ladigan holat: qo'li bo'sh yoki
@@ -552,16 +560,11 @@ impl Durak {
             RoundOutcome::Discarded
         };
 
-        // Avval asosiy hujumchi, keyin qolgan hujumchilar navbat bilan, oxirida himoyachi.
-        let mut order = vec![self.attacker];
-        let mut s = (self.attacker + 1) % n;
-        while s != self.attacker {
-            if s != defender {
-                order.push(s);
-            }
-            s = (s + 1) % n;
-        }
-        if defender != self.attacker {
+        // Avval raundni boshlagan, keyin qolganlar navbat bilan, oxirida himoyachi. Hujum aylanib boshlaganning
+        // o'ziga qaytgan bo'lsa ham u birinchi oladi.
+        let first = self.opener.unwrap_or(self.attacker);
+        let mut order: Vec<usize> = (0..n).map(|k| (first + k) % n).collect();
+        if defender != first {
             order.retain(|&x| x != defender);
             order.push(defender);
         }
@@ -623,7 +626,9 @@ impl Durak {
             stock: self.stock.len(),
             table: self.table.clone(),
             attacker: self.attacker,
+            opener: self.opener.unwrap_or(self.attacker),
             defender: self.defender,
+            throwers: (0..self.config.players).filter(|&s| self.is_attacker_side(s)).collect(),
             limit: self.limit,
             cap: self.cap(),
             taking: self.taking,
@@ -649,7 +654,13 @@ pub struct DurakView {
     pub stock: usize,
     pub table: Vec<Pair>,
     pub attacker: usize,
+    /// Raundni boshlagan (o'tkazilgan bo'lsa ham): dastadan birinchi oladi.
+    #[serde(default)]
+    pub opener: usize,
     pub defender: usize,
+    /// Himoyachiga karta tashlay oladiganlar: uning ikki yonidagi o'yinchilar.
+    #[serde(default)]
+    pub throwers: Vec<usize>,
     pub limit: usize,
     /// Shu hujum uchun umumiy chegara (5 yoki 6), o'tkazishda kerak.
     pub cap: usize,

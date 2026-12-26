@@ -1403,6 +1403,14 @@
       flowSkip();
       return true; // tanlov ko'rinib turadi
     }
+    // Menda kombinatsiya (Moskva va boshqalar): e'loni chiqyapti, server uni o'zi to'liq yuradi. Shoshib
+    // tashlangan bitta karta uni buzmaydi, qo'lda qoladi.
+    const g = move.cards && buraView(tbl);
+    if (g && g.deal.combination_lead && g.deal.combination_lead.seat === tbl.you && !sameSet(move.cards, comboCards(g.deal.hand, suit(g.deal.trump_card)))) {
+      S.sel = [];
+      render();
+      return;
+    }
     const req = Math.max(tbl.your_req || 0, S.lastReq) + 1;
     S.lastReq = req;
     const msg = { type: "action", code: tbl.code, rev: tbl.rev, req, move };
@@ -2411,6 +2419,8 @@
     return s;
   }
 
+  const throwsIn = (v, seat) => !v.throwers || v.throwers.includes(seat);
+
   function durakOptions(tbl, v) {
     const you = tbl.you;
     const o = { role: "none" };
@@ -2437,9 +2447,10 @@
       }
       return o;
     }
+    // Himoyachiga faqat ikki yonidagi tashlaydi: to'rt kishida qarshisidagi kutadi.
+    if (empty ? you !== v.attacker : !throwsIn(v, you)) { o.role = "idle"; return o; }
     o.role = "attack";
     if (empty) {
-      if (you !== v.attacker) { o.role = "idle"; return o; }
       o.lead = true;
       o.canAttack = (sel) => sel.length > 0 && sel.every((c) => rank(c) === rank(sel[0])) && sel.length <= v.limit;
       return o;
@@ -2516,8 +2527,10 @@
     } else if (o.role === "defend" && o.open) {
       hint = targets.length > 1 ? t("d_pick_target") : v.hand.some(o.canBeat) || o.transferRank ? t("d_defend_hint") : t("d_cant_beat");
       dim = (c) => !o.canBeat(c) && !(o.transferRank && rank(c) === o.transferRank);
-      if (S.sel.length === 1 && targets.length === 1) chip = pc("green", "d-beat", t("d_beat"));
-      else if (o.canTransfer && o.canTransfer(S.sel)) chip = pc("dark", "d-transfer", t("d_transfer"));
+      // Shu qiymatdagi kozir ikkalasiga ham yaraydi: o'yinchi o'zi tanlaydi.
+      const pass = !!o.canTransfer && o.canTransfer(S.sel), one = S.sel.length === 1 && targets.length === 1;
+      if (one) chip = pc(pass ? "green two" : "green", "d-beat", t("d_beat"));
+      if (pass) chip += pc(one ? "dark two" : "dark", "d-transfer", t("d_transfer"));
       if (o.canTake && !S.busy) main = `<button class="btn red big" data-act="d-take">${esc(t("d_take"))}</button>`;
     }
 
@@ -3430,7 +3443,8 @@
       // Oldingi qo'l hali ko'rsatilyapti, lekin keyingi yurish meniki: tezroq o'tamiz, karta tanlangan bo'lib turadi.
       const next = inbox.length ? inbox[inbox.length - 1].t : null;
       if (next && isMyTurn(next)) { S.sel = [c]; if (!flowSkip()) render(); return false; }
-      oops(t("oops_wait"));
+      const w = durakView(tbl);
+      oops(t(w && w.table.length && tbl.you !== w.defender && !w.out[tbl.you] && !throwsIn(w, tbl.you) ? "oops_side" : "oops_wait"));
       return false;
     }
     const v = durakView(tbl);
@@ -3440,9 +3454,12 @@
         const under = document.elementFromPoint(x, y);
         const pair = under && under.closest(".pair");
         const targets = o.targetsFor(c);
-        const tgt = pair && targets.includes(pair.dataset.attack) ? pair.dataset.attack : targets.length === 1 ? targets[0] : null;
-        if (tgt) { beat(c, tgt); return true; }
         const pass = S.sel.includes(c) ? S.sel.slice() : [c];
+        const onPair = pair && targets.includes(pair.dataset.attack);
+        // Yopish ham, o'tkazish ham mumkin: kartaning ustiga qo'yilsa yopadi, yoniga qo'yilsa ikki tugma chiqadi.
+        if (!onPair && targets.length && o.canTransfer && o.canTransfer(pass)) { S.sel = pass; render(); return false; }
+        const tgt = onPair ? pair.dataset.attack : targets.length === 1 ? targets[0] : null;
+        if (tgt) { beat(c, tgt); return true; }
         if (o.canTransfer && o.canTransfer(pass)) { act({ game: "durak", action: { transfer: pass } }); S.sel = []; return true; }
         if (targets.length > 1) { S.sel = [c]; render(); toast(t("d_pick_target")); return false; }
         oops(t("oops_beat"));
@@ -3465,7 +3482,7 @@
     if (trick && cards.length !== k) { S.sel = cards; render(); toast(t("b_reply_hint", { k })); return false; }
     S.sel = cards;
     handlers["bura-play"]();
-    return true;
+    return !!(S.busy || S.queued); // kombinatsiya e'loni paytida yurish ketmaydi: karta qo'lga qaytadi
   }
   function endDrag(ok, ev) {
     const d = drag;

@@ -1267,7 +1267,10 @@ async fn server_update(old: Bank, base: u32) {
     let (mut olim, _) = login_wallet(a, olim_id, "Olim").await;
     send(&mut olim, json!({"type": "create_table", "game": "bura", "players": 3, "mode": "bot"})).await;
     let s = recv_until(&mut olim, "bot stoli", |v| {
-        is_state(v) && v["table"]["pending"].as_array().is_some_and(|p| p.contains(&json!(0)))
+        // Kombinatsiya bo'lsa server uni o'zi yuradi: qo'l o'zgarib ketmaydigan oddiy navbat kutiladi.
+        is_state(v)
+            && v["table"]["pending"].as_array().is_some_and(|p| p.contains(&json!(0)))
+            && v["table"]["play"]["deal"]["combination_lead"].is_null()
     })
     .await;
     let bot_table = s["table"].clone();

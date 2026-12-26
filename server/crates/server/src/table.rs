@@ -599,7 +599,7 @@ impl TableState {
         if self.seats.iter().all(Option::is_some) {
             let wait = self.timing.start_countdown;
             if wait.is_zero() || self.settings.mode == TableMode::Bot {
-                self.start(now);
+                self.start(now, None);
             } else {
                 self.start_at = Some(now + wait);
                 self.touch(now);
@@ -699,10 +699,15 @@ impl TableState {
                 }
             }
         }
+        // Qayta o'yinni yutqazgandan keyingi o'yinchi boshlaydi; durangdan keyin eng kichik kozir egasi.
+        let first = match &self.game {
+            Some(Game::Durak(g)) => g.loser().map(|l| (l + 1) % self.settings.players),
+            _ => None,
+        };
         self.game = None;
         self.round += 1;
         if self.seats.iter().all(Option::is_some) {
-            self.start(now);
+            self.start(now, first);
         } else {
             self.stage = Stage::Waiting;
             for s in self.seats.iter_mut().flatten() {
@@ -719,7 +724,7 @@ impl TableState {
         deck
     }
 
-    fn start(&mut self, now: Instant) {
+    fn start(&mut self, now: Instant, first: Option<usize>) {
         for s in self.seats.iter_mut().flatten() {
             s.ready = false;
             s.timeouts = 0;
@@ -752,7 +757,7 @@ impl TableState {
             }
             GameKind::Durak => {
                 let config = DurakConfig { players: self.settings.players, passing: self.settings.passing };
-                Game::Durak(Box::new(Durak::new(config, deck, None).expect("to'liq dasta")))
+                Game::Durak(Box::new(Durak::new(config, deck, first).expect("to'liq dasta")))
             }
         });
         self.hold_until = Some(now + self.deal_time(self.cards_in_hands()));
@@ -809,6 +814,14 @@ impl TableState {
                     .iter()
                     .position(|&s| s == seat)
                     .ok_or_else(|| ApiError::new(ErrorCode::Illegal, "siz bu tarqatishda qatnashmaysiz"))?;
+                // Kombinatsiya (Moskva, Molodka va boshqalar) e'lon qilinadi va to'liq yuriladi: egasi yozuv
+                // chiqmasdan oldin bilmasdan bitta karta tashlasa, u qo'lda qoladi va kombinatsiya buzilmaydi.
+                if let Some(c) = g.deal.combination_lead().filter(|c| c.seat == d) {
+                    let whole = c.kind.cards(g.deal.hand(d));
+                    if cards.len() != whole.len() || whole.iter().any(|x| !cards.contains(x)) {
+                        return Err(ApiError::new(ErrorCode::Stale, "kombinatsiya e'lon qilinyapti"));
+                    }
+                }
                 let events = g.deal.play(d, &cards).map_err(illegal)?;
                 Ok(events
                     .iter()
@@ -1155,7 +1168,7 @@ impl TableState {
         if self.stage == Stage::Waiting && self.start_at.is_some_and(|t| t <= now) {
             self.start_at = None;
             if self.seats.iter().all(Option::is_some) {
-                self.start(now);
+                self.start(now, None);
             } else {
                 self.touch(now);
             }
@@ -1618,6 +1631,24 @@ mod tests {
         assert_eq!(t.stage(), Stage::Finished);
     }
 
+    /// Qayta o'yinni yutqazgandan keyingi o'yinchi boshlaydi, kozirlardan qat'i nazar.
+    #[test]
+    fn rematch_starts_after_the_loser() {
+        for (players, seed) in [(2, 1), (2, 2), (3, 3), (3, 4), (4, 5), (4, 6)] {
+            let mut t = play_friends(GameKind::Durak, players, seed, 0, None);
+            let durak = |t: &TableState| match &t.game {
+                Some(Game::Durak(g)) => (g.loser(), g.attacker()),
+                _ => unreachable!(),
+            };
+            let Some(loser) = durak(&t).0 else { continue };
+            for id in 1..=players as i64 {
+                t.ready(id, Instant::now()).unwrap();
+            }
+            assert_eq!(t.stage(), Stage::Playing);
+            assert_eq!(durak(&t).1, (loser + 1) % players, "{players} kishi, seed {seed}");
+        }
+    }
+
     #[test]
     fn leave_during_game_hands_seat_to_bot_and_rematch() {
         let mut now = Instant::now();
@@ -1728,7 +1759,14 @@ mod tests {
                     assert!(t.bot_at.is_none(), "seed {seed}: bot kutadi");
                     let at = t.combo_at.expect("avtomatik yurish rejalashtirilgan");
                     assert!(at >= now + Duration::from_millis(2200), "seed {seed}: ogohlantirish vaqti");
-                    if c.seat != me {
+                    if c.seat == me {
+                        // Yozuv chiqmasdan oldin bilmasdan bitta karta: kombinatsiya buzilmaydi.
+                        let (rev, card) = (t.rev(), b.deal.hand[0]);
+                        let early = GameMove::Bura { cards: vec![card] };
+                        assert_eq!(t.apply(1, rev, rev + 1000, early, now).unwrap_err().code, ErrorCode::Stale);
+                        let Some(GameView::Bura(same)) = t.view(Some(1), now).play else { panic!() };
+                        assert_eq!((same.deal.hand, same.deal.combination_lead), (b.deal.hand.clone(), Some(c)));
+                    } else {
                         // Navbat odamda bo'lsa ham u kombinatsiya egasidan oldin yura olmaydi.
                         if b.deal.turn == me {
                             let rev = t.rev();
