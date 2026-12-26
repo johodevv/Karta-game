@@ -1,15 +1,18 @@
 # Yaxlit ovoz yozuvidan vaqt jadvali: ovoz cho'zilmaydi va bo'laklanmaydi, faqat uzun pauzalar qisqaradi va gaplar oralig'i
 # sahnalar zarbga (128 BPM) tushishi uchun bir oz suriladi. python3 yaxlit.py ../tts/yaxlit.json -> cues.json, ovoz.npy, voice.json
 import numpy as np, subprocess, json, sys
-SR=48000; BEAT=60/128; H=BEAT/2; Y=json.load(open(sys.argv[1])); L=Y["lines"]; TEMPO=float(sys.argv[2]) if len(sys.argv)>2 else 1.0
+SR=48000; BEAT=60/128; H=BEAT/2; Y=json.load(open(sys.argv[1])); L=Y["lines"]; NAFAS=Y.get("nafas",{}); # gap oldida nafas/kulgi bo'lsa: birinchi so'z aslida boshlangan soniya
+TEMPO=float(sys.argv[2]) if len(sys.argv)>2 else 1.0
 def raw(f,af): r=subprocess.run(["ffmpeg","-v","error","-i",f,"-af",af,"-ar",str(SR),"-ac","1","-f","f32le","-"],capture_output=True); return np.frombuffer(r.stdout,"<f4").copy()
 x=raw(Y["f"],"highpass=f=70"); w=480; e=np.sqrt(np.convolve(x**2,np.ones(w)/w,"same"))[::w]; db=20*np.log10(e+1e-7); hi=np.percentile(db,95); lo=np.percentile(db,4)
 # shovqin baland bo'lsagina (telefon yozuvi) yengil tozalash; ishlov yumshoq: ovoz tabiiy qolsin
-dn=f"afftdn=nr={min(14,max(6,lo-hi+58)):.0f}:nf={max(-70,min(-25,lo)):.0f}," if lo-hi>-52 else ""
+dn=f"afftdn=nr={min(14,max(6,lo-hi+58)):.0f}:nf={max(-70,min(-25,lo)):.0f}," if lo-hi>-52 and not Y.get("toza") else "" # "toza": studiya/dastur yozuvi, tozalash shart emas
 sp=f",rubberband=tempo={TEMPO:.3f}:pitchq=quality" if TEMPO!=1 else ""
 x=raw(Y["f"],f"{dn}highpass=f=70,equalizer=f=3600:t=q:w=1:g=1.5,acompressor=threshold=-20dB:ratio=2:attack=8:release=140:makeup=1.5{sp}"); x*=.16/np.sqrt((x[np.abs(x)>.02*np.abs(x).max()]**2).mean()); print("tozalash:",dn or "kerak emas","| shovqin darajasi",round(lo-hi,1),"dB")
 for v in L.values():
     for z in v: z[1]/=TEMPO; z[2]/=TEMPO
+for k,z in NAFAS.items(): # gap oldidagi hayajonli nafas musiqa ostida ham eshitilsin
+    i,j=int(L[k][0][1]*SR),int((z/TEMPO-.015)*SR); r=x[i:j]; q=np.sqrt((r**2).mean()); f=np.ones(j-i)*min(2.6,.05/max(q,1e-6)) if q<.05 else np.ones(j-i); n=min(720,(j-i)//3); u=np.linspace(0,1,n); f[:n]=1+(f[:n]-1)*u; f[-n:]=1+(f[-n:]-1)*u[::-1]; x[i:j]=r*f
 w=480; e=np.sqrt(np.convolve(x**2,np.ones(w)/w,"same"))[::w]; pk=np.percentile(e,95)
 order=[k for k in ("open","karta","title","s12","s3","play","days","pod","gift","rest","fight","end","izoh") if k in L]
 scene=dict(open=["stop","who"],karta=["cards"],title=["title"],s12=["s1","s2"],s3=["s3"],play=["play"],days=["days"],pod=["podium"],gift=["gift"],rest=["rest"],fight=["fight"],end=["end"],izoh=["izoh"])
@@ -34,7 +37,7 @@ for n,k in enumerate(order):
             m=low(p[2]+.04,q[1]-.02); cut=g-INMAX; u=max(p[2]+.03,m-cut/2); seg[-1][1]=u; seg.append([u+cut,c1]); shift.append((u,cut))
     mp=lambda z:st+(z-a)-sum(c for u,c in shift if z>u)
     for s0,s1 in seg: add(s0,s1,mp(s0+1e-6) if s0>c0 else st-(a-c0))
-    Q["w"][k]=[round(float(mp(z[1])),3) for z in P]; prev=float(mp(b))
+    Q["w"][k]=[round(float(mp(z[1])),3) for z in P]; Q["w"][k][0]=round(float(mp(NAFAS[k]/TEMPO)),3) if k in NAFAS else Q["w"][k][0]; prev=float(mp(b))
     if k=="open": Q["who"]=round(Q["w"][k][1]-.08,4)
     if k=="s12": Q["s2"]=round(Q["w"][k][2]-.07,4)
 Q["fin"]=round(float(up(prev+1.05)),4); W=Q["w"]

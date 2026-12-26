@@ -135,6 +135,11 @@ def rev(x,d=1.1,seed=3):
         ir=r.standard_normal(n)*np.exp(-np.arange(n)/SR/.28); ir=bp(ir,250,6000); ir/=np.sqrt((ir**2).sum()); L=len(x)+n; o[:,c]=np.fft.irfft(np.fft.rfft(x[:,c],L)*np.fft.rfft(ir,L),L)[:len(x)]
     return o
 mus+=rev(mus)*.12; fx+=rev(fx,1.3,5)*.15
+# katta so'z oldidan musiqa bir lahza to'xtaydi: zarba kuchliroq seziladi
+for z,d,g in ((W["pod"][6],.46,.1),(W["fight"][2],.24,.14),(W["gift"][4],.2,.25)):
+    i,j,n=int((z-d)*SR),int((z-.012)*SR),int(.03*SR); q=np.ones(j-i)*g; q[:n]=np.linspace(1,g,n); mus[i:j]*=q[:,None]
+if W["pod"][0]-Q["podium"]>.3: # sovrin oldidagi hayajonli nafas eshitilsin
+    i,j,n=int((Q["podium"]+.1)*SR),int((W["pod"][0]-.02)*SR),int(.05*SR); q=np.ones(j-i)*.5; q[:n]=np.linspace(1,.5,n); q[-n:]=np.linspace(.5,1,n); mus[i:j]*=q[:,None]; fx[i:j]*=q[:,None]
 def save(n,x):
     x=x[:N].copy(); f=int(.03*SR); x[-f:]*=np.linspace(1,0,f)[:,None]
     with wave.open(n,"wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(x,-1,1)*32767).astype("<i2").tobytes())
@@ -149,6 +154,7 @@ w=int(.04*SR); e=np.sqrt(np.convolve(v**2,np.ones(w)/w,"same")); g=np.clip(e/.08
 for i,z in enumerate(g[::48]): c+=(z-c)*(.045 if z>c else .006); o[i]=c
 o=np.interp(np.arange(N),np.arange(len(o))*48,o)[:,None]
 mid=np.stack([bp(M[:,c],700,4200) for c in (0,1)],1) # ovoz yo'lidagi chastotalar ko'proq pasayadi
-mix=(M-mid*.65*o)*.62*(1-.58*o)+X*.56*(1-.5*o)+vs*1.25; mix*=.5
-save("ovozli.wav",mix); save("faqat_ovoz.wav",np.stack([v,v],1)*.95); save("fon.wav",np.tanh(M*.7+X*.65)*.5)
-print("ovoz/fon nisbati dB",round(20*np.log10(np.sqrt((vs[o[:,0]>.7]**2).mean())*1.2/np.sqrt(((mix-vs*1.2)[o[:,0]>.7]**2).mean())),1))
+KV=1.3; bg=(M-mid*.65*o)*.62*(1-.58*o)+X*.56*(1-.5*o); vv=vs*KV; mix=(bg+vv)*.45
+save("ovozli.wav",mix); save("sof_ovoz.wav",vv*.45); save("sof_fon.wav",bg*.45); save("faqat_ovoz.wav",np.stack([v,v],1)*.95); save("fon.wav",np.tanh(M*.7+X*.65)*.5)
+on=o[:,0]>.7; r=lambda x:np.sqrt((x[on]**2).mean()); b3=lambda x:np.stack([bp(x[:,c],300,4000) for c in (0,1)],1)
+print("ovoz/fon dB: umumiy",round(20*np.log10(r(vv)/r(bg)),1),"| nutq chastotasida",round(20*np.log10(r(b3(vv))/r(b3(bg))),1),"| cho'qqi",round(20*np.log10(np.abs(mix).max()),1),"dB")
