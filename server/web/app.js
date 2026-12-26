@@ -272,7 +272,7 @@
     tasks: null,
     league: null,
     leagueGame: store.get("game") === "durak" ? "durak" : "bura",
-    form: { btop: "100000", ball: "10000" }, // kiritish maydonlari
+    form: { btop: "1000000", ball: "100000" }, // kiritish maydonlari
     tours: null,      // turnirlar ro'yxati
     tour: null,       // ochiq turnir (batafsil)
     tourId: null,
@@ -731,9 +731,10 @@
         setBalance(m.balance);
         sfx("win");
         haptic("success");
-        banner({ ico: rgIcon(m.region), title: t("bt_won", { r: rg(m.region) }), sub: `${coin(m.reward, "", true)}${m.top ? ` · ${esc(itemName("back:toj"))}` : ""}`, act: S.table ? null : ["battle", "", t("bt_results")], ms: 9000 });
+        banner({ ico: rgIcon(m.region), title: t("bt_won", { r: rg(m.region) }), sub: [m.reward ? coin(m.reward, "", true) : "", m.top ? esc(itemName("back:toj")) : "", m.gold ? `${esc(t("gold_t"))}: ${esc(t("days_n", { n: m.gold }))}` : ""].filter(Boolean).join(" · "), act: S.table ? null : ["battle", "", t("bt_results")], ms: 9000 });
         if (window.FX && !S.table) { FX.confetti(120); FX.coins($banner, $app.querySelector("[data-bal]"), 18); }
         if (m.top) send({ type: "shop" });
+        if (m.gold) send({ type: "wallet" });
         send({ type: "battle" });
         render();
         break;
@@ -1766,7 +1767,8 @@
     }).join("");
     const c = cur && b.regions.find((x) => x.id === cur), place = c && btPlace(cur);
     const info = c ? `<div class="bt-info">${rgIcon(cur)}<span><b>${esc(rg(cur))}</b><small>${place ? `${esc(t("bt_place", { n: place }))} · ` : ""}${esc(t("bt_wins", { n: fmt(c.wins) }))}</small><small>${esc(t("bt_people", { n: fmt(c.players) }))}</small></span></div>` : "";
-    const prize = `<div class="bt-prize"><div><b>TOP ${b.top_n}</b>${coinShort(b.top_prize)}<i class="bk" style="background-image:${ART.backThumb("toj")}"></i></div>${b.all_prize ? `<div><b>${esc(t("bt_others"))}</b>${coinShort(b.all_prize)}</div>` : ""}</div>`;
+    const vip = (n) => (n ? `<em class="vip">${ART.big("crown")}${esc(t("days_n", { n }))}</em>` : "");
+    const prize = `<div class="bt-prize"><div><b>TOP ${b.top_n}</b>${coinShort(b.top_prize)}<i class="bk" style="background-image:${ART.backThumb("toj")}"></i>${vip(b.gold_top)}</div>${b.all_prize || b.gold_all ? `<div><b>${esc(t("bt_others"))}</b>${b.all_prize ? coinShort(b.all_prize) : ""}${vip(b.gold_all)}</div>` : ""}</div>`;
     return `<div class="bt-map"><div class="bt-in">${land}${flags}</div>${info}${prize}</div>`;
   }
   function battleScreen() {
@@ -1810,7 +1812,7 @@
         <button class="btn slim red" data-act="bt-stop">${esc(t("adm_bt_stop"))}</button></div>${share}`;
     }
     return `<div class="box"><div class="lbl">${esc(t("adm_bt_days"))}</div>${seg("bt_days", [3, 7, 15, 30], S.btDays, (n) => t("days_n", { n }), null, "bt-days")}
-      <div class="row2"><div class="field"><div class="lbl">${esc(t("adm_bt_top"))}</div>${input("btop", "100000", "number")}</div><div class="field"><div class="lbl">${esc(t("adm_bt_all"))}</div>${input("ball", "10000", "number")}</div></div>
+      <div class="row2"><div class="field"><div class="lbl">${esc(t("adm_bt_top"))}</div>${input("btop", "1000000", "number")}</div><div class="field"><div class="lbl">${esc(t("adm_bt_all"))}</div>${input("ball", "100000", "number")}</div></div>
       <button class="btn green big" data-act="bt-start">${esc(t("adm_bt_go"))}</button></div>${share}`;
   }
 
@@ -2910,8 +2912,8 @@
       render();
     },
     "bt-help"() {
-      const b = S.battle || { top_n: 5, min_wins: 10, top_prize: 100000, all_prize: 10000 };
-      S.modal = { kind: "info", wide: true, title: t("battle"), text: t("bt_rules", { p: PAIR_DAILY, m: b.top_n, w: b.min_wins, a: fmt(b.top_prize), b: fmt(b.all_prize) }) };
+      const b = S.battle || { top_n: 5, min_wins: 10, top_prize: 1000000, all_prize: 100000, gold_top: 30, gold_all: 7 };
+      S.modal = { kind: "info", wide: true, title: t("battle"), text: t("bt_rules", { p: PAIR_DAILY, m: b.top_n, w: b.min_wins, a: fmt(b.top_prize), b: fmt(b.all_prize), g: b.gold_top, h: b.gold_all }) };
       render();
     },
     "bt-share"() {

@@ -530,7 +530,7 @@ async fn regions_battle_from_start_to_prizes() {
     let p = recv_until(&mut ali, "sovrin", prize).await;
     assert_eq!(
         p,
-        json!({"type": "battle_prize", "region": "xorazm", "reward": 70_000, "top": true, "balance": before + 70_000})
+        json!({"type": "battle_prize", "region": "xorazm", "reward": 70_000, "top": true, "gold": 30, "balance": before + 70_000})
     );
     let p = recv_until(&mut vali, "sovrin", prize).await;
     assert_eq!((p["reward"].as_i64(), p["top"].as_bool()), (Some(2_000), Some(false)));

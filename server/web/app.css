@@ -551,7 +551,10 @@ html.low .bt-sub, html.low .bt-call span { display: none; } html.low .bt-call { 
 html.low .rgrid { gap: 5px; } html.low .rgrid button { min-height: 35px; gap: 5px; padding: 2px 6px 2px 4px; } html.low .rgrid .rg-i { width: 22px; height: 22px; } html.low .rgrid button b { font-size: 13px; }
 html.low .sheet .rgrid { grid-template-columns: repeat(4, 1fr); }
 html.low .bt-info { padding: 3px 8px 3px 5px; gap: 6px; } html.low .bt-info .rg-i { width: 27px; height: 27px; } html.low .bt-info b { font-size: 13px; } html.low .bt-info small { font-size: 11px; line-height: 1.2; }
+.bt-prize .vip { display: inline-flex; align-items: center; gap: 3px; font: 700 12.5px/1 var(--sans); color: #ffe7a0; white-space: nowrap; } .bt-prize .vip svg, .bt-prize .vip img { width: 18px; height: 18px; }
+html.low .bt-prize .vip { font-size: 11px; } html.low .bt-prize .vip svg, html.low .bt-prize .vip img { width: 14px; height: 14px; }
 html.low .bt-prize { gap: 3px; } html.low .bt-prize > div { gap: 5px; padding: 3px 7px; font-size: 12px; } html.low .bt-prize b { font-size: 11px; } html.low .bt-prize .bk { width: 16px; height: 23px; }
+@container (max-width: 350px) { .bt-prize > div, html.low .bt-prize > div { gap: 3px; padding: 2px 5px; font-size: 10.5px; } .bt-prize b, html.low .bt-prize b, .bt-prize .vip, html.low .bt-prize .vip { font-size: 10px; } .bt-prize .vip, html.low .bt-prize .vip { gap: 1px; } .bt-prize .bk, html.low .bt-prize .bk { width: 13px; height: 19px; } }
 html.port .bt-map { flex: none; aspect-ratio: 1000 / 700; }
 
 /* ---------- xabarlar ---------- */

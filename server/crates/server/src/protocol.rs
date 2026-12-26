@@ -505,6 +505,8 @@ pub enum ServerMsg {
         reward: i64,
         /// Eng zo'r beshlikdan: maxsus karta orqasi ham berildi.
         top: bool,
+        /// Sovg'a qilingan oltin a'zolik (kun).
+        gold: i32,
         balance: i64,
     },
     /// `ShareInvite` javobi: tayyorlangan xabar raqami. `None` bo'lsa mijoz

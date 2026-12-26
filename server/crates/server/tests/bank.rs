@@ -829,7 +829,7 @@ async fn postgres_friends() {
 
 /// Viloyatlar jangi: tanlash, ochko, kunlik chegara, o'rinlar, yakun va sovrin.
 async fn battle_flow(bank: Bank) {
-    use kartaxona_server::battle::{BattleMe, MIN_WINS, PAIR_DAILY, TOP_N};
+    use kartaxona_server::battle::{BattleMe, GOLD_ALL, GOLD_TOP, MIN_WINS, PAIR_DAILY, TOP_N};
     let mut ids = Ids::new();
     let now = NOW as i64;
     let day = DAY as i64;
@@ -935,6 +935,12 @@ async fn battle_flow(bank: Bank) {
     let has = |shop: Vec<kartaxona_server::progress::ShopItem>| shop.iter().any(|i| i.id == "back:toj" && i.owned);
     assert!(has(bank.shop(p[5]).await.unwrap()) && !has(bank.shop(p[0]).await.unwrap()));
     assert_eq!(bank.history(p[5], 1).await.unwrap()[0].kind, "battle");
+    // Oltin a'zolik: eng zo'rlarga uzoq, qolganlarga qisqa, boshqa viloyatga yo'q.
+    assert!(c.prizes.iter().all(|x| x.gold == if x.top { GOLD_TOP } else { GOLD_ALL }));
+    for (q, days) in [(p[5], GOLD_TOP), (p[0], GOLD_ALL), (p[1], 0), (p[2], 0)] {
+        let w = bank.wallet(q, b.ends_at as u64 + 5).await.unwrap();
+        assert_eq!(w.gold_left_s, days as u64 * DAY, "{q}");
+    }
     let last = bank.battle_latest().await.unwrap().unwrap();
     assert_eq!((last.winner.as_deref(), last.closed_at), (Some("xorazm"), Some(b.ends_at + 5)));
 
@@ -972,7 +978,8 @@ async fn battle_flow(bank: Bank) {
     assert_eq!(bank.battle_regions(b4.id).await.unwrap()[0].wins, (p.len() * (p.len() - 1)) as i64);
     // Sovrinsiz jang ham yopiladi: eng zo'rlar karta orqasini oladi.
     let c = bank.battle_close(b4.id, b4.ends_at).await.unwrap().unwrap();
-    assert_eq!((c.prizes.len(), c.prizes.iter().all(|x| x.top && x.amount == 0)), (TOP_N, true));
+    assert_eq!(c.prizes.len(), p.len(), "tangasiz jangda ham oltin a'zolik beriladi");
+    assert_eq!((c.prizes.iter().filter(|x| x.top).count(), c.prizes.iter().all(|x| x.amount == 0)), (TOP_N, true));
 
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);

@@ -1,6 +1,7 @@
 //! Viloyatlar jangi: o'yinchi viloyatini tanlaydi, odamlar bilan har g'alabasi viloyatiga bitta
 //! ochko beradi. Muddat tugaganda eng ko'p ochko yiqqan viloyat yutadi: uning eng zo'r `TOP_N`
-//! o'yinchisi katta sovrin va maxsus karta orqasini, g'alabasi bor qolganlari kichikroq sovrin oladi.
+//! o'yinchisi katta sovrin, maxsus karta orqasi va uzoq oltin a'zolik, g'alabasi bor qolganlari
+//! kichikroq sovrin va qisqa oltin a'zolik oladi.
 //!
 //! - Jangni ega admin paneldan boshlaydi, bir vaqtda faqat bitta jang bo'ladi.
 //! - Bot bilan o'yin hisoblanmaydi. Bir juftlik kuniga ko'pi bilan `PAIR_DAILY` marta ochko beradi:
@@ -32,6 +33,9 @@ pub const DAYS: [i64; 4] = [3, 7, 15, 30];
 pub const MAX_PRIZE: i64 = 10_000_000;
 /// Eng zo'rlarga beriladigan, sotilmaydigan karta orqasi.
 pub const ITEM: &str = "back:toj";
+/// Sovrindagi oltin a'zolik (kun): eng zo'rlarga va g'olib viloyatning qolganlariga.
+pub const GOLD_TOP: i32 = 30;
+pub const GOLD_ALL: i32 = 7;
 /// Tugagan jang natijasi shuncha soniya ko'rinib turadi.
 const SHOW_AFTER: i64 = 3 * 86_400;
 /// Joriy jang shuncha vaqt eslab qolinadi (boshqa server nusxasi boshlagan bo'lishi mumkin).
@@ -147,6 +151,9 @@ pub struct BattleView {
     pub top_n: usize,
     pub min_wins: i32,
     pub item: &'static str,
+    /// Sovrindagi oltin a'zolik (kun).
+    pub gold_top: i32,
+    pub gold_all: i32,
     /// Hamma viloyat, kuchlisi birinchi.
     pub regions: Vec<RegionScore>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -178,6 +185,8 @@ pub struct BattlePrize {
     pub amount: i64,
     /// Eng zo'rlardan: maxsus karta orqasi ham beriladi.
     pub top: bool,
+    /// Berilgan oltin a'zolik (kun).
+    pub gold: i32,
     pub balance: i64,
 }
 
@@ -211,8 +220,15 @@ fn prizes(rows: &[(i64, i32)], top_prize: i64, all_prize: i64) -> Vec<(i64, i64,
             let top = i < TOP_N && wins >= MIN_WINS;
             (p, if top { top_prize.max(all_prize) } else { all_prize }, top)
         })
-        .filter(|r| r.1 > 0 || r.2)
         .collect()
+}
+
+fn gold_days(top: bool) -> i32 {
+    if top {
+        GOLD_TOP
+    } else {
+        GOLD_ALL
+    }
 }
 
 fn pair_key(a: i64, b: i64) -> (i64, i64) {
@@ -591,7 +607,11 @@ impl Bank {
                     if top {
                         m.progress.items.insert((player, ITEM.to_string()));
                     }
-                    out.push(BattlePrize { player, amount, top, balance });
+                    let gold = gold_days(top);
+                    if let Some(p) = m.players.get_mut(&player) {
+                        p.gold_until = p.gold_until.max(now) + i64::from(gold) * 86_400;
+                    }
+                    out.push(BattlePrize { player, amount, top, gold, balance });
                 }
                 let b = m.battles.list.iter_mut().find(|b| b.id == id).expect("bor");
                 b.closed_at = Some(now);
@@ -644,7 +664,17 @@ impl Bank {
                                 .execute(&mut *tx)
                                 .await?;
                         }
-                        out.push(BattlePrize { player, amount, top, balance });
+                        let gold = gold_days(top);
+                        sqlx::query(
+                            "update players set gold_until = greatest(gold_until, to_timestamp($3::bigint)) + make_interval(days => $2)
+                             where id = $1",
+                        )
+                        .bind(player)
+                        .bind(gold)
+                        .bind(now)
+                        .execute(&mut *tx)
+                        .await?;
+                        out.push(BattlePrize { player, amount, top, gold, balance });
                     }
                 }
                 sqlx::query("update battles set closed_at = $2, winner = $3 where id = $1")
@@ -732,6 +762,8 @@ impl Battles {
             top_n: TOP_N,
             min_wins: MIN_WINS,
             item: ITEM,
+            gold_top: GOLD_TOP,
+            gold_all: GOLD_ALL,
             regions: self.bank.battle_regions(b.id).await?,
             me,
             last,
@@ -822,7 +854,13 @@ impl Battles {
         let Some(region) = closed.winner.as_deref().and_then(find_region) else { return Ok(()) };
         let mut away = Vec::new();
         for p in closed.prizes {
-            let msg = ServerMsg::BattlePrize { region: region.id, reward: p.amount, top: p.top, balance: p.balance };
+            let msg = ServerMsg::BattlePrize {
+                region: region.id,
+                reward: p.amount,
+                top: p.top,
+                gold: p.gold,
+                balance: p.balance,
+            };
             if !self.hub.send(p.player, &msg) {
                 away.push(p);
             }
@@ -841,17 +879,29 @@ async fn tell_winners(bank: Bank, tg: Arc<Telegram>, region: &'static Region, li
         let lang = Lang::from_code(lang.as_deref());
         let (name, coins) = (region.name(lang), thousands(p.amount));
         let (mut text, button) = match lang {
-            Lang::Uz => (format!("🏆 {name} viloyatlar jangida yutdi!\n\n🪙 Sizga {coins} tanga"), "⚔️ Natijalar"),
-            Lang::Ru => (format!("🏆 {name}: победа в битве областей!\n\n🪙 Вам {coins} монет"), "⚔️ Итоги"),
-            Lang::En => (format!("🏆 {name} won the battle of regions!\n\n🪙 {coins} coins for you"), "⚔️ Results"),
+            Lang::Uz => (format!("🏆 {name} viloyatlar jangida yutdi! Sovringiz:\n"), "⚔️ Natijalar"),
+            Lang::Ru => (format!("🏆 {name}: победа в битве областей! Ваш приз:\n"), "⚔️ Итоги"),
+            Lang::En => (format!("🏆 {name} won the battle of regions! Your prize:\n"), "⚔️ Results"),
         };
-        if p.top {
-            text += match lang {
-                Lang::Uz => " va «Toj» karta orqasi: siz eng zo‘r beshlikdasiz!",
-                Lang::Ru => " и рубашка «Корона»: вы в пятёрке лучших!",
-                Lang::En => " and the “Crown” card back: you are in the top five!",
+        if p.amount > 0 {
+            text += &match lang {
+                Lang::Uz => format!("\n🪙 {coins} tanga"),
+                Lang::Ru => format!("\n🪙 {coins} монет"),
+                Lang::En => format!("\n🪙 {coins} coins"),
             };
         }
+        if p.top {
+            text += match lang {
+                Lang::Uz => "\n🃏 «Toj» karta orqasi: siz eng zo‘r beshlikdasiz!",
+                Lang::Ru => "\n🃏 Рубашка «Корона»: вы в пятёрке лучших!",
+                Lang::En => "\n🃏 The “Crown” card back: you are in the top five!",
+            };
+        }
+        text += &match lang {
+            Lang::Uz => format!("\n👑 Oltin a’zolik: {} kun", p.gold),
+            Lang::Ru => format!("\n👑 Золотой статус на {} дн.", p.gold),
+            Lang::En => format!("\n👑 Gold membership: {} days", p.gold),
+        };
         let link = Start { battle: true, ..Start::default() };
         if let Err(e) = tg.send_app_message(p.player, &text, button, &link).await {
             tracing::debug!(error = %e, "jang xabari yuborilmadi");
@@ -982,6 +1032,8 @@ mod tests {
             top_n: TOP_N,
             min_wins: MIN_WINS,
             item: ITEM,
+            gold_top: GOLD_TOP,
+            gold_all: GOLD_ALL,
             regions: standings(&HashMap::from([("samarqand".to_string(), (12, 3, 5))])),
             me: Some(BattleMe { region: "samarqand".into(), wins: 4, place: 1 }),
             last: None,
