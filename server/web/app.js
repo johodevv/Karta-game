@@ -555,10 +555,14 @@
     (q || [{ type: "open_tables" }, { type: "friends" }].concat(S.battle ? [{ type: "battle" }] : [])).forEach(send);
   }
   function go(screen) {
-    S.screen = screen;
     S.modal = null;
-    if (screen === "battle") { btSeen = true; S.btAt = Date.now(); S.btSel = lastRegion(); }
-    if (askRegion()) return;
+    // Jang ketyapti, viloyat esa tanlanmagan: xarita emas, avval sodda tanlash oynasi chiqadi.
+    if (screen === "battle" && btLive() && !S.battle.me) {
+      if (S.screen === "battle") S.screen = "home";
+      pickRegion(true);
+    } else S.screen = screen;
+    if (S.screen === "battle") { S.btAt = Date.now(); S.btSel = null; }
+    askRegion();
     refresh();
     render();
   }
@@ -1004,7 +1008,7 @@
       return;
     }
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
-    S.btWait = null;
+    if (S.btWait) { S.btWait = null; send({ type: "battle" }); } // jang shu orada tugagan bo'lishi mumkin
     S.instaSent = null;
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
     if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
@@ -1723,44 +1727,45 @@
     if (b && b.finished && !b.winner) b = null; // hech kim ochko olmagan jangning natijasi ham yo'q
     if (b) b.at = Date.now();
     S.battle = b;
-    const wait = S.btWait;
+    const wait = S.btWait, sheet = S.modal && S.modal.kind === "region" ? S.modal : null;
     S.btWait = null;
+    if (sheet && (!btLive() || b.me)) S.modal = sheet.prev || null; // tanlandi yoki jang tugadi: oyna yopiladi
     if (wait && b && b.me && b.me.region === wait) {
       toast(t("bt_moved", { r: rg(wait) }));
       haptic("success");
       sfx("spark");
       if (window.FX) FX.confetti(70);
       S.btSel = null;
-      if (S.modal && S.modal.kind === "region") S.modal = S.modal.prev || null;
       if (S.after.battle && !S.after.battle.region) S.after.battle = { region: wait, picked: true };
       if (S.fresh && !S.table) { S.fresh = false; S.modal = { kind: "hello" }; }
-    }
+      else if (sheet && sheet.map && !S.table && !S.modal) return go("battle");
+    } else if (S.screen === "battle" && btLive() && !b.me && !S.modal && !S.table) return go("battle"); // havoladan kirgan
     askRegion();
     render();
   }
   // Oldingi jangda tanlagan viloyatim: belgilab qo'yiladi, bir bosishda qo'shiladi.
   const lastRegion = () => (S.battle && !S.battle.me && S.battle.last) || null;
-  // Bosh sahifada: jang ketyapti, viloyat esa tanlanmagan bo'lsa jang ekrani o'zi ochiladi (xarita, sovrinlar,
-  // tanlash). Tanlamasdan qaytsa ertasiga yana, jami uch marta; banner esa doim turadi. Yangi kelgan odamga
-  // «Xush kelibsiz» oynasi shundan keyin chiqadi. Ekran almashsa `true`.
-  let btSeen = false; // shu kirishda jang ekrani ochilgan (havola, banner yoki o'zi): qaytgan odam yana jo'natilmaydi
+  // Shu jangda tanlash oynasi bu akkauntga necha marta va oxirgi marta qachon ko'rsatilgani.
+  const asked = () => { const x = store.get("rgAsk"); return x && x.who === S.me.id && S.battle && x.id === S.battle.id ? x : null; };
+  let askedNow = null; // shu kirishda oynasi chiqqan jang: «Keyinroq» bosgan odamga darhol qayta chiqmaydi
+  // Bosh sahifaga kirgan zahoti: jang ketyapti, viloyat esa tanlanmagan bo'lsa tanlash oynasi chiqadi. «Keyinroq»
+  // bosilsa ertasiga yana, jami uch marta; banner esa doim turadi. Yangi kelgan odamga «Xush kelibsiz» shundan keyin.
   function askRegion(late) {
-    if (!S.live || S.table || S.pendingJoin || Date.now() - (S.opening || 0) < 8000 || S.modal || S.screen !== "home") return false;
+    if (!S.live || S.table || S.pendingJoin || Date.now() - (S.opening || 0) < 8000 || S.modal || S.screen !== "home") return;
     const b = S.battle;
-    if (S.fresh && b === undefined && !late) return false; // jang bor-yo'qligi hali aytilmagan
-    if (btLive() && !b.me) {
-      const was = store.get("btAsk"), same = was && was.who === S.me.id && was.id === b.id;
-      if (!same || (was.n < 3 && Date.now() - was.at > 20 * 3600000)) {
-        store.set("btAsk", { who: S.me.id, id: b.id, n: same ? was.n + 1 : 1, at: Date.now() });
-        if (!btSeen) { go("battle"); return true; }
-      }
+    if (S.fresh && b === undefined && !late) return; // jang bor-yo'qligi hali aytilmagan
+    if (btLive() && !b.me && askedNow !== b.id) {
+      const was = asked();
+      if (!was || (was.n < 3 && Date.now() - was.at > 20 * 3600000)) return pickRegion();
     }
     if (S.fresh) { S.fresh = false; S.modal = { kind: "hello" }; }
-    return false;
   }
-  function pickRegion() {
+  // Tanlash oynasi. `map`: odam jangni o'zi ochgan, tanlagach xaritani ko'radi.
+  function pickRegion(map) {
+    const was = asked(), id = S.battle && S.battle.id;
+    if (id) { store.set("rgAsk", { who: S.me.id, id, n: was ? was.n + 1 : 1, at: Date.now() }); askedNow = id; }
     S.btSel = lastRegion();
-    S.modal = { kind: "region", prev: S.modal };
+    S.modal = { kind: "region", prev: S.modal, map };
   }
   // Bosh sahifadagi banner: tanlanmagan bo'lsa chaqiriq, tanlangan bo'lsa viloyatimning o'rni, tugaganda g'olib.
   function battleBox() {
@@ -1772,7 +1777,8 @@
   const joinBtn = (r) => `<button class="btn green big ${r ? "shine" : ""}" data-act="bt-join" ${r && !S.btWait ? "" : "disabled"}>${r ? `${rgIcon(r)}<span class="cut">${esc(t("bt_join", { r: rg(r) }))}</span>` : esc(t("bt_pick"))}</button>`;
   const regionGrid = () => `<div class="rgrid">${Object.keys(ART.MAP).sort((x, y) => rg(x).localeCompare(rg(y), lang)).map((k) => `<button class="${k === S.btSel ? "on" : ""}" data-key="p${k}" data-act="bt-pick" data-v="${k}" aria-pressed="${k === S.btSel}">${rgIcon(k)}<b class="grow cut fitc">${rgName(k)}</b></button>`).join("")}</div>`;
   function regionSheet() {
-    return `<h2>${esc(t("bt_pick"))}</h2><div class="center small bt-sub">${esc(t("bt_sub"))}</div><div class="body">${regionGrid()}</div>
+    const top = S.battle && S.battle.top_prize;
+    return `<h2>${esc(t("bt_pick"))}</h2><div class="center small bt-sub">${esc(t("bt_sub"))}${top ? `. ${esc(t("bt_win", { n: fmt(top) }))}` : ""}</div><div class="body rgw">${regionGrid()}</div>
       <div class="btns bt-ask"><button class="btn ghost big" data-act="ask-no">${esc(t("bt_later"))}</button>${joinBtn(S.btSel)}</div>`;
   }
   // Xarita: rang — viloyatning kuchi (yetakchi oltin, ochkosizi to'q), bayroqcha — qaysi viloyatligi.
@@ -3262,8 +3268,8 @@
 
     // ---------- oynalar ----------
     close() { S.modal = null; render(); },
-    backdrop(v, el, ev) { if (ev.target === el) { S.modal = (S.modal && S.modal.prev) || null; render(); } },
-    "ask-no"() { S.modal = (S.modal && S.modal.prev) || null; render(); },
+    backdrop(v, el, ev) { if (ev.target === el) { S.modal = (S.modal && S.modal.prev) || null; askRegion(); render(); } },
+    "ask-no"() { S.modal = (S.modal && S.modal.prev) || null; askRegion(); render(); },
     "ask-yes"() {
       const m = S.modal;
       if (!m || m.kind !== "ask") return;

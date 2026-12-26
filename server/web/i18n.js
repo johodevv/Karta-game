@@ -203,7 +203,7 @@ window.I18N = {
     e_not_finished: "O‘yin hali tugamagan.",
     e_unavailable: "Server band. Birozdan keyin urinib ko‘ring.",
     // viloyatlar jangi (nomlar serverdagi battle.rs REGIONS bilan bir xil)
-    battle: "Viloyatlar jangi", bt_pick: "Viloyatingizni tanlang", bt_sub: "Odamni yutsangiz, viloyatga +1 ochko", bt_join: "{r} uchun jang!", bt_later: "Keyinroq", bt_choose: "Tanlash",
+    battle: "Viloyatlar jangi", bt_pick: "Viloyatingizni tanlang", bt_sub: "Har g‘alabangiz viloyatingizga +1 ochko", bt_win: "Yutgan viloyatga {n} tangagacha sovrin", bt_join: "{r} uchun jang!", bt_later: "Keyinroq", bt_choose: "Tanlash",
     bt_place: "{n}-o‘rin", bt_wins: "{n} g‘alaba", bt_people: "{n} jangchi", bt_regions: "Viloyatlar", bt_fighters: "Jangchilar", bt_none: "Hozir jang yo‘q. Yangisi boshlansa, shu yerda ko‘rinadi",
     bt_winner: "{r} g‘olib!", bt_results: "Natijalar", bt_others: "Qolganlar", bt_prizes: "G‘olib viloyatga", bt_need: "TOP {m} uchun yana {n} g‘alaba", bt_in_top: "Siz TOP {m} dasiz!", bt_empty: "Hali hech kim ochko olmadi. Birinchi bo‘ling!",
     bt_call: "Chaqirish", bt_limit: "Bu raqib bilan bugun {n}/{n}", bt_won: "{r} yutdi! Sovrin sizniki", bt_moved: "Endi siz {r} jangchisisiz!",
@@ -417,7 +417,7 @@ window.I18N = {
     e_not_finished: "Игра ещё не закончилась.",
     e_unavailable: "Сервер занят. Попробуйте позже.",
     // viloyatlar jangi
-    battle: "Битва областей", bt_pick: "Выберите свою область", bt_sub: "Победа над человеком: +1 очко области", bt_join: "Играю за: {r}", bt_later: "Позже", bt_choose: "Выбрать",
+    battle: "Битва областей", bt_pick: "Выберите свою область", bt_sub: "Каждая победа: +1 очко вашей области", bt_win: "Победившей области — до {n} монет", bt_join: "Играю за: {r}", bt_later: "Позже", bt_choose: "Выбрать",
     bt_place: "{n} место", bt_wins: "побед: {n}", bt_people: "бойцов: {n}", bt_regions: "Области", bt_fighters: "Бойцы", bt_none: "Сейчас битвы нет. Новая появится здесь",
     bt_winner: "{r}: победа!", bt_results: "Итоги", bt_others: "Остальным", bt_prizes: "Победителям", bt_need: "До ТОП {m} ещё побед: {n}", bt_in_top: "Вы в ТОП {m}!", bt_empty: "Очков пока нет ни у кого. Будьте первыми!",
     bt_call: "Позвать", bt_limit: "С этим соперником сегодня {n}/{n}", bt_won: "{r}: победа! Приз ваш", bt_moved: "Вы боец области: {r}!",
@@ -631,7 +631,7 @@ window.I18N = {
     e_not_finished: "The game is not over yet.",
     e_unavailable: "The server is busy. Try again later.",
     // viloyatlar jangi
-    battle: "Battle of regions", bt_pick: "Pick your region", bt_sub: "Beat a real player: +1 to your region", bt_join: "Fight for {r}!", bt_later: "Later", bt_choose: "Pick",
+    battle: "Battle of regions", bt_pick: "Pick your region", bt_sub: "Every win gives your region +1 point", bt_win: "The winning region gets up to {n} coins", bt_join: "Fight for {r}!", bt_later: "Later", bt_choose: "Pick",
     bt_place: "#{n}", bt_wins: "wins: {n}", bt_people: "fighters: {n}", bt_regions: "Regions", bt_fighters: "Fighters", bt_none: "There is no battle right now. The next one will show up here",
     bt_winner: "{r} wins!", bt_results: "Results", bt_others: "The rest", bt_prizes: "For the winners", bt_need: "Wins still needed for the TOP {m}: {n}", bt_in_top: "You are in the TOP {m}!", bt_empty: "No points yet. Be the first!",
     bt_call: "Invite", bt_limit: "This rival today: {n}/{n}", bt_won: "{r} won! The prize is yours", bt_moved: "You now fight for {r}!",
