@@ -1100,8 +1100,9 @@ async fn open_tables_are_announced_in_the_group() {
     let now = Duration::ZERO;
     let ali = HashMap::from([table("AB23CD", 1, Stage::Waiting)]);
     assert!(crier.tend(&ali, false, now).await.is_empty(), "admin o'chirgan");
-    assert!(crier.tend(&ali, true, Duration::from_secs(60)).await.is_empty(), "endi ochildi");
     assert!(sent("sendMessage").is_empty());
+    assert!(crier.tend(&ali, true, Duration::from_secs(60)).await.is_empty(), "endi ochildi");
+    assert_eq!(sent("sendMessage").len(), 1, "guruhga stol ochilishi bilan");
     for _ in 0..3 {
         assert_eq!(crier.tend(&ali, true, now).await.len(), 1);
     }

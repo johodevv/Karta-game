@@ -151,12 +151,12 @@ impl Registry {
         self.announces.store(on, Ordering::Relaxed);
     }
 
-    /// Odam ochgan stolga hech kim kelmayaptimi, bot aytadi. Server o'chayotganda e'lonlar yig'ishtiriladi:
+    /// Odam stol ochdi: guruhga darhol, hech kim kirmasa ilovadagilarga ham aytiladi. Server o'chayotganda e'lonlar yig'ishtiriladi:
     /// yangi nusxa davom etgan stolni o'zi qayta e'lon qiladi.
     pub async fn keep_announcing(self: Arc<Self>) {
         while !self.bank.is_closing() {
             self.announce(crate::crier::SETTLE).await;
-            sleep(Duration::from_secs(3)).await;
+            sleep(Duration::from_millis(700)).await;
         }
         self.social.crier.clean_up().await;
     }

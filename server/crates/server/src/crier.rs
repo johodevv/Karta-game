@@ -1,4 +1,4 @@
-//! Odam ochgan stolga hech kim kelmasa KartaXona guruhiga e'lon: kim, qaysi o'yin, qancha tikish va
+//! Odam stol ochishi bilan KartaXona guruhiga e'lon: kim, qaysi o'yin, qancha tikish va
 //! «Stolga kirish» tugmasi. Faqat hammaga ochiq stollar; do'stlar uchun yopiq stol hech qachon aytilmaydi.
 //!
 //! Guruh to'lib ketmasin: har stolga bitta xabar, o'yin boshlansa xabarning o'zi o'zgaradi (oldingisi
@@ -17,10 +17,10 @@ use crate::group::Groups;
 use crate::protocol::{GameKind, Stage, TableSummary};
 use crate::telegram::{plain_name, thousands, Telegram};
 
-/// Stol shuncha kutsa aytiladi: ochib darhol yopganlar guruhga chiqmaydi.
+/// Guruhga stol ochilishi bilan aytiladi; ilovadagilarga esa shuncha kutib ham hech kim kirmasa.
 pub const SETTLE: Duration = Duration::from_secs(5);
-/// Bir odamning stollari guruhga shundan tez-tez chiqmaydi.
-const HOST_EVERY: Duration = Duration::from_secs(60);
+/// Ketma-ket ochib-yopgan odamning stollari guruhga shundan tez-tez chiqmaydi.
+const HOST_EVERY: Duration = Duration::from_secs(10);
 /// Ochgan odamning aloqasi bir zum uzilsa e'lon darhol o'chirilmaydi.
 const GRACE: Duration = Duration::from_secs(20);
 /// Shu soatlarda (Toshkent) xabar ovozli.
@@ -92,9 +92,7 @@ impl Crier {
         if !on {
             return Vec::new();
         }
-        let ripe =
-            |t: &&TableSummary| t.open() && board.posts.get(&t.code).is_some_and(|p| p.since.elapsed() >= settle);
-        let mut waiting: Vec<TableSummary> = tables.values().filter(ripe).cloned().collect();
+        let mut waiting: Vec<TableSummary> = tables.values().filter(|t| t.open()).cloned().collect();
         waiting.sort_by_key(|t| board.posts[&t.code].since);
         board.hosts.retain(|_, at| at.elapsed() < HOST_EVERY);
         for t in &waiting {
@@ -103,6 +101,7 @@ impl Crier {
                 self.post(&mut board, t, host).await;
             }
         }
+        waiting.retain(|t| board.posts[&t.code].since.elapsed() >= settle);
         waiting
     }
 

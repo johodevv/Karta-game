@@ -1189,6 +1189,8 @@ async fn ai_flow(bank: Bank) {
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
     bank.set_announce(false).await.unwrap();
     assert!(!bank.ai_settings().await.unwrap().announce);
+    bank.set_announce(true).await.unwrap();
+    assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
 
     // Ism va rasm: har bir admin o'zi yoqadi, adminlikdan chiqsa o'chadi.
     bank.add_admin(b, a).await.unwrap();
