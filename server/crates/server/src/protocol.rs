@@ -12,6 +12,7 @@ use crate::bank::{LedgerEntry, Wallet};
 use crate::friends::{FriendsView, GameStats, OnlinePerson, Person, PlayerCard, RefProgress, RefStep};
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
 use crate::quests::Quest;
+use crate::sources::Source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -230,6 +231,15 @@ pub enum ClientMsg {
         name: String,
         reward: i64,
     },
+    /// Reklama havolalari va ulardan kelganlar hisobi.
+    AdminSources,
+    /// Kanal uchun yangi havola.
+    AdminAddSource {
+        name: String,
+    },
+    AdminRemoveSource {
+        id: i32,
+    },
     /// Turnirlar ro'yxati.
     Tours,
     Tour {
@@ -413,6 +423,9 @@ pub enum ServerMsg {
         stats: Stats,
         admins: Vec<AdminRow>,
         channels: Vec<Channel>,
+    },
+    Sources {
+        sources: Vec<Source>,
     },
     Players {
         players: Vec<PlayerRow>,

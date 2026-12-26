@@ -18,7 +18,7 @@ use crate::config::Config;
 use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::social::Social;
-use crate::telegram::{same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
+use crate::telegram::{ad_visit, same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::webjs::WebAppJs;
 use crate::ws;
@@ -122,8 +122,23 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     if !same_secret(given, tg.secret()) {
         return StatusCode::UNAUTHORIZED;
     }
-    if let Ok(update) = serde_json::from_slice::<Update>(&body) {
+    if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
+            let until = tokio::time::Instant::now() + START_WAIT;
+            if let Some((code, who)) = ad_visit(&update) {
+                // Hisobga yozish javobni kutdirmaydi.
+                let bank = app.bank.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = bank.source_visit(&code, who).await {
+                        tracing::warn!(error = ?e, "reklama havolasi hisobga yozilmadi");
+                    }
+                });
+                // Jang ketayotgan bo'lsa reklama jangga chaqiradi: `viloyat` havolasidagi salom va tugma.
+                let battle = tokio::time::timeout_at(until, app.social.battles.is_on()).await;
+                if let (Ok(true), Some(msg)) = (battle, update.message.as_mut()) {
+                    msg.text = Some("/start viloyat".into());
+                }
+            }
             if let Some(ask) = wants_battle(&update, tg.username().as_deref()) {
                 return match app.social.battles.view(ask.from).await {
                     Ok(view) => tg.send_battle(ask, view.as_ref()).await,
@@ -134,7 +149,7 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                 let now = crate::bank::unix_secs();
                 // Baza uxlab yotgan yoki javob bermayotgan bo'lsa ham salom kechikmaydi: oddiy javob yetadi.
                 let data = async { tokio::join!(app.bank.ref_count(ask.from), app.bank.wallet(ask.from, now)) };
-                return match tokio::time::timeout(START_WAIT, data).await {
+                return match tokio::time::timeout_at(until, data).await {
                     Ok((Ok(count), Ok(w))) => {
                         tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400)).await;
                     }

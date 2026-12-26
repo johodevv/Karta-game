@@ -436,6 +436,72 @@ async fn postgres_admin() {
 }
 
 /// Liga: reyting, juftlik chegarasi, jadval, mavsum mukofoti.
+/// Reklama havolalari: kim qaysi kanaldan keldi, nechtasi yangi va nechtasi o'ynadi.
+async fn source_flow(bank: Bank) {
+    let mut ids = Ids::new();
+    let (tag, by) = (ids.player().id, ids.player().id);
+    let (one, two) = (format!("Birinchi {tag}"), format!("Ikkinchi {tag}"));
+    // Shu sinovniki: (kirdi, yangi, o'ynadi).
+    let nums = async |name: &str| {
+        let list = bank.sources().await.unwrap();
+        list.into_iter().find(|s| s.name == name).map(|s| (s.came, s.fresh, s.played))
+    };
+    let code = async |name: &str| bank.sources().await.unwrap().into_iter().find(|s| s.name == name).unwrap().code;
+
+    bank.add_source(&one, by).await.unwrap();
+    bank.add_source(&two, by).await.unwrap();
+    bank.add_source(&one.to_uppercase(), by).await.unwrap();
+    let list = bank.sources().await.unwrap();
+    let mine: Vec<&str> = list.iter().map(|s| s.name.as_str()).filter(|n| n.contains(&tag.to_string())).collect();
+    assert_eq!(mine, [two.as_str(), one.as_str()], "yangisi tepada, bir xil nom ikkinchi marta ochilmaydi");
+    let (a, b) = (code(&one).await, code(&two).await);
+    assert!(a.len() == 6 && a != b, "{a} {b}");
+    assert_eq!(nums(&one).await, Some((0, 0, 0)));
+
+    // O'yinni bilmagan odam: birinchi kelgan kanaliga yoziladi, qayta bosishi sanalmaydi.
+    let fresh = ids.player();
+    bank.source_visit(&a, fresh.id).await.unwrap();
+    bank.source_visit(&a, fresh.id).await.unwrap();
+    bank.source_visit(&b, fresh.id).await.unwrap();
+    assert_eq!((nums(&one).await, nums(&two).await), (Some((1, 1, 0)), Some((1, 0, 0))));
+    // Eski o'yinchi: kirdi, lekin yangi emas.
+    let old = ids.player();
+    bank.ensure_player(&old, None, NOW).await.unwrap();
+    bank.game_stats(old.id, true, true, NOW).await.unwrap();
+    bank.source_visit(&a, old.id).await.unwrap();
+    assert_eq!(nums(&one).await, Some((2, 1, 0)));
+    // Yangi odam ilovaga kirdi, keyin bitta o'yinni tugatdi.
+    bank.ensure_player(&fresh, None, NOW).await.unwrap();
+    bank.source_visit(&a, fresh.id).await.unwrap();
+    assert_eq!(nums(&one).await, Some((2, 1, 0)), "kirgandan keyin ham yangi bo'lib qoladi");
+    bank.game_stats(fresh.id, false, false, NOW).await.unwrap();
+    assert_eq!((nums(&one).await, nums(&two).await), (Some((2, 1, 1)), Some((1, 0, 0))));
+
+    // Noma'lum kod hech narsani buzmaydi. O'chirilgan havola ko'rinmaydi va hisoblanmaydi.
+    bank.source_visit("ZZZZZZ", ids.player().id).await.unwrap();
+    let gone = bank.sources().await.unwrap().into_iter().find(|s| s.name == one).unwrap().id;
+    bank.remove_source(gone).await.unwrap();
+    bank.remove_source(gone).await.unwrap();
+    bank.source_visit(&a, ids.player().id).await.unwrap();
+    assert_eq!((nums(&one).await, nums(&two).await), (None, Some((1, 0, 0))));
+    // Shu nom bilan yana ochilsa yangi havola va noldan hisob.
+    bank.add_source(&one, by).await.unwrap();
+    assert_eq!(nums(&one).await, Some((0, 0, 0)));
+    assert_ne!(code(&one).await, a);
+}
+
+#[tokio::test]
+async fn memory_sources() {
+    source_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_sources() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    source_flow(Bank::postgres(&url).unwrap()).await;
+}
+
 async fn league_flow(bank: Bank) {
     use kartaxona_server::league::{League, SEASON_EPOCH, SEASON_SECS};
     let mut ids = Ids::new();

@@ -21,6 +21,7 @@ use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
 use crate::protocol::{ApiError, ClientMsg, ErrorCode, GameKind, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
+use crate::sources::source_name;
 
 pub const MAX_MESSAGE: usize = 16 * 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -634,6 +635,26 @@ async fn handle(
             app.bank.add_channel(&page, pid).await?;
             tracing::info!(by = pid, link = %page.link, reward, "Instagram sahifasi saqlandi");
             conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminSources => {
+            need_role(app, pid, false).await?;
+            conn.send(&ServerMsg::Sources { sources: app.bank.sources().await? });
+            Ok(())
+        }
+        ClientMsg::AdminAddSource { name } => {
+            need_role(app, pid, false).await?;
+            let name = source_name(&name).ok_or_else(|| ApiError::new(ErrorCode::BadRequest, "kanal nomini yozing"))?;
+            app.bank.add_source(&name, pid).await?;
+            tracing::info!(by = pid, %name, "reklama havolasi olindi");
+            conn.send(&ServerMsg::Sources { sources: app.bank.sources().await? });
+            Ok(())
+        }
+        ClientMsg::AdminRemoveSource { id } => {
+            need_role(app, pid, false).await?;
+            app.bank.remove_source(id).await?;
+            tracing::info!(by = pid, id, "reklama havolasi o'chirildi");
+            conn.send(&ServerMsg::Sources { sources: app.bank.sources().await? });
             Ok(())
         }
         ClientMsg::History => {

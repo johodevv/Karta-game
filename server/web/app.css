@@ -155,6 +155,15 @@ button.row:active { transform: scale(.985); background: #ffffff1a; }
 /* sarlavha o'rnidagi yorliqlar (Bura/Durak va hokazo) */
 .head > .mid { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .mid > .tabs { min-width: min(100%, 250px); }
+/* Admin panel: bo'limlar Telegram tugmalari orasiga sig'masa sarlavha ostidagi qatorga tushadi. */
+.adm { container: adm / inline-size; }
+.adm > .head .tabs button { flex: 1 1 auto; }
+@container adm (max-width: 725px) {
+  .adm > .head { flex-wrap: wrap; justify-content: space-between; height: auto; row-gap: 6px; }
+  .adm > .head > .mid { order: 1; flex: none; width: calc(100% + var(--tg-l) + var(--tg-r)); margin: 0 calc(0px - var(--tg-r)) 0 calc(0px - var(--tg-l)); }
+  .adm > .head .tabs { width: 100%; }
+  .adm > .head .tabs button { padding: 3px 4px; }
+}
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field > .lbl, .field > label { font-size: 12.5px; font-weight: 600; color: #ffe39a; }
 .grid3 .tabs { display: grid; grid-template-columns: repeat(3, 1fr); }

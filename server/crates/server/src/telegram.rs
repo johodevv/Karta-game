@@ -376,6 +376,14 @@ pub fn wants_start(update: &Update) -> Option<TopAsk> {
     })
 }
 
+/// Reklama havolasi (`/start k_KOD`) bilan kelgan odam: kod va uning raqami.
+pub fn ad_visit(update: &Update) -> Option<(String, i64)> {
+    let msg = update.message.as_ref()?;
+    let (cmd, arg) = first_word(msg.text.as_deref()?);
+    let start = msg.chat.kind == "private" && cmd.eq_ignore_ascii_case("/start");
+    Some((crate::sources::source_code(arg).filter(|_| start)?, msg.from.as_ref()?.id))
+}
+
 /// Oltin a'zolik taklifi: nima beradi, sharti va nechta do'st yig'ilgani. `days` — a'zolikning qolgan kuni.
 fn gold_offer(lang: Lang, count: i64, days: u64) -> String {
     let dots = gold_dots(count);
@@ -1138,6 +1146,19 @@ mod tests {
         assert!(r.text.contains("турнир"));
         let r = reply_for(&update("private", Some("uz"), "/start tour_x"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.link.tour, None);
+    }
+
+    /// Reklama havolasi faqat hisob uchun: javob oddiy salom bo'lib qoladi.
+    #[test]
+    fn ad_link_is_counted_and_greeted_as_usual() {
+        let u = update("private", Some("uz"), "/start k_ab23cd");
+        assert_eq!(ad_visit(&u), Some(("AB23CD".into(), 42)));
+        assert!(wants_start(&u).is_some());
+        assert_eq!(reply_for(&u, None), reply_for(&update("private", Some("uz"), "/start"), None));
+        for text in ["/start", "/start k_xx", "/start viloyat", "/start ref_77", "k_AB23CD", "/help k_AB23CD"] {
+            assert_eq!(ad_visit(&update("private", Some("uz"), text)), None, "{text}");
+        }
+        assert_eq!(ad_visit(&update("group", Some("uz"), "/start k_AB23CD")), None);
     }
 
     /// Do'st havolasi: sovg'alar aytiladi va tugma taklif qilganni ilovaga olib boradi.

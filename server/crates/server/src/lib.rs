@@ -17,6 +17,7 @@ pub mod protocol;
 pub mod quests;
 pub mod registry;
 pub mod social;
+pub mod sources;
 pub mod table;
 pub mod telegram;
 pub mod tour;

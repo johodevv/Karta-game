@@ -300,6 +300,11 @@ impl MemFriends {
     pub(crate) fn invited(&self) -> (i64, i64) {
         (self.refs.len() as i64, self.refs.values().filter(|r| r.paid).count() as i64)
     }
+
+    /// Oxirigacha o'ynagan o'yinlari.
+    pub(crate) fn games(&self, player: i64) -> i32 {
+        self.stats.get(&player).map_or(0, |s| s.games)
+    }
 }
 
 fn key(a: i64, b: i64) -> (i64, i64) {

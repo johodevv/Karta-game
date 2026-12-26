@@ -551,7 +551,7 @@
   // Ochiq ekran ma'lumotini (qayta) so'rash.
   function refresh() {
     const q = { open: [{ type: "open_tables" }, { type: "league", game: S.leagueGame }], tasks: [{ type: "tasks" }], league: [{ type: "league", game: S.leagueGame }],
-      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }], battle: [{ type: "battle" }] }[S.screen];
+      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }].concat(S.adminTab === "ads" ? { type: "admin_sources" } : []), battle: [{ type: "battle" }] }[S.screen];
     (q || [{ type: "open_tables" }, { type: "friends" }].concat(S.battle ? [{ type: "battle" }] : [])).forEach(send);
   }
   function go(screen) {
@@ -637,10 +637,15 @@
         break;
       case "history": S.history = m.entries || []; render(); break;
       case "admin":
-        if (S.panel && m.channels.length > S.panel.channels.length) { S.form.chat = ""; S.form.reward = ""; }
+        if (S.panel && m.channels.length > S.panel.channels.length) wipe("chat", "reward");
         if (S.panel && m.admins.length !== S.panel.admins.length) S.found = null;
         fillInsta(m);
         S.panel = m;
+        render();
+        break;
+      case "sources":
+        if (S.ads && m.sources.length > S.ads.length) wipe("ad");
+        S.ads = m.sources;
         render();
         break;
       case "players": S.found = m.players || []; render(); break;
@@ -1950,11 +1955,20 @@
     return `<input class="code-input small-input" data-bind="${name}" type="${type || "text"}" value="${esc(S.form[name] || "")}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
   }
 
+  // Maydonni bo'shatish. Yozilgan matn sahifaning o'zida turadi: qayta chizishning o'zi uni o'chirmaydi.
+  function wipe(...names) {
+    for (const k of names) {
+      S.form[k] = "";
+      const el = $app.querySelector(`[data-bind="${k}"]`);
+      if (el) el.value = "";
+    }
+  }
+
   function adminScreen() {
     const p = S.panel;
-    const mid = `<div class="mid"><div class="tabs" role="tablist">${["stats", "admins", "channels"].concat(p && p.role === "owner" ? "battle" : []).map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
-    const body = !p ? spin() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : S.adminTab === "battle" ? adminBattle() : adminChannels(p.channels);
-    return `<div class="page">${head("", { mid, bal: false, extra: `<button class="rbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>` })}
+    const mid = `<div class="mid"><div class="tabs" role="tablist">${["stats", "admins", "channels", "ads"].concat(p && p.role === "owner" ? "battle" : []).map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-key="${k}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
+    const body = !p ? spin() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : S.adminTab === "battle" ? adminBattle() : S.adminTab === "ads" ? adminAds() : adminChannels(p.channels);
+    return `<div class="page adm">${head("", { mid, bal: false, extra: `<button class="rbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>` })}
       <div class="cols"><div class="panel col"><div class="scroll">${body}</div></div></div></div>`;
   }
 
@@ -2009,6 +2023,17 @@
     return `<div class="box"><div class="lbl">${esc(t("add_channel"))}</div>
       <div class="inline">${input("chat", "@kanal / t.me/kanal")}${input("reward", t("reward"), "number")}<button class="btn slim gold" data-act="ch-add">${esc(t("add"))}</button></div>
       <div class="muted small">${esc(t("add_channel_hint"))}</div></div>${rows}${adminInstagram(page)}`;
+  }
+
+  // Reklama: har kanalga alohida havola, ostida undan kelganlar hisobi.
+  function adminAds() {
+    const bot = S.config.bot;
+    const rows = !S.ads ? spin() : S.ads.map((x) => `<div class="row fw" data-key="ad${x.id}"><div class="grow"><b class="cut">${esc(x.name)}</b><small>${esc(t("ads_nums", { a: fmt(x.came), b: fmt(x.fresh), c: fmt(x.played) }))}</small></div>
+        <div class="inline">${bot ? `<button class="btn slim gold" data-act="copy-text" data-v="${esc(`https://t.me/${bot}?start=k_${x.code}`)}">${I("copy")}${esc(t("ads_copy"))}</button>` : ""}
+          <button class="btn slim red" data-act="ad-remove" data-v="${x.id}">${esc(t("remove"))}</button></div></div>`).join("") || `<div class="empty">${esc(t("ads_empty"))}</div>`;
+    return `<div class="box"><div class="lbl">${esc(t("ads_new"))}</div>
+      <div class="inline">${input("ad", t("ads_name"))}<button class="btn slim gold" data-act="ad-add">${esc(t("ads_get"))}</button></div>
+      <div class="muted small">${esc(t("ads_hint"))}</div></div>${rows}`;
   }
 
   // ---------- kutish xonasi ----------
@@ -3129,7 +3154,22 @@
     "tour-back"(v) { quitTable(); openTour(v); },
 
     // ---------- admin ----------
-    "admin-tab"(v) { S.adminTab = v; if (v === "battle") send({ type: "battle" }); render(); },
+    "admin-tab"(v) {
+      S.adminTab = v;
+      if (v === "battle") send({ type: "battle" });
+      if (v === "ads") send({ type: "admin_sources" });
+      render();
+    },
+    "ad-add"() {
+      const name = (S.form.ad || "").trim();
+      if (!name) { toast(t("ads_name"), true); return; }
+      if ((S.ads || []).some((x) => x.name.toLowerCase() === name.toLowerCase())) { toast(t("ads_same"), true); return; }
+      send({ type: "admin_add_source", name });
+    },
+    "ad-remove"(v) {
+      const x = (S.ads || []).find((a) => String(a.id) === v);
+      if (x) ask({ title: t("ads_del_q", { name: x.name }), html: esc(t("ads_del_d")), yes: t("remove"), cls: "red" }, () => send({ type: "admin_remove_source", id: x.id }));
+    },
     "bt-days"(v) { S.btDays = parseInt(v, 10); haptic("select"); render(); },
     "bt-start"() {
       const a = parseInt(S.form.btop, 10), b = parseInt(S.form.ball, 10), days = S.btDays;
@@ -3478,6 +3518,7 @@
       if (act) handlers[act]();
       else if (ev.target.matches && ev.target.matches("[data-chat-input]")) handlers["chat-send"]();
       else if (ev.target.dataset && ev.target.dataset.bind === "q") handlers["admin-find"]();
+      else if (ev.target.dataset && ev.target.dataset.bind === "ad") handlers["ad-add"]();
     }
     if (ev.key === "Escape" && (S.modal || S.chatOpen)) onBack();
   });

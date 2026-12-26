@@ -689,6 +689,92 @@ async fn regions_battle_in_the_bot() {
     assert!(text.contains("«Toj» karta orqasi"), "{text}");
 }
 
+/// Reklama havolasi: admin har kanalga havola oladi, u bilan kelgan odamga odatdagi salom boradi va
+/// hisob admin panelda ko'rinadi. Jang ketayotganda o'sha havola jangga chaqiradi.
+#[tokio::test]
+async fn ad_links_show_where_people_come_from() {
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![-1],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let router = app::router(state.clone(), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    // Odam botda START bosdi: birinchi (yagona) javob xabari.
+    let start = async |who: i64, arg: &str| {
+        let body = json!({"update_id": who, "message": {"message_id": 1, "chat": {"id": who, "type": "private"},
+            "from": {"id": who, "first_name": "Ali", "language_code": "uz"}, "text": format!("/start {arg}")}});
+        let res = http(addr, "POST", "/telegram/webhook", &header, &body.to_string()).await;
+        assert!(res.starts_with("HTTP/1.1 200"), "{res}");
+        for _ in 0..100 {
+            let got = calls.lock().unwrap().iter().find(|(m, b)| m == "sendMessage" && b["chat_id"] == who).cloned();
+            if let Some((_, m)) = got {
+                let url = m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].as_str().unwrap().to_string();
+                return (m["text"].as_str().unwrap().to_string(), url);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("{who}: javob kelmadi");
+    };
+
+    // Oddiy o'yinchiga yopiq.
+    let (mut guest, _) = login(addr, 2).await;
+    for ask in [
+        json!({"type": "admin_sources"}),
+        json!({"type": "admin_add_source", "name": "Kanal"}),
+        json!({"type": "admin_remove_source", "id": 1}),
+    ] {
+        send(&mut guest, ask).await;
+        assert_eq!(recv(&mut guest, "sources").await["code"], "forbidden");
+    }
+    let (mut admin, _) = login(addr, 1).await;
+    send(&mut admin, json!({"type": "admin_sources"})).await;
+    assert_eq!(recv(&mut admin, "sources").await["sources"], json!([]));
+    send(&mut admin, json!({"type": "admin_add_source", "name": " \n "})).await;
+    assert_eq!(recv(&mut admin, "sources").await["code"], "bad_request");
+    send(&mut admin, json!({"type": "admin_add_source", "name": " Samarqand \n 24 "})).await;
+    let made = recv(&mut admin, "sources").await["sources"][0].clone();
+    assert_eq!((made["name"].as_str(), made["came"].as_i64()), (Some("Samarqand 24"), Some(0)));
+    let link = format!("k_{}", made["code"].as_str().unwrap());
+
+    // Jang yo'q: oddiy salom. Noma'lum havola ham o'yinni ochadi.
+    for (who, arg) in [(70, link.as_str()), (71, "k_ZZZZZZ")] {
+        let (text, url) = start(who, arg).await;
+        assert!(text.starts_with("Salom, Ali!") && text.contains("Oltin a’zolik"), "{text}");
+        assert_eq!(url, "https://kartaxona.example/");
+    }
+    // Jang ketyapti: jangga chaqiriladi.
+    state.social.battles.start(0, 15, 100_000, 10_000).await.unwrap();
+    for (who, arg) in [(72, link.as_str()), (-2, link.as_str())] {
+        let (text, url) = start(who, arg).await;
+        assert!(text.starts_with("⚔️ Viloyatlar jangi!"), "{text}");
+        assert_eq!(url, "https://kartaxona.example/?go=viloyat");
+    }
+    // Hisob: 70 va 72 yangi, -2 oldindan o'yinchi.
+    send(&mut admin, json!({"type": "admin_sources"})).await;
+    let s = recv(&mut admin, "sources").await["sources"][0].clone();
+    assert_eq!([&s["came"], &s["fresh"], &s["played"]], [&json!(3), &json!(2), &json!(0)], "{s}");
+    send(&mut admin, json!({"type": "admin_remove_source", "id": s["id"]})).await;
+    assert_eq!(recv(&mut admin, "sources").await["sources"], json!([]));
+}
+
 /// Telegram javob bermay osilib qolsa ham odam kutib qolmaydi: savol yangi ulanish bilan qayta so'raladi,
 /// xabarlar esa fonda ketadi.
 #[tokio::test]

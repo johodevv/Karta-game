@@ -960,6 +960,7 @@ pub(crate) struct Memory {
     pub(crate) friends: crate::friends::MemFriends,
     pub(crate) saved: crate::handover::MemSaved,
     pub(crate) battles: crate::battle::MemBattles,
+    pub(crate) sources: crate::sources::MemSources,
 }
 
 pub(crate) fn unix_now() -> i64 {

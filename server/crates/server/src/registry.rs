@@ -193,10 +193,8 @@ impl Registry {
     }
 
     fn fresh_code(tables: &HashMap<String, Entry>) -> String {
-        let mut rng = rand::rng();
         loop {
-            let code: String =
-                (0..CODE_LEN).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect();
+            let code = random_code();
             if !tables.contains_key(&code) {
                 return code;
             }
@@ -246,6 +244,12 @@ impl Registry {
         list.truncate(limit);
         list
     }
+}
+
+/// Yangi tasodifiy kod (stol va reklama havolasi uchun).
+pub(crate) fn random_code() -> String {
+    let mut rng = rand::rng();
+    (0..CODE_LEN).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect()
 }
 
 /// Foydalanuvchi kiritgan kodni tozalash: katta harf, faqat ruxsat etilgan belgilar.
