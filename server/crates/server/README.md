@@ -81,6 +81,7 @@ Shaxsiy chatdagi javoblar:
 | `/start join_AB23CD` | «Sizni AB23CD stoliga taklif qilishdi» va «Stolga qo‘shilish» tugmasi. Tugma Mini App’ni `?join=AB23CD` bilan ochadi |
 | `/start ref_15`, `/start join_AB23CD_15` | Do‘st havolasi: sovg‘alar aytiladi, tugma manzilida `ref=15` ketadi |
 | `/top` (guruhda ham) | Haftaning eng kuchli o‘yinchilari va so‘ragan odamning o‘rni. Guruhda ketma-ket so‘ralsa bir marta javob beradi |
+| `/chaqir [matn]` (faqat o‘z guruhimizda: admin panelga birinchi qo‘shilgan guruh) | Ega yoki admin yozsa bot guruhdagilarni beshtadan belgilab chaqiradi, hisobini chaqirganning shaxsiy chatiga yozadi. A’zolar: guruhda ko‘ringanlar, guruh adminlari va o‘yinni ochganlardan guruhda borlari (Telegram botga to‘liq ro‘yxat bermaydi). Bot guruhda admin bo‘lishi kerak |
 | `/help` | Qisqa yordam va tugma |
 | `/rules`, `/start help` | Bura va Durakning to‘liq qoidalari (Mini App’dagi matn) |
 | Boshqa matn | «Tugmani bosing» degan eslatma |

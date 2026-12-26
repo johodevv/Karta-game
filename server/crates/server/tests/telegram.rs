@@ -6,8 +6,9 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::routing::post;
 use axum::{Json, Router};
+use kartaxona_server::admin::NewChannel;
 use kartaxona_server::app;
-use kartaxona_server::auth::AuthConfig;
+use kartaxona_server::auth::{AuthConfig, PlayerInfo};
 use kartaxona_server::config::Config;
 use kartaxona_server::table::Timing;
 use kartaxona_server::telegram::{webhook_secret, TelegramConfig};
@@ -55,9 +56,11 @@ async fn fake_telegram(calls: Calls) -> String {
                     (-100777, 123) => "administrator",
                     (-100888, 123) => "member",
                     (_, -1 | -70) => "member",
+                    // Guruh: 301..=307 ichida, 308 chiqib ketgan.
+                    (-100999, 301..=307) => "member",
                     _ => "left",
                 };
-                json!({"status": status, "user": {"id": user}})
+                json!({"status": status, "user": {"id": user, "is_bot": false, "first_name": format!("Odam {user}")}})
             }
             "savePreparedInlineMessage" => {
                 let pic = body["result"]["type"] == "photo";
@@ -66,6 +69,12 @@ async fn fake_telegram(calls: Calls) -> String {
                 }
                 json!({"id": if pic { "pic1" } else { "prep1" }, "expiration_date": 1})
             }
+            "getChatMemberCount" => json!(40),
+            "getChatAdministrators" => json!([
+                {"status": "creator", "user": {"id": 900, "is_bot": false, "first_name": "Ega"}},
+                {"status": "administrator", "user": {"id": 310, "is_bot": false, "first_name": "Admin"}},
+                {"status": "administrator", "user": {"id": 123, "is_bot": true, "first_name": "Bot"}},
+            ]),
             "sendMessage" => json!({"message_id": 1000 + calls.lock().unwrap().len()}),
             _ => json!(true),
         };
@@ -122,7 +131,7 @@ async fn setup_webhook_and_start_reply() {
         let hook = &calls[1].1;
         assert_eq!(hook["url"], "https://kartaxona.example/telegram/webhook");
         assert_eq!(hook["secret_token"], webhook_secret("123:TEST"));
-        assert_eq!(hook["allowed_updates"], json!(["message"]));
+        assert_eq!(hook["allowed_updates"], json!(["message", "chat_member"]));
         assert_eq!(calls[3].1["language_code"], "ru");
         assert_eq!(calls[5].1["menu_button"]["web_app"]["url"], "https://kartaxona.example/");
     }
@@ -868,4 +877,95 @@ async fn slow_telegram_does_not_hold_players() {
         within(t, 4800, "taklif");
     };
     tokio::join!(member, share);
+}
+
+/// `/chaqir`: faqat o'z guruhimizda va faqat ega: hamma beshtadan belgilanadi, hisobi egasiga yoziladi.
+#[tokio::test]
+async fn call_everyone_in_the_group() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![900],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    };
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    for (chat_id, title) in [(-100999, "Karta Xona"), (-100555, "Boshqa")] {
+        let c = NewChannel {
+            chat_id,
+            kind: "supergroup".into(),
+            title: title.into(),
+            username: None,
+            link: "https://t.me/x".into(),
+            reward: 0,
+        };
+        state.bank.add_channel(&c, 900).await.unwrap();
+    }
+    // O'yinni ochgan, lekin guruhda yozmaganlar: 307 guruhda bor, 309 yo'q.
+    for id in [307, 309] {
+        state.bank.ensure_player(&PlayerInfo::new(id, format!("p{id}")), None, 1).await.unwrap();
+    }
+    let router = app::router(state.clone(), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    let write = async |chat: i64, from: i64, text: &str, extra: Value| {
+        let mut m = json!({"message_id": 1, "chat": {"id": chat, "type": "supergroup"},
+                           "from": {"id": from, "first_name": "Ism", "language_code": "uz"}, "text": text});
+        m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let body = json!({"update_id": 1, "message": m}).to_string();
+        assert!(http(addr, "POST", "/telegram/webhook", &header, &body).await.starts_with("HTTP/1.1 200"));
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    };
+    let sent = |chat: i64| {
+        let calls = calls.lock().unwrap();
+        let mine = calls.iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == chat);
+        mine.map(|(_, b)| b.clone()).collect::<Vec<Value>>()
+    };
+    for id in 301..=306 {
+        write(-100999, id, "salom", json!({})).await;
+    }
+    write(-100999, 308, "xayr", json!({})).await;
+    write(-100999, 310, "", json!({"left_chat_member": {"id": 305, "first_name": "Ism"}})).await;
+    write(-100555, 311, "salom", json!({})).await;
+    let kept = state.bank.group_candidates(-100555, 100).await.unwrap();
+    assert!(kept.values().all(Option::is_none), "boshqa guruhdagilar eslab qolinmaydi: {kept:?}");
+
+    // Oddiy odam, boshqa guruh: jim. Anonim admin: nima qilishi aytiladi.
+    write(-100999, 301, "/chaqir", json!({})).await;
+    write(-100555, 900, "/chaqir", json!({})).await;
+    assert_eq!((sent(-100999).len(), sent(-100555).len()), (0, 0));
+    write(-100999, 1087968824, "/chaqir", json!({"sender_chat": {"id": -100999, "type": "supergroup"}})).await;
+    assert!(sent(-100999)[0]["text"].as_str().unwrap().contains("anonim"));
+
+    // Ega: 301-304, 306, 307 va admin 310. Ikkinchi buyruq ketayotganini takrorlamaydi.
+    write(-100999, 900, "/chaqir Turnir 21:00 da!", json!({})).await;
+    write(-100999, 900, "/chaqir", json!({})).await;
+    for _ in 0..150 {
+        if !sent(900).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let out = sent(-100999).split_off(1);
+    let ids = |b: &Value| {
+        b["entities"].as_array().unwrap().iter().map(|e| e["user"]["id"].as_i64().unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(out.iter().map(ids).collect::<Vec<_>>(), [vec![301, 302, 303, 304, 306], vec![307, 310]]);
+    let text = out[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("📣 Turnir 21:00 da!\n\nOdam 301, Odam 302"), "{text}");
+    assert_eq!(out[0]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+    let report = sent(900)[0]["text"].as_str().unwrap().to_string();
+    assert!(report.contains("Chaqirildi: 7 kishi") && report.contains("jami 40"), "{report}");
 }

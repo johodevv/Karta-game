@@ -490,6 +490,41 @@ async fn source_flow(bank: Bank) {
     assert_ne!(code(&one).await, a);
 }
 
+/// Guruhda ko'ringanlar: ismi yangilanadi, chiqib ketgani o'chadi, guruhlar aralashmaydi.
+async fn group_flow(bank: Bank) {
+    let mut ids = Ids::new();
+    let (a, b, played) = (ids.player().id, ids.player().id, ids.player());
+    let (chat, other) = (-a, -b);
+    bank.ensure_player(&played, None, NOW).await.unwrap();
+    bank.group_seen(chat, a, "Ali").await.unwrap();
+    bank.group_seen(chat, a, "Ali aka").await.unwrap();
+    bank.group_seen(chat, b, "Vali").await.unwrap();
+    bank.group_seen(chat, played.id, "Gani").await.unwrap();
+    bank.group_seen(other, b, "Vali").await.unwrap();
+    bank.group_left(chat, b).await.unwrap();
+    bank.group_left(chat, b).await.unwrap();
+    let named = async |chat| {
+        let all = bank.group_candidates(chat, 100_000).await.unwrap();
+        all.into_iter().filter_map(|(id, n)| Some((id, n?))).collect::<Vec<_>>()
+    };
+    assert_eq!(named(chat).await, [(a, "Ali aka".to_string()), (played.id, "Gani".to_string())]);
+    assert_eq!(named(other).await, [(b, "Vali".to_string())]);
+    let all = bank.group_candidates(other, 100_000).await.unwrap();
+    assert_eq!(all.get(&played.id), Some(&None), "o'yinchining shu guruhda ekani hali noma'lum");
+}
+
+#[tokio::test]
+async fn memory_group_members() {
+    group_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn postgres_group_members() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    group_flow(Bank::postgres(&url).unwrap()).await;
+}
+
 #[tokio::test]
 async fn memory_sources() {
     source_flow(Bank::memory()).await;

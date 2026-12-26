@@ -16,6 +16,7 @@ use crate::auth::AuthConfig;
 use crate::bank::Bank;
 use crate::battle::BattleNow;
 use crate::config::Config;
+use crate::group::{change, tell_hidden, wants_call, Groups};
 use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::social::Social;
@@ -45,6 +46,7 @@ pub struct AppState {
     pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
     /// Kirishda a'zolikni oldindan tekshirish: bir vaqtda shuncha odam uchun.
     pub precheck: Arc<tokio::sync::Semaphore>,
+    pub groups: Groups,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -78,6 +80,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         web_app_js: Default::default(),
         members: Default::default(),
         precheck: Arc::new(tokio::sync::Semaphore::new(4)),
+        groups: Default::default(),
     })
 }
 
@@ -125,6 +128,25 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     }
     if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
+            if let Some(c) = change(&update) {
+                // Guruhda kim borligini yozish javobni kutdirmaydi.
+                let app = Arc::clone(&app);
+                tokio::spawn(async move { app.groups.note(&app.bank, c).await });
+            }
+            if let Some(call) = wants_call(&update, tg.username().as_deref()) {
+                // Faqat o'z guruhimizda va faqat o'yin egasi yoki adminlari, qolganida bot jim turadi.
+                if !app.groups.is_home(&app.bank, call.ask.chat_id).await {
+                    return;
+                }
+                if call.hidden {
+                    return tell_hidden(&tg, &call.ask).await;
+                }
+                let who = call.ask.from;
+                if app.owners.contains(&who) || app.bank.is_admin(who).await.unwrap_or(false) {
+                    app.groups.call(&tg, &app.bank, &call).await;
+                }
+                return;
+            }
             let until = tokio::time::Instant::now() + START_WAIT;
             // Shaxsiy `/start`: jang ketayotgan bo'lsa salomda u ham bor (holati odatda xotirada turadi).
             let battle = if greets(&update) {

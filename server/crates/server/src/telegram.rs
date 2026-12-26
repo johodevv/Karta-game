@@ -1,4 +1,4 @@
-//! Telegram bot: webhook, `/start`, `/top`, `/help` va Mini App tugmasi.
+//! Telegram bot: webhook, `/start`, `/top`, `/help` va Mini App tugmasi (`/chaqir`: [`crate::group`]).
 //!
 //! Bot alohida jarayon emas: server ishga tushganda Telegram'ga webhook
 //! manzilini aytadi, Telegram esa xabarlarni `POST /telegram/webhook` ga
@@ -63,6 +63,35 @@ impl Lang {
 #[derive(Debug, Deserialize)]
 pub struct Update {
     pub message: Option<Message>,
+    /// Guruhga kirdi yoki chiqdi (bot admin bo'lgan joylardan keladi).
+    pub chat_member: Option<MemberChange>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MemberChange {
+    pub chat: Chat,
+    pub new_chat_member: Member,
+}
+
+/// Odamning guruhdagi holati.
+#[derive(Debug, Deserialize)]
+pub struct Member {
+    pub status: String,
+    pub user: User,
+    /// Faqat `restricted` holatida keladi.
+    #[serde(default)]
+    pub is_member: bool,
+}
+
+impl Member {
+    /// Hozir guruh ichidami.
+    pub fn inside(&self) -> bool {
+        match self.status.as_str() {
+            "creator" | "administrator" | "member" => true,
+            "restricted" => self.is_member,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,6 +100,8 @@ pub struct Message {
     pub message_id: i64,
     pub chat: Chat,
     pub from: Option<User>,
+    /// Guruh nomidan (anonim admin) yoki kanal nomidan yozilgan.
+    pub sender_chat: Option<Chat>,
     pub text: Option<String>,
     /// Guruhga yangi qo'shilganlar (xizmat xabari).
     #[serde(default)]
@@ -442,7 +473,7 @@ pub fn wants_battle(update: &Update, bot: Option<&str>) -> Option<TopAsk> {
     wants(update, bot, &["/viloyat", "/viloyatlar"])
 }
 
-fn wants(update: &Update, bot: Option<&str>, names: &[&str]) -> Option<TopAsk> {
+pub(crate) fn wants(update: &Update, bot: Option<&str>, names: &[&str]) -> Option<TopAsk> {
     let msg = update.message.as_ref()?;
     let group = match msg.chat.kind.as_str() {
         "private" => false,
@@ -733,7 +764,7 @@ impl Telegram {
     }
 
     /// Xabar yuborish va sozlash. Faqat Telegram'ga yetib bormagan so'rov takrorlanadi: xabar ikki marta ketmaydi.
-    async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
+    pub(crate) async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
         match self.request(&self.http, method, &body, PATIENCE).await {
             Err(Fail::Unsent(_)) => self.request(&self.fresh, method, &body, PATIENCE).await,
             done => done,
@@ -742,7 +773,7 @@ impl Telegram {
     }
 
     /// Odam javobini kutib turgan savol (hech narsani o'zgartirmaydi, takrorlash bezarar).
-    async fn ask(&self, method: &str, body: Value) -> Result<Value, String> {
+    pub(crate) async fn ask(&self, method: &str, body: Value) -> Result<Value, String> {
         match self.request(&self.http, method, &body, QUICK).await {
             Err(Fail::Unsent(_) | Fail::Silent(_)) => self.request(&self.fresh, method, &body, AGAIN).await,
             done => done,
@@ -776,6 +807,12 @@ impl Telegram {
             Some("restricted") => v.get("is_member").and_then(Value::as_bool).unwrap_or(false),
             _ => false,
         })
+    }
+
+    /// Odamning shu chatdagi holati va hozirgi ismi.
+    pub(crate) async fn member(&self, chat_id: i64, user_id: i64) -> Result<Member, String> {
+        let v = self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await?;
+        serde_json::from_value(v).map_err(|e| format!("getChatMember: {e}"))
     }
 
     async fn bot_status(&self, chat_id: i64) -> Result<String, String> {
@@ -828,7 +865,7 @@ impl Telegram {
             json!({
                 "url": format!("{base}/telegram/webhook"),
                 "secret_token": self.secret,
-                "allowed_updates": ["message"],
+                "allowed_updates": ["message", "chat_member"],
                 "max_connections": 20,
             }),
         )
@@ -1040,7 +1077,7 @@ impl Telegram {
     }
 
     /// `t.me` havolasi: Mini App qisqa nomi bo'lsa ilova darhol ochiladi, bo'lmasa bot chati.
-    fn link_url(&self, bot: &str, link: &Start) -> String {
+    pub(crate) fn link_url(&self, bot: &str, link: &Start) -> String {
         match (self.config.mini_app.as_deref(), link.payload()) {
             (Some(app), Some(p)) => format!("https://t.me/{bot}/{app}?startapp={p}"),
             (Some(app), None) => format!("https://t.me/{bot}/{app}"),
@@ -1460,7 +1497,7 @@ mod tests {
 
     #[test]
     fn empty_updates_are_ignored() {
-        assert_eq!(reply_for(&Update { message: None }, None), None);
+        assert_eq!(reply_for(&Update { message: None, chat_member: None }, None), None);
         let r = reply_for(&update("private", Some("uz"), "salom"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.text, "O‘yinni ochish uchun tugmani bosing.");
         assert!(reply_for(&update("private", Some("ru"), "/help"), Some("Kartaxona_bot"))
