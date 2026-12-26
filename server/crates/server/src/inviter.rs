@@ -13,7 +13,6 @@ use crate::bank::{unix_now, unix_secs, Bank, BankError, Store, DAY, DAY_SHIFT};
 use crate::friends::{Person, Start};
 use crate::hub::Hub;
 use crate::protocol::{ServerMsg, TableSummary};
-use crate::table::HOUSE_NAME;
 use crate::telegram::{plain_name, Callback, Lang, Telegram};
 
 /// Ilovaga kirgan odam avval o'zi qarab oladi, keyin chaqiriladi; keyingi taklif ham tez kelmaydi.
@@ -143,15 +142,15 @@ impl Inviter {
             }
             return false;
         };
-        if self.hub.is_online(id) || !matches!(self.bank.ai_letter_claim(id).await, Ok(true)) {
+        // Faqat nomini bergan admin nomidan yoziladi.
+        let faces = self.bank.ai_faces().await.unwrap_or_default();
+        let names: Vec<String> = faces.iter().map(|f| plain_name(&f.name, 24)).filter(|n| !n.is_empty()).collect();
+        if names.is_empty() || self.hub.is_online(id) || !matches!(self.bank.ai_letter_claim(id).await, Ok(true)) {
             return false;
         }
-        let faces = self.bank.ai_faces().await.unwrap_or_default();
         let (name, pick) = {
             let mut rng = rand::rng();
-            let face = (!faces.is_empty()).then(|| &faces[rng.random_range(0..faces.len())]);
-            let name = face.map(|f| plain_name(&f.name, 24)).filter(|n| !n.is_empty());
-            (name.unwrap_or_else(|| HOUSE_NAME.into()), rng.random_range(0..3))
+            (names[rng.random_range(0..names.len())].clone(), rng.random_range(0..3))
         };
         let lang = Lang::from_code(lang.as_deref());
         let (text, play) = letter(lang, &name, pick);

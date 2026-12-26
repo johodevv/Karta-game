@@ -167,12 +167,15 @@ pub enum ClientMsg {
     Leave {
         code: String,
     },
-    /// Kutish xonasida bo'sh o'ringa o'tish (sheriklikda juftni tanlash).
     /// Kutish xonasi: `on = false` «Odam kutaman» (AI kelmasin).
     AllowAi {
         code: String,
         on: bool,
+        /// Odam rad etmadi, kutib turib bot bilan mashqqa ketdi: boshqa kutayotganlarga AI kelaveradi.
+        #[serde(default)]
+        practice: bool,
     },
+    /// Kutish xonasida bo'sh o'ringa o'tish (sheriklikda juftni tanlash).
     MoveSeat {
         code: String,
         seat: usize,

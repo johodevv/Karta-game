@@ -616,6 +616,7 @@ async fn handle(
         ClientMsg::AdminAiFace { on } => {
             let r = need_role(app, pid, false).await?;
             app.bank.set_ai_face(pid, on).await?;
+            app.registry.faces_changed().await?;
             tracing::info!(player = pid, on, "AI raqib shu admin nomidan");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
@@ -638,6 +639,7 @@ async fn handle(
                 return Err(ApiError::new(ErrorCode::BadRequest, "egani o'chirib bo'lmaydi: u ADMIN_IDS da"));
             }
             app.bank.remove_admin(player).await?;
+            app.registry.faces_changed().await?;
             tracing::info!(by = pid, player, "admin o'chirildi");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
@@ -840,9 +842,9 @@ async fn handle(
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Ready { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
         }
-        ClientMsg::AllowAi { code, on } => {
+        ClientMsg::AllowAi { code, on, practice } => {
             let tx = table(joined, &code)?;
-            tx.send(TableCmd::AllowAi { conn_id: conn.id, player_id: pid, on }).await.map_err(|_| closed())
+            tx.send(TableCmd::AllowAi { conn_id: conn.id, player_id: pid, on, practice }).await.map_err(|_| closed())
         }
         ClientMsg::MoveSeat { code, seat } => {
             let tx = table(joined, &code)?;

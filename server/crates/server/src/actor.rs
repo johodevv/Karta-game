@@ -73,6 +73,7 @@ pub enum TableCmd {
         conn_id: u64,
         player_id: i64,
         on: bool,
+        practice: bool,
     },
     /// AI ochgan stol kerak emas: hali hech kim kirmagan bo'lsa yopiladi.
     CloseRoom,
@@ -342,7 +343,7 @@ impl Actor {
 
     /// AI bilan o'yin: chegara tugagan bo'lsa do'stona, do'stonaga aylangan bo'lsa tikish qaytadi.
     async fn ai_chores(&mut self) {
-        self.state.set_ai_wait(self.registry.ai_wait());
+        self.state.set_ai_wait(self.registry.ai_comes());
         if let Some(players) = self.state.take_ai_due() {
             let faces = self.bank.ai_faces().await.unwrap_or_else(|e| {
                 tracing::warn!(error = ?e, "AI ismlari o'qilmadi");
@@ -350,7 +351,7 @@ impl Actor {
             });
             let pays = self.stake() == 0 || self.ai_pays(&players).await;
             self.state.seat_ai(&faces, pays, std::time::Instant::now());
-            tracing::info!(table = %self.state.code(), pays, "bo'sh o'rinlarga AI o'tirdi");
+            tracing::info!(table = %self.state.code(), pays, names = faces.len(), "bo'sh o'rinlarga AI chaqirildi");
         }
         if self.state.take_refund() {
             self.refund_all().await;
@@ -457,12 +458,14 @@ impl Actor {
                         return;
                     }
                 };
-                if self.state.hosted()
+                if self.state.stakes_with_ai()
                     && self.state.seat_of(player.id).is_none()
                     && self.state.can_join(&player).is_ok()
                 {
                     let pays = self.ai_pays(&[player.id]).await;
-                    self.state.set_friendly(!pays);
+                    // AI o'tirib bo'lgan stolda do'stona o'yin do'stona bo'lib qoladi.
+                    let friendly = !pays || (!self.state.hosted() && self.state.friendly());
+                    self.state.set_friendly(friendly);
                 }
                 match self.state.join(&player, now()) {
                     Ok(seat) => {
@@ -567,8 +570,8 @@ impl Actor {
                     self.conns.retain(|c| c.id != id);
                 }
             }
-            TableCmd::AllowAi { conn_id, player_id, on } => {
-                if let Err(e) = self.state.allow_ai(player_id, on, now()) {
+            TableCmd::AllowAi { conn_id, player_id, on, practice } => {
+                if let Err(e) = self.state.allow_ai(player_id, on, practice, now()) {
                     self.reply_error(conn_id, None, &e);
                 }
             }

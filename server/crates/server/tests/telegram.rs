@@ -995,9 +995,9 @@ async fn ai_writes_once_and_can_be_silenced() {
     for (id, name) in [(501, "Sardor"), (502, "Vali")] {
         bank.ensure_player(&PlayerInfo::new(id, name), Some("uz"), 0).await.unwrap();
     }
-    bank.set_ai_face(501, true).await.unwrap();
     bank.age_player(502, 30 * 3_600);
     assert!(!inviter.write_now().await, "avval ro'yxat olinadi");
+    bank.set_ai_face(501, true).await.unwrap();
     assert!(inviter.write_now().await);
     assert!(!inviter.write_now().await, "bir odamga bitta, bugun kirganga yo'q");
     let sent: Vec<Value> =

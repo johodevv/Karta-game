@@ -1119,7 +1119,7 @@
   // Onlayn stol orqada ochiq turadi (S.hold). Stol to'lishi bilan bot o'yini yopiladi va
   // onlayn stolning 5 soniyalik sanog'i ko'rsatiladi.
   // Bot bilan o'ynab turganda AI onlayn stolga o'tirib o'yinni bo'lib qo'ymasin; qaytganda yana kelishi mumkin.
-  const allowAi = (tbl, on) => { if (tbl.mode === "public" && !tbl.tour) send({ type: "allow_ai", code: tbl.code, on }); };
+  const allowAi = (tbl, on, practice = false) => { if (tbl.mode === "public" && !tbl.tour) send({ type: "allow_ai", code: tbl.code, on, practice }); };
   const seated = (tbl) => tbl.seats.filter(Boolean).length;
   function onHold(tbl) {
     const more = S.hold && seated(tbl) > seated(S.hold);
@@ -1133,6 +1133,7 @@
     S.hold = null;
     store.del("hold");
     quitTable();
+    if (S.noAi !== tbl.code) allowAi(tbl, true);
     onState(tbl);
     sfx("call");
     haptic("success");
@@ -1157,8 +1158,13 @@
     if (S.leftCode && tbl.code === S.leftCode) return;
     if (S.pendingJoin && S.pendingJoin.code === tbl.code) S.pendingJoin = null;
     if ((S.hold && S.hold.code === tbl.code) || S.holdWait === tbl.code) {
+      const back = S.holdWait === tbl.code;
       S.holdWait = null;
-      if (S.table && S.table.code !== tbl.code && S.table.mode === "bot") { onHold(tbl); return; }
+      if (S.table && S.table.code !== tbl.code && S.table.mode === "bot") {
+        if (back && S.noAi !== tbl.code) allowAi(tbl, false, true); // ilova qayta ochildi, mashq davom etyapti
+        onHold(tbl);
+        return;
+      }
       S.hold = null;
     }
     // Yangi o'yin boshlandi: oldingi natijalar (tajriba, reyting, seriya) tozalanadi.
@@ -1217,7 +1223,7 @@
     const prev = S.table && S.table.code === tbl.code ? S.table : null;
     if (!prev) {
       if (tbl.mode !== "bot") dropHold();
-      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); allowAi(S.hold, false); }
+      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); if (S.noAi !== S.hold.code) allowAi(S.hold, false, true); }
       S.sel = [];
       S.over = S.paid = false;
       S.queued = null;
@@ -2037,7 +2043,7 @@
       <button class="btn slim ${me.ai ? "green" : ""}" data-act="ai-face" data-v="${me.ai ? 0 : 1}">${esc(t(me.ai ? "ai_on" : "ai_off"))}</button></div>` : "";
     const wait = owner ? `<div class="box"><div class="lbl">${esc(t("adm_ai_wait"))}</div>
       <div class="inline">${input("ai_wait", t("adm_ai_wait"), "number")}<button class="btn slim gold" data-act="ai-wait">${esc(t("save"))}</button></div>
-      <div class="muted small">${esc(t("adm_ai_wait_hint"))}</div></div>` : "";
+      <div class="muted small">${esc(t(p.admins.some((a) => a.ai) ? "adm_ai_wait_hint" : "adm_ai_none"))}</div></div>` : "";
     const rooms = !owner ? "" : ["rooms", "calls"].map((k) => { const on = p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
     const list = wait + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>

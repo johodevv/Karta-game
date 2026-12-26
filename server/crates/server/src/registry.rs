@@ -11,7 +11,7 @@ use tokio::time::{sleep, timeout_at, Instant};
 
 use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
-use crate::bank::Bank;
+use crate::bank::{Bank, BankError};
 use crate::handover::{SavedTable, TakenTable, WATCH};
 use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use crate::social::Social;
@@ -42,6 +42,8 @@ pub struct Registry {
     ai_rooms: AtomicBool,
     /// AI o'z stoliga odamlarni chaqiradi: ilovadagilarga taklif, uzoqdagilarga bot xabari.
     ai_calls: AtomicBool,
+    /// AI'ga nom bergan admin bormi; bo'lmasa AI umuman o'ynamaydi.
+    ai_named: AtomicBool,
     max_tables: usize,
     next_conn: AtomicU64,
     bank: Bank,
@@ -57,6 +59,7 @@ impl Registry {
             ai_wait: AtomicU64::new(timing.ai_wait.as_millis() as u64),
             ai_rooms: AtomicBool::new(true),
             ai_calls: AtomicBool::new(true),
+            ai_named: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
             bank,
@@ -94,6 +97,26 @@ impl Registry {
 
     pub fn ai_wait(&self) -> Duration {
         Duration::from_millis(self.ai_wait.load(Ordering::Relaxed))
+    }
+
+    /// AI amalda necha vaqtda keladi: nom bergan admin bo'lmasa kelmaydi (0).
+    pub fn ai_comes(&self) -> Duration {
+        if self.ai_named.load(Ordering::Relaxed) {
+            self.ai_wait()
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    /// Admin nomini berdi yoki qaytarib oldi: AI'ning bo'sh stollari yangi nom bilan qayta ochiladi.
+    pub async fn faces_changed(&self) -> Result<(), BankError> {
+        self.ai_named.store(!self.bank.ai_faces().await?.is_empty(), Ordering::Relaxed);
+        for game in [GameKind::Bura, GameKind::Durak] {
+            for tx in self.waiting_tables(game).1 {
+                let _ = tx.send(TableCmd::CloseRoom).await;
+            }
+        }
+        Ok(())
     }
 
     /// Yangi kutish shu vaqt bilan boshlanadi, kutib turgan stolniki o'zgarmaydi (faqat 0 darhol to'xtatadi).
@@ -151,7 +174,7 @@ impl Registry {
     pub async fn tend_rooms(self: &Arc<Self>) {
         for game in [GameKind::Bura, GameKind::Durak] {
             let (people, rooms) = self.waiting_tables(game);
-            if self.ai_rooms() && !people {
+            if self.ai_rooms() && self.ai_named.load(Ordering::Relaxed) && !people {
                 if rooms.is_empty() {
                     self.open_room(game).await;
                 }
@@ -186,10 +209,12 @@ impl Registry {
             Ok(f) => f,
             Err(e) => return tracing::warn!(error = ?e, "AI ismlari o'qilmadi, stol keyinroq ochiladi"),
         };
+        if faces.is_empty() {
+            return self.ai_named.store(false, Ordering::Relaxed);
+        }
         let (stake, face) = {
             let mut rng = rand::rng();
-            let face = (!faces.is_empty()).then(|| &faces[rng.random_range(0..faces.len())]);
-            (ROOM_STAKES[rng.random_range(0..ROOM_STAKES.len())], face)
+            (ROOM_STAKES[rng.random_range(0..ROOM_STAKES.len())], &faces[rng.random_range(0..faces.len())])
         };
         let settings = TableSettings {
             game,
@@ -215,7 +240,7 @@ impl Registry {
     }
 
     fn timing(&self) -> Timing {
-        Timing { ai_wait: self.ai_wait(), ..self.timing }
+        Timing { ai_wait: self.ai_comes(), ..self.timing }
     }
 
     /// Bazada saqlangan sozlamani o'qish; baza hali javob bermasa keyinroq yana.
@@ -227,7 +252,11 @@ impl Registry {
                         self.set_ai_wait(Duration::from_secs(wait));
                     }
                     self.set_ai_calls(s.calls);
-                    return self.set_ai_rooms(s.rooms);
+                    self.set_ai_rooms(s.rooms);
+                    match self.faces_changed().await {
+                        Ok(()) => return,
+                        Err(e) => tracing::warn!(error = ?e, "AI nomlari o'qilmadi, qayta urinaman"),
+                    }
                 }
                 Err(e) => tracing::warn!(error = ?e, "AI sozlamasi o'qilmadi, qayta urinaman"),
             }

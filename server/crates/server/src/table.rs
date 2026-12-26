@@ -102,21 +102,17 @@ enum Closed {
     },
 }
 
-/// AI raqib rozi bo'lgan adminning ismi va rasmi bilan o'tiradi, yetmasa shu ismlar bilan. Ismidan keyin
-/// doim «AI» yoziladi (`Seat::ai`): odamlar tanga tikadi, raqibi kimligini bilishi kerak.
-const AI_NAMES: [&str; 3] = ["Zukko", "Ustoz", "Chaqqon"];
 /// AI shundan katta tikishga o'ynamaydi: kattaroq stolda o'yin do'stona bo'ladi va tikish qaytadi.
 pub const AI_MAX_STAKE: u32 = 1_000;
 /// AI bitta yurish uchun ko'pi bilan shuncha xayoliy taqsimot va vaqt sarflaydi.
 const AI_WORLDS: u32 = 24;
 const AI_THINK: Duration = Duration::from_millis(25);
 
-/// Bot xabarida admin ismi bo'lmasa shu ism yoziladi.
-pub const HOUSE_NAME: &str = AI_NAMES[0];
-
 const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
 
-/// AI raqibga ismi va rasmini bergan admin.
+/// AI raqibga ismi va rasmini bergan admin. AI faqat shunday nom bilan o'ynaydi (egasining qarori: to'qima
+/// nomlar yo'q), nom bergan admin bo'lmasa umuman kelmaydi. Ismidan keyin doim «AI» yoziladi (`Seat::ai`):
+/// odamlar tanga tikadi, raqibi kimligini bilishi kerak.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Face {
     pub id: i64,
@@ -170,8 +166,21 @@ impl Seat {
     fn bot(name: &str) -> Seat {
         Seat { occupant: Occupant::Bot(name.to_string()), connected: true, ..Seat::human(PlayerInfo::new(0, "")) }
     }
-    fn ai(name: &str) -> Seat {
-        Seat { ai: true, ..Seat::bot(&format!("{} AI", name.trim())) }
+    fn ai(face: &Face) -> Seat {
+        Seat { ai: true, ai_photo: face.photo.clone(), ..Seat::bot(&format!("{} AI", face.name.trim())) }
+    }
+    /// Stolda hali yo'q nom bilan navbatdagi AI. Adminlar yetmasa nomga raqam qo'shiladi: «Sardor 2 AI».
+    fn next_ai(faces: &[Face], used: &[String]) -> Option<Seat> {
+        let free = |s: &Seat| !used.iter().any(|u| u == s.name());
+        (1..=used.len() + 1).find_map(|n| {
+            faces
+                .iter()
+                .map(|f| {
+                    let name = if n == 1 { f.name.clone() } else { format!("{} {n}", f.name.trim()) };
+                    Seat::ai(&Face { name, ..f.clone() })
+                })
+                .find(free)
+        })
     }
     fn player_id(&self) -> Option<i64> {
         match &self.occupant {
@@ -292,8 +301,10 @@ pub struct TableState {
     deadline_for: Vec<usize>,
     /// Bo'sh o'rinlarga AI shu paytda o'tiradi.
     ai_at: Option<Instant>,
-    /// O'yinchi «Odam kutaman» degan: AI kelmaydi.
-    ai_off: bool,
+    /// «Odam kutaman» deganlar: ulardan biri stolda ekan AI kelmaydi.
+    ai_no: Vec<i64>,
+    /// Kutib turib bot bilan mashq qilayotganlar: faqat hamma mashqda bo'lsa AI kelmaydi.
+    ai_busy: Vec<i64>,
     /// Stolni AI o'zi ochgan: odam kelguncha joyida o'tiradi.
     hosted: bool,
     /// AI bilan o'yin do'stona bo'ladi: boshlanganda tikish egasiga qaytadi.
@@ -327,7 +338,9 @@ struct Saved {
     #[serde(default)]
     quit: Vec<usize>,
     #[serde(default)]
-    ai_off: bool,
+    ai_no: Vec<i64>,
+    #[serde(default)]
+    ai_busy: Vec<i64>,
     #[serde(default)]
     hosted: bool,
     #[serde(default)]
@@ -421,7 +434,8 @@ impl TableState {
             dropped: Vec::new(),
             deadline_for: Vec::new(),
             ai_at: None,
-            ai_off: false,
+            ai_no: Vec::new(),
+            ai_busy: Vec::new(),
             hosted: false,
             friendly: false,
             unstaked: false,
@@ -464,7 +478,8 @@ impl TableState {
             game: self.game.clone(),
             result: self.result.clone(),
             quit: self.quit.clone(),
-            ai_off: self.ai_off,
+            ai_no: self.ai_no.clone(),
+            ai_busy: self.ai_busy.clone(),
             hosted: self.hosted,
             friendly: self.friendly,
             unstaked: self.unstaked,
@@ -506,7 +521,8 @@ impl TableState {
             dropped: Vec::new(),
             deadline_for: Vec::new(),
             ai_at: None,
-            ai_off: s.ai_off,
+            ai_no: s.ai_no,
+            ai_busy: s.ai_busy,
             hosted: s.hosted,
             friendly: s.friendly,
             unstaked: s.unstaked,
@@ -675,16 +691,20 @@ impl TableState {
             seat.autopilot = false;
             seat.timeouts = 0;
             if returned {
+                // Ilovani qayta ochdi: mashqda bo'lsa ilova o'zi yana aytadi.
+                self.ai_busy.retain(|&id| id != player.id);
                 self.touch(now);
             }
             return Ok(i);
         }
         self.can_join(player)?;
-        if !self.hosted {
-            self.clear_ai();
-        }
-        let free = self.seats.iter().position(Option::is_none).expect("can_join tekshirdi");
+        self.forget_wish(player.id);
+        // Kutilgan vaqt kuymaydi: odam bitta AI o'rniga o'tiradi, qolgan AI'lar joyida qoladi.
+        let free = self.seats.iter().position(Option::is_none);
+        let free = free.or_else(|| self.seats.iter().rposition(|s| s.as_ref().is_some_and(|s| s.ai)));
+        let free = free.expect("can_join tekshirdi");
         self.seats[free] = Some(Seat::human(player.clone()));
+        self.friendly &= self.has_ai();
         if self.seats.iter().all(Option::is_some) {
             let wait = self.timing.start_countdown;
             if wait.is_zero() || self.settings.mode == TableMode::Bot {
@@ -703,14 +723,10 @@ impl TableState {
     pub fn new_room(
         code: String,
         settings: TableSettings,
-        face: Option<&Face>,
+        face: &Face,
         timing: Timing,
     ) -> Result<TableState, ApiError> {
-        let mut rng = rand::rng();
-        let seat = match face {
-            Some(f) => Seat { ai_photo: f.photo.clone(), ..Seat::ai(&f.name) },
-            None => Seat::ai(AI_NAMES[rng.random_range(0..AI_NAMES.len())]),
-        };
+        let seat = Seat::ai(face);
         let mut t = TableState::new(code, settings, &PlayerInfo::new(HOUSE, seat.name()), timing, None)?;
         t.seats[0] = Some(seat);
         t.hosted = true;
@@ -729,6 +745,19 @@ impl TableState {
     /// AI ochgan stolga odam o'tiryapti: tikishga o'ynaydimi (kunlik chegara).
     pub fn set_friendly(&mut self, friendly: bool) {
         self.friendly = friendly && self.settings.stake > 0;
+    }
+
+    fn forget_wish(&mut self, player_id: i64) {
+        self.ai_no.retain(|&id| id != player_id);
+        self.ai_busy.retain(|&id| id != player_id);
+    }
+
+    pub fn friendly(&self) -> bool {
+        self.friendly
+    }
+
+    fn ai_names(&self) -> Vec<String> {
+        self.seats.iter().flatten().filter(|s| s.ai).map(|s| s.name().to_string()).collect()
     }
 
     fn has_ai(&self) -> bool {
@@ -755,24 +784,40 @@ impl TableState {
         self.stage == Stage::Waiting
             && self.settings.mode == TableMode::Public
             && self.tour.is_none()
-            && !self.ai_off
+            && !self.ai_refused()
             && !self.timing.ai_wait.is_zero()
             && self.start_at.is_none()
             && self.seats.iter().any(Option::is_none)
-            && self.seats.iter().flatten().any(|s| s.connected && !s.is_bot())
     }
 
-    /// «Odam kutaman» (`on = false`) yoki AI kelishiga rozilik.
-    pub fn allow_ai(&mut self, player_id: i64, on: bool, now: Instant) -> Result<(), ApiError> {
+    /// Stoldagi biror odam AI'ni xohlamaydi yoki uni kutayotgan odamning o'zi yo'q (hamma mashqda, uzilgan).
+    fn ai_refused(&self) -> bool {
+        let mut waiting = false;
+        for s in self.seats.iter().flatten() {
+            let Some(id) = s.player_id() else { continue };
+            if self.ai_no.contains(&id) {
+                return true;
+            }
+            waiting |= s.connected && !self.ai_busy.contains(&id);
+        }
+        !waiting
+    }
+
+    /// AI kelishiga rozilik yoki `on = false`: «Odam kutaman», `practice` bilan esa mashqqa ketdi.
+    pub fn allow_ai(&mut self, player_id: i64, on: bool, practice: bool, now: Instant) -> Result<(), ApiError> {
         self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
         if self.stage != Stage::Waiting {
             return Err(ApiError::new(ErrorCode::Started, "o'yin allaqachon boshlangan"));
         }
-        if self.ai_off == on {
-            self.ai_off = !on;
+        let was = (self.ai_no.contains(&player_id), self.ai_busy.contains(&player_id));
+        if was != (!on && !practice, !on && practice) {
+            self.forget_wish(player_id);
             if !on {
-                self.hosted = false; // AI ochgan stol ham endi shu odamniki
-                self.clear_ai();
+                if practice { &mut self.ai_busy } else { &mut self.ai_no }.push(player_id);
+                if self.ai_refused() {
+                    self.hosted = false; // AI ochgan stol ham endi shu odamniki
+                    self.clear_ai();
+                }
             }
             self.touch(now);
         }
@@ -791,22 +836,23 @@ impl TableState {
 
     /// Hamma bo'sh o'ringa AI o'tiradi va boshlanish sanog'i ketadi. Shu orada odam kelsa AI joy beradi.
     /// `pays`: tikishga o'ynaydimi (katta tikishda baribir do'stona). Bitta admin nomidan bir vaqtda
-    /// istalgancha stolda o'ynayveradi, faqat o'zi o'tirgan stolda emas.
+    /// istalgancha stolda o'ynayveradi. O'zi o'tirgan stolda avval boshqa adminlar nomi olinadi.
     pub fn seat_ai(&mut self, faces: &[Face], pays: bool, now: Instant) {
         if !self.wants_ai() {
             return;
         }
-        let mut list: Vec<Seat> = AI_NAMES.iter().map(|n| Seat::ai(n)).collect();
-        list.shuffle(&mut self.rng);
-        let mut admins: Vec<Seat> = faces
-            .iter()
-            .filter(|f| self.seat_of(f.id).is_none())
-            .map(|f| Seat { ai_photo: f.photo.clone(), ..Seat::ai(&f.name) })
-            .collect();
-        admins.shuffle(&mut self.rng);
-        admins.extend(list);
-        for (seat, ai) in self.seats.iter_mut().filter(|s| s.is_none()).zip(admins) {
-            *seat = Some(ai);
+        if faces.is_empty() {
+            return self.touch(now);
+        }
+        let mut faces = faces.to_vec();
+        faces.shuffle(&mut self.rng);
+        faces.sort_by_key(|f| self.seat_of(f.id).is_some());
+        let mut used = self.ai_names();
+        for i in 0..self.seats.len() {
+            if self.seats[i].is_none() {
+                self.seats[i] = Seat::next_ai(&faces, &used);
+                used = self.ai_names();
+            }
         }
         self.friendly = self.settings.stake > AI_MAX_STAKE || (self.settings.stake > 0 && !pays);
         self.start_at = Some(now + self.timing.start_countdown);
@@ -927,7 +973,13 @@ impl TableState {
         if humans.is_empty() || !humans.iter().all(|s| s.ready) {
             return false;
         }
-        let with_ai = self.has_ai();
+        // Ketganning o'rniga AI kerak bo'lsa stoldagi AI nomi bilan (raqamsizi eng qisqasi).
+        let ai = self.seats.iter().flatten().filter(|s| s.ai).min_by_key(|s| s.name().len());
+        let face: Option<Face> = ai.map(|s| Face {
+            id: HOUSE,
+            name: s.name().trim_end_matches(" AI").to_string(),
+            photo: s.ai_photo.clone(),
+        });
         let mut used: Vec<String> =
             self.seats.iter().flatten().filter(|s| s.is_bot()).map(|s| s.name().to_string()).collect();
         for i in 0..self.seats.len() {
@@ -937,11 +989,8 @@ impl TableState {
                     let name = BOT_NAMES.iter().find(|n| !used.iter().any(|u| u == *n)).copied().unwrap_or("Bot");
                     used.push(name.to_string());
                     self.seats[i] = Some(Seat::bot(name));
-                } else if with_ai {
-                    let name =
-                        AI_NAMES.iter().find(|n| !used.iter().any(|u| u.starts_with(**n))).unwrap_or(&AI_NAMES[0]);
-                    used.push(name.to_string());
-                    self.seats[i] = Some(Seat::ai(name));
+                } else if let Some(face) = &face {
+                    self.seats[i] = Seat::next_ai(std::slice::from_ref(face), &self.ai_names());
                 }
             }
         }
@@ -2686,16 +2735,17 @@ mod tests {
         let ai: Vec<_> = v.seats.iter().flatten().filter(|s| s.ai).collect();
         assert_eq!(ai.len(), 2);
         assert!(ai.iter().all(|s| s.bot && s.name.ends_with(" AI")), "{ai:?}");
-        let face = ai.iter().find(|s| s.name == "Sardor AI").expect("admin nomi");
-        assert_eq!(face.photo.as_deref(), Some("https://t.me/i/9.jpg"));
+        // Bitta admin ikkala o'ringa ham yetadi, to'qima nom yo'q.
+        assert_eq!(ai.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Sardor AI", "Sardor 2 AI"]);
+        assert!(ai.iter().all(|s| s.photo.as_deref() == Some("https://t.me/i/9.jpg")));
         assert!(!v.friendly && v.start_in_ms == Some(5_000));
         // Ro'yxatda stol hali ochiq: odam kelsa AI joy beradi.
         assert_eq!(t.summary().seated, 1);
-        t.join(&p(2, "Vali"), at).unwrap();
-        assert!(!t.has_ai() && t.stage() == Stage::Waiting);
-        assert_eq!(t.view(Some(1), at).ai_in_ms, Some(30_000), "uchinchi o'rin uchun yana kutamiz");
-        let later = at + Duration::from_secs(30);
-        call_ai(&mut t, &[], true, later);
+        // Qolgan AI joyida, sanoq boshidan: hech kim yana 30 soniya kutmaydi.
+        let later = at + Duration::from_secs(2);
+        t.join(&p(2, "Vali"), later).unwrap();
+        assert_eq!(t.ai_names(), ["Sardor AI"]);
+        assert_eq!(t.view(Some(1), later).start_in_ms, Some(5_000));
         t.tick(later + Duration::from_secs(5));
         assert_eq!(t.stage(), Stage::Playing);
         assert_eq!(t.seats.iter().flatten().filter(|s| s.ai).count(), 1);
@@ -2712,21 +2762,54 @@ mod tests {
         // Rad etilsa AI ketadi va qaytmaydi, rozi bo'lsa kutish boshidan.
         let mut t = ai_table(GameKind::Bura, 2, TableMode::Public, 100, now);
         let at = now + Duration::from_secs(30);
-        call_ai(&mut t, &[], true, at);
-        t.allow_ai(1, false, at).unwrap();
+        call_ai(&mut t, &[sardor()], true, at);
+        t.allow_ai(1, false, false, at).unwrap();
         assert!(!t.has_ai() && t.start_at.is_none() && t.ai_at.is_none());
         t.tick(late);
         assert!(t.take_ai_due().is_none() && t.stage() == Stage::Waiting);
-        t.allow_ai(1, true, late).unwrap();
+        t.allow_ai(1, true, false, late).unwrap();
         assert_eq!(t.ai_at, Some(late + Duration::from_secs(30)));
-        assert!(t.allow_ai(5, false, late).is_err(), "begona odam boshqara olmaydi");
-        // Admin o'zi o'tirgan stolga o'z nomi bilan AI kirmaydi.
-        let me = Face { id: 1, name: "Ali".into(), photo: None };
-        call_ai(&mut t, &[me], true, late + Duration::from_secs(30));
-        assert!(t.seats.iter().flatten().all(|s| s.name() != "Ali AI"));
+        assert!(t.allow_ai(5, false, false, late).is_err(), "begona odam boshqara olmaydi");
+        // Nom bergan admin yo'q: AI kelmaydi.
+        call_ai(&mut t, &[], true, late + Duration::from_secs(30));
+        assert!(!t.has_ai() && t.start_at.is_none());
+        // Admin o'zi o'tirgan stolda avval boshqa admin nomi, u bo'lmasa o'ziniki.
+        let me = || Face { id: 1, name: "Ali".into(), photo: None };
+        call_ai(&mut t, &[me(), sardor()], true, late + Duration::from_secs(60));
+        assert_eq!(t.ai_names(), ["Sardor AI"]);
+        t.allow_ai(1, false, false, late).unwrap();
+        t.allow_ai(1, true, false, late).unwrap();
+        call_ai(&mut t, &[me()], true, late + Duration::from_secs(60));
+        assert_eq!(t.ai_names(), ["Ali AI"]);
         // Odam sanoq paytida ketsa AI ham ketadi.
         t.leave(1, late).unwrap();
         assert!(!t.has_ai());
+    }
+
+    /// Jonli serverda bo'lgan: birinchi odam kutib turib mashqqa kirdi, keyin kelganlarga ham AI kelmadi.
+    #[test]
+    fn one_players_wish_does_not_lock_the_table() {
+        let now = Instant::now();
+        let sec = |s| now + Duration::from_secs(s);
+        let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
+        t.allow_ai(1, false, true, now).unwrap();
+        assert!(t.ai_at.is_none(), "yolg'iz odam mashqda: shoshirilmaydi");
+        t.join(&p(2, "Vali"), sec(10)).unwrap();
+        assert_eq!(t.ai_at, Some(sec(40)), "Vali kutyapti");
+        // Yana kimdir kirib chiqdi.
+        let mut four = ai_table(GameKind::Durak, 4, TableMode::Public, 100, now);
+        four.join(&p(2, "Vali"), sec(20)).unwrap();
+        assert_eq!(four.ai_at, Some(sec(30)), "yangi odam kelsa kutish boshidan sanalmaydi");
+        call_ai(&mut t, &[sardor()], true, sec(40));
+        t.tick(sec(45));
+        assert_eq!(t.stage(), Stage::Playing);
+        // «Odam kutaman» degan odam ketsa stol yana ochiq.
+        let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
+        t.join(&p(2, "Vali"), now).unwrap();
+        t.allow_ai(1, false, false, now).unwrap();
+        assert!(t.ai_at.is_none());
+        t.leave(1, sec(5)).unwrap();
+        assert_eq!(t.ai_at, Some(sec(35)));
     }
 
     #[test]
@@ -2735,7 +2818,7 @@ mod tests {
         let at = now + Duration::from_secs(30);
         for (stake, pays, free) in [(1_000, true, false), (1_000, false, true), (5_000, true, true)] {
             let mut t = ai_table(GameKind::Durak, 2, TableMode::Public, stake, now);
-            call_ai(&mut t, &[], pays, at);
+            call_ai(&mut t, &[sardor()], pays, at);
             assert_eq!(t.view(Some(1), at).friendly, free);
             assert!(!t.take_refund());
             t.tick(at + Duration::from_secs(5));
@@ -2753,7 +2836,7 @@ mod tests {
                 let mut t = TableState::new("A".into(), set, &p(1, "Ali"), fast(), Some(seed)).unwrap();
                 t.join(&p(1, "Ali"), now).unwrap();
                 now += Duration::from_secs(30);
-                call_ai(&mut t, &[], true, now);
+                call_ai(&mut t, &[sardor()], true, now);
                 t.tick(now);
                 assert_eq!(t.stage(), Stage::Playing);
                 while t.stage() == Stage::Playing {
@@ -2769,7 +2852,9 @@ mod tests {
                 }
                 let s = t.take_settlement().expect("bank taqsimlanadi");
                 assert_eq!(s.ai as usize, t.settings().players - 1);
-                assert!(!s.winners.is_empty() && s.winners.iter().all(|w| [1, HOUSE].contains(w)), "{s:?}");
+                // Durakda durang bo'lishi mumkin: yutgan yo'q, tikish qaytadi.
+                assert!(!s.winners.is_empty() || game == GameKind::Durak);
+                assert!(s.winners.iter().all(|w| [1, HOUSE].contains(w)), "{s:?}");
                 assert_eq!(t.outcome().len(), 1, "vazifa va reyting uchun raqib yo'q");
                 // Qayta o'yin: AI doim tayyor.
                 t.ready(1, now).unwrap();
@@ -2797,7 +2882,7 @@ mod tests {
         let now = Instant::now();
         let set = TableSettings { stake: 100, ..settings(GameKind::Durak, 2, TableMode::Public) };
         let timing = Timing { start_countdown: Duration::from_secs(5), ..fast() };
-        let mut t = TableState::new_room("R".into(), set, Some(&sardor()), timing).unwrap();
+        let mut t = TableState::new_room("R".into(), set, &sardor(), timing).unwrap();
         assert!(t.keeps_room() && t.save().is_none() && t.next_wake().is_none());
         let s = t.summary();
         assert_eq!((s.host.as_str(), s.photo.is_some(), s.seated, s.open()), ("Sardor AI", true, 1, true));
@@ -2810,7 +2895,7 @@ mod tests {
         t.set_friendly(true);
         t.join(&p(1, "Ali"), now).unwrap();
         // «Odam kutaman»: AI ketadi, stol shu odamniki bo'lib qoladi.
-        t.allow_ai(1, false, now).unwrap();
+        t.allow_ai(1, false, false, now).unwrap();
         assert!(!t.has_ai() && !t.hosted() && t.summary().host == "Ali" && t.summary().open());
         t.join(&p(2, "Vali"), now).unwrap();
         t.tick(now + Duration::from_secs(5));

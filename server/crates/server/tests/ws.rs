@@ -1593,6 +1593,8 @@ async fn owner_sets_when_the_ai_comes() {
     let bank = Bank::memory();
     let (addr, app) = start_ai(Duration::from_secs(10), bank.clone(), Duration::from_secs(30)).await;
     let (mut owner, _) = login_wallet(addr, 1, "Ega").await;
+    send(&mut owner, json!({"type": "admin_ai_face", "on": true})).await;
+    recv_until(&mut owner, "panel", |v| v["type"] == "admin").await;
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
     send(&mut vali, json!({"type": "admin_ai_wait", "seconds": 5})).await;
     assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
@@ -1623,8 +1625,12 @@ async fn ai_opens_a_table_when_nobody_does() {
     let bank = Bank::memory();
     let (addr, app) = start_ai(Duration::from_secs(10), bank.clone(), Duration::from_secs(30)).await;
     let (mut owner, _) = login_wallet(addr, 1, "Sardor").await;
+    // Nom bergan admin yo'q: AI to'qima nom olmaydi, stol ham ochmaydi, bo'sh stolga ham kelmaydi.
+    app.registry.tend_rooms().await;
+    assert!(app.registry.open_tables(50).is_empty() && app.registry.ai_comes().is_zero());
     send(&mut owner, json!({"type": "admin_ai_face", "on": true})).await;
     recv_until(&mut owner, "panel", |v| v["type"] == "admin").await;
+    assert_eq!(app.registry.ai_comes(), Duration::from_secs(30));
     app.registry.tend_rooms().await;
     app.registry.tend_rooms().await;
     let list = app.registry.open_tables(50);
@@ -1662,6 +1668,15 @@ async fn ai_opens_a_table_when_nobody_does() {
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 
+    // Admin nomini qaytarib oldi: uning nomidagi bo'sh stollar yopiladi, qayta bersa ochiladi.
+    for (on, count) in [(false, 0), (true, 2)] {
+        send(&mut owner, json!({"type": "admin_ai_face", "on": on})).await;
+        recv_until(&mut owner, "panel", |v| v["type"] == "admin" && v["admins"][0]["ai"] == on).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        app.registry.tend_rooms().await;
+        assert_eq!(app.registry.open_tables(50).len(), count);
+    }
+
     // Oddiy o'yinchi o'chira olmaydi, ega o'chirsa bo'sh stollar darhol yopiladi.
     send(&mut vali, json!({"type": "admin_ai_rooms", "on": false})).await;
     assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
@@ -1679,6 +1694,8 @@ async fn ai_calls_only_free_players() {
     let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
     let (mut soli, _) = login_wallet(addr, 3, "Soli").await;
+    app.bank.set_ai_face(-3, true).await.unwrap();
+    app.registry.faces_changed().await.unwrap();
     send(&mut vali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "bot"})).await;
     recv_until(&mut vali, "mashq", is_state).await;
     send(&mut soli, json!({"type": "set_calls", "on": false})).await;
@@ -1698,5 +1715,27 @@ async fn ai_calls_only_free_players() {
     let a = recv_until(&mut ali, "taklif", |v| v["type"] == "friend_call").await;
     let g = recv_until(&mut guli, "taklif", |v| v["type"] == "friend_call").await;
     assert_ne!(a["code"], g["code"], "har kimga o'z stoli");
-    assert!(a["from"]["name"].as_str().unwrap().ends_with(" AI"), "{a}");
+    assert_eq!(a["from"]["name"], "Soli AI");
+}
+
+/// Birinchi odam kutib turib mashqqa kirdi, ikkinchisi kutyapti: AI baribir keladi (jonli serverda topilgan xato).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ai_comes_even_if_someone_is_practising() {
+    let (addr, app) = start_ai(Duration::from_secs(10), Bank::memory(), Duration::from_millis(500)).await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    app.bank.set_ai_face(-1, true).await.unwrap();
+    app.registry.faces_changed().await.unwrap();
+    let new = json!({"type": "create_table", "game": "durak", "players": 3, "mode": "public", "stake": 100});
+    send(&mut ali, new).await;
+    let code = recv_until(&mut ali, "stol", is_state).await["table"]["code"].clone();
+    send(&mut ali, json!({"type": "allow_ai", "code": code, "on": false, "practice": true})).await;
+    let off = |v: &Value| is_state(v) && v["table"]["ai_in_ms"].is_null();
+    recv_until(&mut ali, "mashqda", off).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, json!({"type": "join_table", "code": code})).await;
+    let on = |v: &Value| is_state(v) && v["table"]["stage"] == "playing";
+    let t = recv_until(&mut vali, "AI keldi", on).await["table"].clone();
+    // Yagona nom egasi (Ali) stolda bo'lsa ham AI uning nomi bilan o'ynaydi, to'qima nom bilan emas.
+    assert_eq!((t["seats"][2]["name"].as_str(), t["seats"][2]["ai"].as_bool()), (Some("Ali AI"), Some(true)), "{t}");
 }
