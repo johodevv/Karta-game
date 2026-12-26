@@ -1,5 +1,6 @@
 //! Telegram bot: soxta Bot API serveri bilan to'liq tekshiruv.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,8 +11,10 @@ use kartaxona_server::admin::NewChannel;
 use kartaxona_server::app;
 use kartaxona_server::auth::{AuthConfig, PlayerInfo};
 use kartaxona_server::config::Config;
+use kartaxona_server::protocol::{GameKind, Stage, TableMode, TableSettings, TableSummary};
 use kartaxona_server::table::Timing;
 use kartaxona_server::telegram::{webhook_secret, TelegramConfig};
+use kartaxona_server::tour::{NewTour, TourStatus};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -1031,4 +1034,144 @@ async fn ai_writes_once_and_can_be_silenced() {
     assert!(calls.lock().unwrap().iter().any(|(m, b)| m == "answerCallbackQuery" && b["callback_query_id"] == "77"));
     bank.age_player(502, 10 * 86_400);
     assert!(!bank.ai_letter_claim(502).await.unwrap(), "o'chirgan");
+}
+
+fn tg_config(api: String, timing: Timing) -> Config {
+    Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
+        static_dir: None,
+        timing,
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: Some("play".into()),
+        }),
+    }
+}
+
+/// Odam ochgan stol guruhga bitta xabar bo'lib chiqadi, o'yin boshlansa o'zgaradi, yopilsa o'chadi.
+#[tokio::test]
+async fn open_tables_are_announced_in_the_group() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let state = app::state(&tg_config(api, Timing::default()));
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let group = NewChannel {
+        chat_id: -100999,
+        kind: "supergroup".into(),
+        title: "Karta Xona".into(),
+        username: None,
+        link: "https://t.me/x".into(),
+        reward: 0,
+    };
+    state.bank.add_channel(&group, 900).await.unwrap();
+    let table = |code: &str, host: i64, stage: Stage| {
+        let t = TableSummary {
+            code: code.into(),
+            settings: TableSettings {
+                game: GameKind::Durak,
+                players: 2,
+                mode: TableMode::Public,
+                penalty_limit: 12,
+                closed_discards: false,
+                passing: false,
+                teams: false,
+                stake: 1_000,
+            },
+            stage,
+            seated: 1,
+            host: "Ali @reklama".into(),
+            photo: None,
+            present: 1,
+            hosted: false,
+            alone: false,
+            people: vec![host],
+        };
+        (code.to_string(), t)
+    };
+    let sent = |method: &str| -> Vec<Value> {
+        calls.lock().unwrap().iter().filter(|(m, _)| m == method).map(|(_, b)| b.clone()).collect()
+    };
+    let crier = &state.social.crier;
+    let now = Duration::ZERO;
+    let ali = HashMap::from([table("AB23CD", 1, Stage::Waiting)]);
+    assert!(crier.tend(&ali, false, now).await.is_empty(), "admin o'chirgan");
+    assert!(crier.tend(&ali, true, Duration::from_secs(60)).await.is_empty(), "endi ochildi");
+    assert!(sent("sendMessage").is_empty());
+    for _ in 0..3 {
+        assert_eq!(crier.tend(&ali, true, now).await.len(), 1);
+    }
+    let posts = sent("sendMessage");
+    assert_eq!(posts.len(), 1, "bitta stolga bitta xabar");
+    assert_eq!(posts[0]["chat_id"], -100999);
+    let text = posts[0]["text"].as_str().unwrap();
+    assert!(text.contains("Ali reklama stol ochdi") && text.contains("Durak · 2 kishi"), "{text}");
+    let button = &posts[0]["reply_markup"]["inline_keyboard"][0][0];
+    assert_eq!(button["url"], "https://t.me/KartaXonaTestBot/play?startapp=join_AB23CD");
+
+    // O'yin boshlandi: xabar o'zgaradi. O'sha odam darhol yana ochsa guruh to'lib ketmaydi.
+    let next = HashMap::from([table("AB23CD", 1, Stage::Playing), table("EF23GH", 1, Stage::Waiting)]);
+    assert_eq!(crier.tend(&next, true, now).await.len(), 1);
+    assert!(sent("editMessageText")[0]["text"].as_str().unwrap().contains("o‘yin boshlandi"));
+    assert_eq!((sent("sendMessage").len(), sent("deleteMessage").len()), (1, 0));
+
+    // Boshqa odamning stoli: yangi e'lon chiqadi, eskisi o'chadi; stol yopilsa e'lon ham o'chadi.
+    crier.tend(&HashMap::from([table("JK23LM", 2, Stage::Waiting)]), true, now).await;
+    assert_eq!((sent("sendMessage").len(), sent("deleteMessage").len()), (2, 1));
+    crier.tend(&HashMap::new(), true, now).await;
+    assert_eq!(sent("deleteMessage").len(), 2);
+}
+
+/// «Boshlash» bosilgach chiqib ketganlarga yoziladi; hech kim kelmasa g'olib ham yo'q, badallar qaytadi.
+#[tokio::test]
+async fn tournament_calls_those_who_left() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let timing = Timing { tour_start: Duration::from_secs(2), tour_join: Duration::from_secs(6), ..Timing::default() };
+    let state = app::state(&tg_config(api, timing));
+    let people = [PlayerInfo::new(601, "Ali"), PlayerInfo::new(602, "Vali")];
+    for p in &people {
+        state.bank.ensure_player(p, Some("uz"), 5_000).await.unwrap();
+    }
+    let req = NewTour {
+        game: GameKind::Bura,
+        size: 8,
+        fee: 100,
+        delay_min: 5,
+        name: Some("Kechki".into()),
+        official: false,
+        bonus: 0,
+    };
+    let uz = || Some("uz".to_string());
+    let id = state.tours.create(people[0].clone(), uz(), req).await.unwrap().tour.id;
+    state.tours.join(people[1].clone(), uz(), id.clone()).await.unwrap();
+    let letters = |who: i64| -> Vec<String> {
+        let calls = calls.lock().unwrap();
+        let mine = calls.iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == who);
+        mine.map(|(_, b)| b["text"].as_str().unwrap().to_string()).collect()
+    };
+    let t = state.tours.start_now(601, false, id.clone()).await.unwrap();
+    assert_eq!((t.tour.status, t.starts_in_s), (TourStatus::Registering, 2), "avval aytiladi, keyin boshlanadi");
+    state.tours.start_now(601, false, id.clone()).await.unwrap(); // ikki marta bosildi
+    let end = tokio::time::Instant::now() + Duration::from_secs(20);
+    let t = loop {
+        let t = state.tours.get(id.clone()).await.unwrap().tour;
+        if !matches!(t.status, TourStatus::Registering | TourStatus::Running) {
+            break t;
+        }
+        assert!(tokio::time::Instant::now() < end, "turnir tugamadi");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!((t.status, t.champion), (TourStatus::Cancelled, None));
+    assert!(t.rounds[0][0].void);
+    for p in [601, 602] {
+        let l = letters(p);
+        assert_eq!(l.len(), 3, "{l:?}");
+        assert!(l[0].contains("«Kechki» boshlanyapti") && l[1].contains("Raqibingiz"), "{l:?}");
+        assert_eq!(state.bank.wallet(p, 0).await.unwrap().balance, 5_000, "badal qaytdi");
+    }
 }

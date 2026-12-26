@@ -1,5 +1,5 @@
-//! AI raqib o'yinchilarni o'zi ochgan stolga chaqiradi. Ilovada bo'sh turgan odam taklif oynasini ko'radi,
-//! anchadan beri kirmaganga bot qisqa xabar yozadi. Xabarda ism doim «… AI» bo'lib turadi va uning o'zida
+//! Odam yoki AI ochgan stolga chaqirish. Ilovada bo'sh turgan odam taklif oynasini ko'radi,
+//! anchadan beri kirmaganga AI nomidan qisqa xabar boradi. Xabarda ism doim «… AI» bo'lib turadi va uning o'zida
 //! «Yozmang» tugmasi bor.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -18,6 +18,11 @@ use crate::telegram::{plain_name, Callback, Lang, Telegram};
 /// Ilovaga kirgan odam avval o'zi qarab oladi, keyin chaqiriladi; keyingi taklif ham tez kelmaydi.
 const SETTLE: Duration = Duration::from_secs(45);
 const CALL_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Odam ochgan stolga: u jonli raqib, shuning uchun tezroq va har bo'sh o'ringa bir nechta odam chaqiriladi
+/// (hammasi ham kelavermaydi).
+const HUMAN_SETTLE: Duration = Duration::from_secs(5);
+const HUMAN_CALL_EVERY: Duration = Duration::from_secs(2 * 60);
+const PER_SEAT: usize = 3;
 /// Taklif oynasi ekranda 15 soniya turadi: shu orada o'sha stolga boshqa odam chaqirilmaydi, aks holda
 /// ikkinchi kelgan odam «stol to'la» degan javob oladi.
 const ROOM_HOLD: Duration = Duration::from_secs(17);
@@ -70,13 +75,15 @@ impl Inviter {
         Inviter { bank, hub, telegram, idle: Mutex::default(), rooms: Mutex::default(), letters: Mutex::default() }
     }
 
-    /// Ilovada bo'sh turgan bitta odamga taklif. `busy`: stolda o'tirganlar, ularga xalaqit berilmaydi.
+    /// Ilovada bo'sh turganlarga taklif (AI stoliga bir vaqtda bitta odam). `busy`: stolda o'tirganlar, ularga xalaqit berilmaydi.
     pub async fn call(&self, room: &TableSummary, busy: &HashSet<i64>) -> bool {
-        self.call_after(room, busy, SETTLE).await
+        self.call_after(room, busy, if room.hosted { SETTLE } else { HUMAN_SETTLE }).await
     }
 
     pub async fn call_after(&self, room: &TableSummary, busy: &HashSet<i64>, settle: Duration) -> bool {
         let free: HashSet<i64> = self.hub.ids().into_iter().filter(|id| !busy.contains(id)).collect();
+        let every = if room.hosted { CALL_EVERY } else { HUMAN_CALL_EVERY };
+        let most = if room.hosted { 1 } else { (room.settings.players - room.seated) * PER_SEAT };
         let ready: Vec<i64> = {
             let mut idle = self.idle.lock().expect("qulf");
             // Ketgan odamning oxirgi taklifi biroz eslab turiladi: qayta kirishi bilan yana chaqirilmasin.
@@ -84,7 +91,7 @@ impl Inviter {
             free.iter()
                 .filter(|&&id| {
                     let i = idle.entry(id).or_insert_with(|| Idle { since: Instant::now(), called: None });
-                    i.since.elapsed() >= settle && i.called.is_none_or(|t| t.elapsed() >= CALL_EVERY)
+                    i.since.elapsed() >= settle && i.called.is_none_or(|t| t.elapsed() >= every)
                 })
                 .copied()
                 .collect()
@@ -96,13 +103,15 @@ impl Inviter {
                 return false;
             }
         }
+        let host = room.people.first().copied().filter(|_| !room.hosted).unwrap_or(crate::bank::HOUSE);
         let msg = ServerMsg::FriendCall {
-            from: Person { id: crate::bank::HOUSE, name: room.host.clone(), photo: room.photo.clone() },
+            from: Person { id: host, name: room.host.clone(), photo: room.photo.clone() },
             code: room.code.clone(),
             game: room.settings.game,
             players: room.settings.players,
             stake: room.settings.stake,
         };
+        let mut called = 0;
         for id in ready {
             if let Some(i) = self.idle.lock().expect("qulf").get_mut(&id) {
                 i.called = Some(Instant::now());
@@ -110,10 +119,13 @@ impl Inviter {
             // Do'stlar chaqiruvini o'chirgan odamni AI ham chaqirmaydi.
             if matches!(self.bank.contact(id).await, Ok(Some((_, true)))) && self.hub.send(id, &msg) {
                 self.rooms.lock().expect("qulf").insert(room.code.clone(), Instant::now());
-                return true;
+                called += 1;
+                if called == most {
+                    break;
+                }
             }
         }
-        false
+        called > 0
     }
 
     /// Navbatdagi bitta odamga bot xabari (har chaqirilganda ko'pi bilan bitta).

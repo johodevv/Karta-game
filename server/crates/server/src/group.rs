@@ -157,20 +157,25 @@ fn report(lang: Lang, called: usize, total: Option<i64>) -> String {
 impl Groups {
     /// Shu guruh o'zimiznikimi.
     pub async fn is_home(&self, bank: &Bank, chat: i64) -> bool {
+        self.home(bank).await == Some(chat)
+    }
+
+    /// O'zimizning guruh raqami (admin panelga birinchi qo'shilgan guruh).
+    pub async fn home(&self, bank: &Bank) -> Option<i64> {
         let kept = *self.home.lock().expect("qulf");
         if let Some((id, _)) = kept.filter(|(_, at)| at.elapsed() < HOME_KEEP) {
-            return id == chat;
+            return Some(id);
         }
         let list = match bank.channels().await {
             Ok(list) => list,
             Err(e) => {
                 tracing::warn!(error = ?e, "guruh sozlamasi olinmadi");
-                return kept.is_some_and(|(id, _)| id == chat);
+                return kept.map(|(id, _)| id);
             }
         };
         let home = list.iter().filter(|c| matches!(c.kind.as_str(), "group" | "supergroup")).min_by_key(|c| c.id);
         *self.home.lock().expect("qulf") = home.map(|c| (c.chat_id, Instant::now()));
-        home.is_some_and(|c| c.chat_id == chat)
+        home.map(|c| c.chat_id)
     }
 
     /// Guruhdagi xabardan odamlarni eslab qolish. Bir odam bazaga bir marta yoziladi.

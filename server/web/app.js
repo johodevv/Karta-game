@@ -618,6 +618,7 @@
       case "tours": S.tours = (m.tours || []).map((x) => Object.assign(x, { _at: Date.now() })); render(); break;
       case "tour": onTour(m.tour); break;
       case "tour_match": onTourMatch(m); break;
+      case "tour_soon": onTourSoon(m); break;
       case "state": onState(m.table); break;
       case "tables": S.openList = m.tables || []; S.online = m.online || 0; render(); break;
       case "share_ready": onShareReady(m.id); break;
@@ -867,7 +868,25 @@
     S.lastMatch = m;
     if (S.table && S.table.code === m.code) return;
     S.modal = { kind: "tourmatch", m, at: Date.now() };
-    render();
+    // Bo'sh odam o'z o'yiniga o'zi kiradi: tugmani bosmay qolib yutqazib qo'ymasin.
+    if (!enterMatch()) render();
+  }
+  function enterMatch() {
+    const m = S.modal;
+    if (!m || m.kind !== "tourmatch" || document.hidden) return false;
+    if (S.table && S.table.stage === "playing" && S.table.mode !== "bot") return false;
+    if (Date.now() - m.at > m.m.join_in_s * 1000) return false;
+    toast(t("tour_match_title"));
+    handlers["tour-go"](m.m.code);
+    return true;
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) enterMatch(); });
+  // Yozilgan turnir hozir boshlanadi.
+  function onTourSoon(m) {
+    haptic("turn");
+    sfx("call");
+    if (S.screen === "tour" && S.tourId === m.tour && !S.table) return; // sanoq shu ekranning o'zida
+    banner({ pic: "trophy", title: t("tour_soon", { name: m.name }), sub: esc(t("tour_starts", { t: leftText(m.in_s) })), act: ["tour-open", m.tour, t("join")], ms: Math.max(4000, Math.min(m.in_s * 1000, 15000)) });
   }
   function roundName(r, total) {
     const left = total - r;
@@ -913,7 +932,7 @@
       return `${esc(t("tour_running"))} · ${esc(roundName(Math.max(0, cur), tr.rounds.length))}`;
     }
     if (tr.status === "finished") return esc(t("tour_champion", { name: tourName(tr, tr.champion) }));
-    return esc(t("tour_cancelled"));
+    return esc(t((tr.rounds || []).length ? "tour_nobody" : "tour_cancelled"));
   }
 
   const spin = () => `<div class="empty"><div class="spinner"></div></div>`;
@@ -940,7 +959,7 @@
     return `<div class="bracket">${tr.rounds.map((round, r) => `<div class="bcol"><div class="col-h">${esc(roundName(r, total))}</div>
       <div class="ms">${round.map((m) => `<div class="match ${m.code && m.winner == null ? "live" : ""}">
         ${[m.a, m.b].map((p) => `<div class="pl ${m.winner != null && p === m.winner ? "win" : m.winner != null && p != null ? "out" : ""}">${name(p)}</div>`).join("")}
-        ${m.walkover && (m.a != null && m.b != null) ? `<span class="wo">${esc(t("tour_walkover"))}</span>` : ""}</div>`).join("")}</div></div>`).join("")}</div>`;
+        ${m.void && m.a != null ? `<span class="wo">${esc(t("tour_void"))}</span>` : m.walkover && (m.a != null && m.b != null) ? `<span class="wo">${esc(t("tour_walkover"))}</span>` : ""}</div>`).join("")}</div></div>`).join("")}</div>`;
   }
 
   function tourScreen() {
@@ -956,7 +975,7 @@
       btns.push(`<button class="btn ${joined ? "gold" : ""}" data-act="tour-invite">${I("share")}${esc(t("tour_invite"))}</button>`);
       const row = [];
       if (creator || S.admin) {
-        row.push(`<button class="btn ghost" data-act="tour-start" ${tr.players.length < 2 ? "disabled" : ""}>${esc(t("tour_start"))}</button>`);
+        row.push(`<button class="btn ghost" data-act="tour-start" ${tr.players.length < 2 || tourLeft(tr) <= 10 ? "disabled" : ""}>${esc(t("tour_start"))}</button>`);
         row.push(`<button class="btn ghost red-t" data-act="tour-cancel">${esc(t("tour_cancel"))}</button>`);
       }
       if (joined) row.push(`<button class="btn ghost" data-act="tour-leave">${esc(t("tour_leave"))}</button>`);
@@ -1023,6 +1042,8 @@
       S.pendingJoin = null;
       S.afterOpen = null;
       if (!silent && !(m.code === "not_member" && S.modal && S.modal.kind === "mustjoin")) toast(errText(m), true);
+      // Taklif yoki guruhdagi e'lon bilan kelgan, joy esa band: boshqa ochiq stollarni ko'rsatamiz.
+      if (!silent && !S.table && !S.modal && ["not_found", "full", "started"].includes(m.code)) { handlers["open-list"](); return; }
       askRegion(); // stol topilmadi: bosh sahifada qolgan odamdan viloyati so'raladi
       render();
       return;
@@ -2036,7 +2057,7 @@
     const wait = owner ? `<div class="box"><div class="lbl">${esc(t("adm_ai_wait"))}</div>
       <div class="inline">${input("ai_wait", t("adm_ai_wait"), "number")}<button class="btn slim gold" data-act="ai-wait">${esc(t("save"))}</button></div>
       <div class="muted small">${esc(t(p.admins.some((a) => a.ai) ? "adm_ai_wait_hint" : "adm_ai_none"))}</div></div>` : "";
-    const rooms = !owner ? "" : ["rooms", "calls"].map((k) => { const on = p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
+    const rooms = !owner ? "" : ["rooms", "calls", "announce"].map((k) => { const on = k === "announce" ? p.announce : p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
     const list = wait + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
@@ -3256,7 +3277,7 @@
       if (!(n === 0 || (n >= 5 && n <= 600))) { toast(t("adm_ai_wait_hint"), true); return; }
       S.aiSent = send({ type: "admin_ai_wait", seconds: n }) ? n : null;
     },
-    "ai-set"(v, el) { haptic("select"); send({ type: "admin_ai_" + el.dataset.k, on: v === "1" }); },
+    "ai-set"(v, el) { haptic("select"); send({ type: (el.dataset.k === "announce" ? "admin_" : "admin_ai_") + el.dataset.k, on: v === "1" }); },
     "ai-face"(v) { haptic("select"); send({ type: "admin_ai_face", on: v === "1" }); },
     "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },
     // Ega tanlagan o'yinchiga tanga beradi: avval miqdor, keyin aniq son bilan tasdiq.

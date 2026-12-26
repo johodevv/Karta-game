@@ -65,6 +65,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         hub: Arc::clone(&hub),
         telegram: telegram.clone(),
         join_window: config.timing.tour_join,
+        start_in: config.timing.tour_start,
     });
     Arc::new(AppState {
         auth: config.auth.clone(),

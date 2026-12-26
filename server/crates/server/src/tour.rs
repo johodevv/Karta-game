@@ -10,7 +10,7 @@
 //! ishga tushsa davom etayotgan turnirlar tiklanadi, uzilgan o'yinlar
 //! qaytadan ochiladi.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,10 +23,10 @@ use crate::actor::MatchReport;
 use crate::auth::{clean_name, PlayerInfo};
 use crate::bank::{unix_now, Bank, BankError, Pot, COMMISSION_PERCENT};
 use crate::hub::Hub;
-use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, TableMode, TableSettings};
+use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSettings};
 use crate::registry::Registry;
 use crate::table::MatchRef;
-use crate::telegram::Telegram;
+use crate::telegram::{Lang, Telegram};
 
 pub const SIZES: [usize; 4] = [4, 8, 16, 32];
 pub const FEES: [i64; 5] = [0, 100, 500, 1_000, 5_000];
@@ -48,6 +48,8 @@ pub const DAILY_BONUS: i64 = 10_000;
 const DAILY_CREATOR: i64 = 0;
 /// Yozilganlarga boshlanishidan shuncha soniya oldin eslatiladi.
 const REMIND_BEFORE: i64 = 600;
+/// Boshlanishidan shuncha soniya oldin hamma chaqiriladi.
+const CALL_BEFORE: i64 = 60;
 const ID_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ID_LEN: usize = 8;
 
@@ -95,6 +97,9 @@ pub struct Match {
     /// Raqibsiz yoki kelmagan raqib ustidan o'tish.
     #[serde(default)]
     pub walkover: bool,
+    /// Ikkalasi ham kelmadi: bu juftlikdan hech kim o'tmaydi.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub void: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +125,9 @@ pub struct Tour {
     /// Boshlanishidan oldin eslatma yuborilgan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reminded: bool,
+    /// Boshlanishidan sal oldin hamma chaqirilgan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub called: bool,
 }
 
 /// Mijozga yuboriladigan ko'rinish.
@@ -161,6 +169,11 @@ impl Tour {
             && self.status == TourStatus::Registering
             && (60..=REMIND_BEFORE).contains(&left)
             && self.starts_at - self.created_at >= 3 * REMIND_BEFORE
+    }
+
+    /// Boshlanishiga bir daqiqa qoldi: yozilganlar chaqiriladi.
+    fn call_due(&self, now: i64) -> bool {
+        !self.called && self.status == TourStatus::Registering && self.starts_at - now <= CALL_BEFORE
     }
 
     fn active(&self) -> bool {
@@ -240,6 +253,7 @@ pub fn resolve(rounds: &mut [Vec<Match>]) {
             }
         }
     }
+    let gone = |m: &Match| m.void && m.winner.is_none();
     for r in 0..rounds.len().saturating_sub(1) {
         for idx in 0..rounds[r].len() {
             if let Some(w) = rounds[r][idx].winner {
@@ -251,6 +265,22 @@ pub fn resolve(rounds: &mut [Vec<Match>]) {
                 }
             }
         }
+        // Yarmidan hech kim o'tmagan juftlik: ikkinchi yarim g'olibi raqibsiz o'tadi.
+        for idx in 0..rounds[r + 1].len() {
+            let (left, right) = (&rounds[r][idx * 2], &rounds[r][idx * 2 + 1]);
+            let (void, winner) = match (gone(left), gone(right)) {
+                (true, true) => (true, None),
+                (true, false) => (false, right.winner),
+                (false, true) => (false, left.winner),
+                _ => continue,
+            };
+            let m = &mut rounds[r + 1][idx];
+            m.void = void;
+            if m.winner.is_none() && winner.is_some() {
+                m.winner = winner;
+                m.walkover = true;
+            }
+        }
     }
 }
 
@@ -259,12 +289,17 @@ pub fn ready(rounds: &[Vec<Match>]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (r, list) in rounds.iter().enumerate() {
         for (i, m) in list.iter().enumerate() {
-            if m.a.is_some() && m.b.is_some() && m.winner.is_none() && m.code.is_none() {
+            if m.a.is_some() && m.b.is_some() && m.winner.is_none() && !m.void && m.code.is_none() {
                 out.push((r, i));
             }
         }
     }
     out
+}
+
+/// Finalga hech kim kelmadi: chempion bo'lmaydi.
+fn nobody_won(rounds: &[Vec<Match>]) -> bool {
+    rounds.last().and_then(|r| r.first()).is_some_and(|m| m.void && m.winner.is_none())
 }
 
 pub fn champion(rounds: &[Vec<Match>]) -> Option<i64> {
@@ -436,6 +471,20 @@ pub struct Deps {
     pub telegram: Option<Arc<Telegram>>,
     /// O'yinchi o'yin stoliga shuncha vaqtda kelishi kerak.
     pub join_window: Duration,
+    /// «Boshlash» bosilgandan boshlanguncha.
+    pub start_in: Duration,
+}
+
+/// O'yinchilari hali yig'ilmagan juftlik: kelmagani qayta-qayta chaqiriladi.
+struct Waiting {
+    tour: String,
+    round: usize,
+    idx: usize,
+    since: std::time::Instant,
+    /// Ilovada turib chaqiruvni olganlar (chiqib, qayta kirsa yana oladi).
+    rung: HashSet<i64>,
+    /// Kimga botdan nechta xabar ketgan.
+    written: HashMap<i64, u8>,
 }
 
 fn down() -> ApiError {
@@ -493,6 +542,7 @@ struct Service {
     tours: HashMap<String, Tour>,
     reports: mpsc::Sender<MatchReport>,
     daily: bool,
+    waiting: HashMap<String, Waiting>,
 }
 
 async fn run(
@@ -501,9 +551,9 @@ async fn run(
     rep_tx: mpsc::Sender<MatchReport>,
     mut rep_rx: mpsc::Receiver<MatchReport>,
 ) {
-    let mut svc = Service { deps, tours: HashMap::new(), reports: rep_tx, daily: false };
+    let mut svc = Service { deps, tours: HashMap::new(), reports: rep_tx, daily: false, waiting: HashMap::new() };
     svc.recover().await;
-    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
             cmd = rx.recv() => match cmd {
@@ -530,7 +580,7 @@ impl Service {
         };
         for mut t in list {
             for m in t.rounds.iter_mut().flatten() {
-                if m.winner.is_none() {
+                if m.winner.is_none() && !m.void {
                     m.code = None;
                 }
             }
@@ -592,7 +642,7 @@ impl Service {
                         Err(ApiError::new(ErrorCode::BadRequest, "boshlash uchun kamida 2 o'yinchi kerak"))
                     }
                     Some(_) => {
-                        self.begin(&id).await;
+                        self.begin_soon(&id).await;
                         self.view(&id)
                     }
                 };
@@ -676,6 +726,7 @@ impl Service {
             payouts: Vec::new(),
             finished_at: None,
             reminded: false,
+            called: false,
         };
         // Yopiq turnirni ochgan o'zi birinchi qatnashchi.
         if !req.official && t.fee > 0 {
@@ -711,7 +762,7 @@ impl Service {
         // Kunlik turnir to'lsa ham e'lon qilingan vaqtida boshlanadi.
         let full = t.players.len() >= t.size && !t.daily();
         if full {
-            self.begin(id).await;
+            self.begin_soon(id).await;
         } else {
             self.changed(id).await;
         }
@@ -734,6 +785,57 @@ impl Service {
         self.tours.get_mut(id).expect("bor").players.retain(|p| p.id != player);
         self.changed(id).await;
         self.view(id)
+    }
+
+    /// Qatnashchilarga aytib, bir necha soniyadan keyin boshlash (tayyor turishga ulgurishsin).
+    async fn begin_soon(&mut self, id: &str) {
+        let start_in = self.deps.start_in.as_secs() as i64;
+        let Some(t) = self.tours.get_mut(id) else { return };
+        if start_in == 0 {
+            return self.begin(id).await;
+        }
+        let at = unix_now() + start_in;
+        if t.starts_at <= at {
+            return self.changed(id).await; // sanoq allaqachon ketyapti
+        }
+        t.starts_at = at;
+        t.reminded = true;
+        t.called = true;
+        self.changed(id).await;
+        self.call_all(id);
+    }
+
+    /// «Hozir boshlanadi»: ilovadagilarga oyna, chiqib ketganlarga bot xabari.
+    fn call_all(&self, id: &str) {
+        let Some(t) = self.tours.get(id) else { return };
+        let in_s = (t.starts_at - unix_now()).max(0);
+        let msg = ServerMsg::TourSoon { tour: t.id.clone(), name: t.name.clone(), in_s };
+        let away = t.players.iter().filter(|p| !self.deps.hub.send(p.id, &msg)).cloned().collect();
+        let link = crate::friends::Start { tour: Some(t.id.clone()), ..Default::default() };
+        let name = t.name.clone();
+        self.write(away, link, move |lang| match lang {
+            Lang::Uz => (format!("🏆 «{name}» boshlanyapti! Tezroq kiring, raqibingiz tayyor."), "🃏 Kirish"),
+            Lang::Ru => (format!("🏆 «{name}» начинается! Заходите скорее, соперник готов."), "🃏 Войти"),
+            Lang::En => (format!("🏆 «{name}» is starting! Hurry in, your opponent is ready."), "🃏 Enter"),
+        });
+    }
+
+    /// Bot xabarlari orqa fonda, har kimga o'z tilida.
+    fn write(
+        &self,
+        to: Vec<Entrant>,
+        link: crate::friends::Start,
+        text: impl Fn(Lang) -> (String, &'static str) + Send + 'static,
+    ) {
+        let Some(tg) = self.deps.telegram.clone() else { return };
+        tokio::spawn(async move {
+            for p in to.iter().filter(|p| p.id > 0) {
+                let (text, button) = text(Lang::from_code(p.lang.as_deref()));
+                if let Err(e) = tg.send_app_message(p.id, &text, button, &link).await {
+                    tracing::debug!(player = p.id, error = %e, "turnir xabari yuborilmadi");
+                }
+            }
+        });
     }
 
     /// Ro'yxat yopildi: qavs tuziladi va birinchi o'yinlar ochiladi.
@@ -776,7 +878,6 @@ impl Service {
     async fn spawn_ready(&mut self, id: &str) {
         let Some(t) = self.tours.get(id) else { return };
         let todo = ready(&t.rounds);
-        let total = t.rounds.len();
         for (r, idx) in todo {
             let t = self.tours.get(id).expect("bor");
             let m = &t.rounds[r][idx];
@@ -799,52 +900,99 @@ impl Service {
                 };
             let t = self.tours.get_mut(id).expect("bor");
             t.rounds[r][idx].code = Some(code.clone());
-            let t = self.tours.get(id).expect("bor");
-            for (me, other) in [(&players[0], &players[1]), (&players[1], &players[0])] {
-                let msg = ServerMsg::TourMatch {
-                    tour: id.to_string(),
-                    name: t.name.clone(),
-                    round: r,
-                    rounds: total,
-                    code: code.clone(),
-                    opponent: other.name.clone(),
-                    join_in_s: self.deps.join_window.as_secs(),
-                };
-                if !self.deps.hub.send(me.id, &msg) {
-                    self.notify_telegram(t, me.id, &other.name, &code, r, total);
-                }
-            }
+            let wait = Waiting {
+                tour: id.to_string(),
+                round: r,
+                idx,
+                since: std::time::Instant::now(),
+                rung: HashSet::new(),
+                written: HashMap::new(),
+            };
+            self.waiting.insert(code, wait);
         }
+        self.gather();
     }
 
-    /// Ilovasi yopiq o'yinchiga Telegram orqali xabar.
-    fn notify_telegram(&self, t: &Tour, player: i64, opponent: &str, code: &str, round: usize, total: usize) {
-        let Some(tg) = self.deps.telegram.clone() else { return };
-        if player <= 0 {
-            return;
-        }
-        let lang = t.players.iter().find(|p| p.id == player).and_then(|p| p.lang.clone());
-        let stage = stage_name(round, total, lang.as_deref());
-        let (text, button) = match lang.as_deref().map(|l| &l[..l.len().min(2)]) {
-            Some("ru") => (
-                format!("🏆 «{}»: {stage}. Ваш соперник — {opponent}. Войдите в течение 3 минут, иначе засчитается поражение.", t.name),
-                "🃏 Играть",
-            ),
-            Some("en") => (
-                format!("🏆 «{}»: {stage}. Your opponent is {opponent}. Join within 3 minutes or you lose by default.", t.name),
-                "🃏 Play",
-            ),
-            _ => (
-                format!("🏆 «{}»: {stage}. Raqibingiz — {opponent}. 3 daqiqa ichida kiring, aks holda mag‘lubiyat yoziladi.", t.name),
-                "🃏 O‘ynash",
-            ),
-        };
-        let link = crate::friends::Start { join: Some(code.to_string()), ..Default::default() };
-        tokio::spawn(async move {
-            if let Err(e) = tg.send_app_message(player, &text, button, &link).await {
-                tracing::warn!(player, error = %e, "turnir xabari yuborilmadi");
+    /// O'yini tayyor, lekin stolga kirmaganlarni chaqirish: ilovada bo'lsa darhol oyna, bo'lmasa bot xabari.
+    /// Ilova orqada qolib «ulangan» ko'rinsa ham 30 soniyadan keyin yoziladi, bir daqiqa qolganda yana.
+    fn gather(&mut self) {
+        let window = self.deps.join_window;
+        let (hub, registry, tours) = (&self.deps.hub, &self.deps.registry, &self.tours);
+        let mut letters = Vec::new();
+        self.waiting.retain(|code, w| {
+            let Some(t) = tours.get(&w.tour) else { return false };
+            let m = &t.rounds[w.round][w.idx];
+            let Some(table) = registry.summary(code).filter(|s| s.stage == Stage::Waiting) else { return false };
+            let (Some(a), Some(b)) = (m.a, m.b) else { return false };
+            let gone = w.since.elapsed();
+            for (me, other) in [(a, b), (b, a)] {
+                if table.people.contains(&me) {
+                    continue;
+                }
+                let online = hub.is_online(me);
+                if !online {
+                    w.rung.remove(&me);
+                } else if !w.rung.contains(&me) {
+                    let msg = ServerMsg::TourMatch {
+                        tour: t.id.clone(),
+                        name: t.name.clone(),
+                        round: w.round,
+                        rounds: t.rounds.len(),
+                        code: code.clone(),
+                        opponent: t.name_of(other),
+                        join_in_s: window.saturating_sub(gone).as_secs(),
+                    };
+                    if hub.send(me, &msg) {
+                        w.rung.insert(me);
+                    }
+                }
+                let written = w.written.entry(me).or_default();
+                let due = match *written {
+                    0 => !online || gone >= window / 6,
+                    1 => gone >= window * 2 / 3,
+                    _ => false,
+                };
+                if due {
+                    *written = if gone >= window * 2 / 3 { 2 } else { 1 };
+                    let left = window.saturating_sub(gone).as_secs();
+                    letters.push((t.id.clone(), me, t.name_of(other), code.clone(), w.round, left));
+                }
             }
+            true
         });
+        for (tour, me, opponent, code, round, left) in letters {
+            let t = &self.tours[&tour];
+            let to = t.players.iter().filter(|p| p.id == me).cloned().collect();
+            let link = crate::friends::Start { join: Some(code), ..Default::default() };
+            let (name, total) = (t.name.clone(), t.rounds.len());
+            let min = (left + 30) / 60;
+            self.write(to, link, move |lang| match lang {
+                Lang::Uz => (
+                    format!(
+                        "🏆 «{name}»: {}. Raqibingiz {opponent}. {} ichida kiring, kirmasangiz raqib o‘tib ketadi.",
+                        stage_name(round, total, None),
+                        if min > 0 { format!("{min} daqiqa") } else { "Yarim daqiqa".into() }
+                    ),
+                    "🃏 O‘ynash",
+                ),
+                Lang::Ru => (
+                    format!(
+                        "🏆 «{name}»: {}. Ваш соперник {opponent}. Войдите за {}, иначе дальше пройдёт он.",
+                        stage_name(round, total, Some("ru")),
+                        if min > 0 { format!("{min} мин") } else { "полминуты".into() }
+                    ),
+                    "🃏 Играть",
+                ),
+                Lang::En => (
+                    format!(
+                        "🏆 «{name}»: {}. Your opponent is {opponent}. Join within {} or they go through.",
+                        stage_name(round, total, Some("en")),
+                        if min > 0 { format!("{min} min") } else { "half a minute".into() }
+                    ),
+                    "🃏 Play",
+                ),
+            });
+        }
     }
 
     async fn report(&mut self, r: MatchReport) {
@@ -858,6 +1006,7 @@ impl Service {
                 m.winner = Some(w);
                 m.walkover = r.walkover;
             }
+            None if r.walkover => m.void = true,
             _ => {
                 m.replays += 1;
                 if m.replays >= MAX_REPLAYS {
@@ -868,6 +1017,10 @@ impl Service {
             }
         }
         resolve(&mut t.rounds);
+        if nobody_won(&t.rounds) {
+            // Hech kim kelmadi: sovrin ham yo'q, badallar qaytadi.
+            return self.cancel(&r.tour).await;
+        }
         if champion(&t.rounds).is_some() {
             self.finish(&r.tour).await;
         } else {
@@ -950,6 +1103,7 @@ impl Service {
             payouts: Vec::new(),
             finished_at: None,
             reminded: false,
+            called: false,
         };
         self.tours.insert(id.clone(), t);
         self.save(&id).await;
@@ -961,29 +1115,15 @@ impl Service {
         t.reminded = true;
         let t = t.clone();
         self.save(id).await;
-        let Some(tg) = self.deps.telegram.clone() else { return };
         let min = ((t.starts_at - unix_now()) as f64 / 60.0).round().max(1.0) as i64;
         let link = crate::friends::Start { tour: Some(t.id.clone()), ..Default::default() };
-        let away: Vec<Entrant> =
-            t.players.iter().filter(|p| p.id > 0 && !self.deps.hub.is_online(p.id)).cloned().collect();
-        tokio::spawn(async move {
-            for p in away {
-                let (text, button) = match p.lang.as_deref().map(|l| &l[..l.len().min(2)]) {
-                    Some("ru") => {
-                        (format!("🏆 «{}» начнётся через {min} мин. Соперники уже собираются!", t.name), "🃏 Войти")
-                    }
-                    Some("en") => {
-                        (format!("🏆 «{}» starts in {min} min. Your rivals are gathering!", t.name), "🃏 Enter")
-                    }
-                    _ => (
-                        format!("🏆 «{}» {min} daqiqadan keyin boshlanadi. Raqiblar yig‘ilyapti!", t.name),
-                        "🃏 Kirish",
-                    ),
-                };
-                if let Err(e) = tg.send_app_message(p.id, &text, button, &link).await {
-                    tracing::debug!(player = p.id, error = %e, "turnir eslatmasi yuborilmadi");
-                }
+        let away = t.players.iter().filter(|p| !self.deps.hub.is_online(p.id)).cloned().collect();
+        self.write(away, link, move |lang| match lang {
+            Lang::Uz => {
+                (format!("🏆 «{}» {min} daqiqadan keyin boshlanadi. Raqiblar yig‘ilyapti!", t.name), "🃏 Kirish")
             }
+            Lang::Ru => (format!("🏆 «{}» начнётся через {min} мин. Соперники уже собираются!", t.name), "🃏 Войти"),
+            Lang::En => (format!("🏆 «{}» starts in {min} min. Your rivals are gathering!", t.name), "🃏 Enter"),
         });
     }
 
@@ -995,7 +1135,13 @@ impl Service {
             let Some(t) = self.tours.get(&id) else { continue };
             match t.status {
                 TourStatus::Registering if now >= t.starts_at => self.begin(&id).await,
+                TourStatus::Registering if t.call_due(now) => {
+                    self.tours.get_mut(&id).expect("bor").called = true;
+                    self.save(&id).await;
+                    self.call_all(&id);
+                }
                 TourStatus::Registering if t.remind_due(now) => self.remind(&id).await,
+                TourStatus::Running if nobody_won(&t.rounds) => self.cancel(&id).await,
                 TourStatus::Running if champion(&t.rounds).is_some() => {
                     self.finish(&id).await;
                     self.changed(&id).await;
@@ -1012,6 +1158,7 @@ impl Service {
                 _ => {}
             }
         }
+        self.gather();
     }
 }
 
@@ -1108,6 +1255,26 @@ mod tests {
             play(&mut b, |a, b| a.max(b));
             assert_eq!(champion(&b), Some(k), "eng katta raqam yutadi: {k}");
         }
+    }
+
+    /// Juftlikka hech kim kelmasa g'olib o'ylab topilmaydi.
+    #[test]
+    fn empty_matches_have_no_winner() {
+        let mut b = bracket(&[1, 2, 3, 4]);
+        b[0][0].void = true;
+        b[0][1].winner = Some(4);
+        resolve(&mut b);
+        assert_eq!((champion(&b), nobody_won(&b)), (Some(4), false), "raqibi yo'q finalchi yutadi");
+        assert_eq!(prizes(380, &b), vec![(4, 380)]);
+
+        let mut b = bracket(&[1, 2, 3, 4]);
+        b[0][0].void = true;
+        resolve(&mut b);
+        assert!(champion(&b).is_none() && ready(&b) == [(0, 1)], "ikkinchi yarim hali o'ynaydi");
+        b[0][1].void = true;
+        resolve(&mut b);
+        assert!(champion(&b).is_none() && nobody_won(&b));
+        assert!(!nobody_won(&bracket(&[1, 2])));
     }
 
     #[test]

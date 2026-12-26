@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::auth::PlayerInfo;
 use crate::bank::{unix_secs, Bank};
 use crate::battle::Battles;
+use crate::crier::Crier;
 use crate::friends::{
     gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
 };
@@ -51,6 +52,8 @@ pub struct Social {
     pub battles: Arc<Battles>,
     /// AI raqibning takliflari va xabarlari.
     pub inviter: Inviter,
+    /// Odam ochgan stollarni guruhga va ilovadagilarga aytadi.
+    pub crier: Crier,
 }
 
 /// Bot xabaridagi ism (havolasiz); bo'sh chiqsa «do'stingiz».
@@ -85,6 +88,7 @@ impl Social {
         let battles = Battles::new(bank.clone(), Arc::clone(&hub), telegram.clone());
         Arc::new(Social {
             inviter: Inviter::new(bank.clone(), Arc::clone(&hub), telegram.clone()),
+            crier: Crier::new(bank.clone(), telegram.clone()),
             battles,
             bank,
             hub,

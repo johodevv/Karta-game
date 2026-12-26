@@ -8,6 +8,7 @@ pub mod auth;
 pub mod bank;
 pub mod battle;
 pub mod config;
+pub mod crier;
 pub mod friends;
 pub mod group;
 pub mod handover;

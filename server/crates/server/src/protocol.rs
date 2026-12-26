@@ -219,6 +219,10 @@ pub enum ClientMsg {
     AdminAiCalls {
         on: bool,
     },
+    /// Faqat ega: odam ochgan stolni bot guruhga va ilovadagilarga aytsinmi.
+    AdminAnnounce {
+        on: bool,
+    },
     /// Admin o'z ismi va rasmini AI raqibga beradi (`on`) yoki qaytarib oladi. Faqat o'zinikini.
     AdminAiFace {
         on: bool,
@@ -453,6 +457,8 @@ pub enum ServerMsg {
         ai_rooms: bool,
         /// AI o'yinchilarni o'z stoliga chaqiradi.
         ai_calls: bool,
+        /// Bot odam ochgan stolni guruhga va ilovadagilarga aytadi.
+        announce: bool,
     },
     Sources {
         sources: Vec<Source>,
@@ -472,6 +478,12 @@ pub enum ServerMsg {
     /// Turnir holati o'zgardi (qatnashchilarga o'zi keladi).
     Tour {
         tour: crate::tour::TourView,
+    },
+    /// Yozilgan turniringiz hozir boshlanadi.
+    TourSoon {
+        tour: String,
+        name: String,
+        in_s: i64,
     },
     /// Turnirdagi navbatdagi o'yiningiz tayyor.
     TourMatch {

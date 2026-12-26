@@ -665,6 +665,7 @@ async fn tour_flow(bank: Bank) {
         payouts: Vec::new(),
         finished_at: None,
         reminded: false,
+        called: false,
     };
     bank.save_tour(&t).await.unwrap();
     let mut t2 = t.clone();
@@ -1181,11 +1182,13 @@ async fn ai_flow(bank: Bank) {
     bank.set_ai_wait(60).await.unwrap();
     bank.set_ai_rooms(false).await.unwrap();
     bank.set_ai_calls(false).await.unwrap();
-    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls };
+    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true };
     assert_eq!(bank.ai_settings().await.unwrap(), ai(false, false));
     bank.set_ai_rooms(true).await.unwrap();
     bank.set_ai_calls(true).await.unwrap();
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
+    bank.set_announce(false).await.unwrap();
+    assert!(!bank.ai_settings().await.unwrap().announce);
 
     // Ism va rasm: har bir admin o'zi yoqadi, adminlikdan chiqsa o'chadi.
     bank.add_admin(b, a).await.unwrap();

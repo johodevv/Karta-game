@@ -51,6 +51,8 @@ pub struct Timing {
     pub afk_takeover: u32,
     /// Turnir o'yiniga kelish uchun vaqt; kelmagan texnik mag'lub bo'ladi.
     pub tour_join: Duration,
+    /// «Boshlash» bosilgach (yoki turnir to'lgach) qatnashchilarga shuncha vaqt beriladi.
+    pub tour_start: Duration,
     /// Onlayn stol to'lgach o'yin boshlanishidan oldingi sanoq (5-4-3-2-1).
     /// Shu orada kimdir chiqib ketsa sanoq to'xtaydi va yana o'yinchi kutiladi.
     pub start_countdown: Duration,
@@ -77,6 +79,7 @@ impl Default for Timing {
             claim_window: Duration::from_millis(2200),
             afk_takeover: 2,
             tour_join: Duration::from_secs(180),
+            tour_start: Duration::from_secs(10),
             start_countdown: Duration::from_secs(5),
             // Taklif yuborish uchun Telegram'ga o'tib qaytishga yetadi.
             wait_grace: Duration::from_secs(120),
@@ -1512,10 +1515,11 @@ impl TableState {
             return false;
         }
         let seated: Vec<i64> = self.seats.iter().flatten().filter_map(Seat::player_id).collect();
-        let winner = if seated.len() == 1 { seated[0] } else { self.reserved[0] };
+        // Hech kim kelmadi: g'olib yo'q (sovrin shunchaki birinchi yozilganga ketmasin).
+        let winners = if seated.len() == 1 { seated } else { Vec::new() };
         self.stage = Stage::Finished;
         self.walkover = true;
-        self.settlement = Some(Settlement { round: self.round, winners: vec![winner], weights: Vec::new(), ai: 0 });
+        self.settlement = Some(Settlement { round: self.round, winners, weights: Vec::new(), ai: 0 });
         self.touch(now);
         true
     }
@@ -1766,6 +1770,7 @@ mod tests {
             claim_window: Duration::from_millis(15),
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
+            tour_start: Duration::ZERO,
             start_countdown: Duration::ZERO,
             wait_grace: Duration::from_secs(60),
             ai_wait: Duration::from_secs(30),

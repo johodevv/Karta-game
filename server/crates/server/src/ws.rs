@@ -288,6 +288,7 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
         ai_wait_s: app.registry.ai_wait().as_secs(),
         ai_rooms: app.registry.ai_rooms(),
         ai_calls: app.registry.ai_calls(),
+        announce: app.registry.announces(),
     })
 }
 
@@ -610,6 +611,14 @@ async fn handle(
             app.bank.set_ai_calls(on).await?;
             app.registry.set_ai_calls(on);
             tracing::info!(by = pid, on, "AI chaqiruvlari o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAnnounce { on } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.set_announce(on).await?;
+            app.registry.set_announces(on);
+            tracing::info!(by = pid, on, "stollarni e'lon qilish o'zgardi");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }

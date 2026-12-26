@@ -121,6 +121,7 @@ async fn main() {
         tokio::spawn(handover::take_over(Arc::clone(&registry), bank.clone()));
     }
     tokio::spawn(Arc::clone(&registry).keep_rooms());
+    tokio::spawn(Arc::clone(&registry).keep_announcing());
     tokio::spawn(kartaxona_server::league::season_worker(bank.clone()));
     state.tours.daily().await;
     tokio::spawn(kartaxona_server::battle::worker(Arc::clone(&state.social.battles)));

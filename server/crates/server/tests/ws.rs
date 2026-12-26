@@ -52,6 +52,7 @@ async fn start_ai(turn_timeout: Duration, bank: Bank, ai_wait: Duration) -> (Soc
             claim_window: Duration::from_millis(5),
             afk_takeover: 2,
             tour_join: Duration::from_millis(1500),
+            tour_start: Duration::from_secs(1),
             start_countdown: Duration::ZERO,
             wait_grace: Duration::from_millis(400),
             ai_wait,
@@ -1738,4 +1739,49 @@ async fn ai_comes_even_if_someone_is_practising() {
     recv_until(&mut ali, "mashqdagi odam ham", |v| on(v) && v["table"]["code"] == code).await;
     // Yagona nom egasi (Ali) stolda bo'lsa ham AI uning nomi bilan o'ynaydi, to'qima nom bilan emas.
     assert_eq!((t["seats"][2]["name"].as_str(), t["seats"][2]["ai"].as_bool()), (Some("Ali AI"), Some(true)), "{t}");
+}
+
+/// Turnir «Boshlash» bilan darhol emas: ilovadagilarga aytiladi. Raqib kelmasa kelgan odam yutadi.
+#[tokio::test]
+async fn tournament_warns_before_it_starts() {
+    let addr = start_with(Duration::from_secs(10), Bank::memory()).await;
+    let mut ali = login(addr, 81, "Ali").await;
+    let mut vali = login(addr, 82, "Vali").await;
+    send(&mut ali, json!({"type": "create_tour", "game": "bura", "size": 8, "fee": 100, "delay_min": 5})).await;
+    let id = recv_until(&mut ali, "turnir", |v| v["type"] == "tour").await["tour"]["id"].clone();
+    send(&mut vali, json!({"type": "join_tour", "id": id})).await;
+    recv_until(&mut vali, "qo'shildi", |v| v["type"] == "tour").await;
+    send(&mut ali, json!({"type": "start_tour", "id": id})).await;
+    let soon = recv_until(&mut vali, "hozir boshlanadi", |v| v["type"] == "tour_soon").await;
+    assert_eq!((soon["tour"].clone(), soon["in_s"].as_i64()), (id, Some(1)));
+    // Ilovadan chiqib ketgan odam qaytishi bilan o'yiniga yana chaqiriladi.
+    drop(vali);
+    recv_until(&mut ali, "o'yin", |v| v["type"] == "tour_match").await;
+    let mut vali = login(addr, 82, "Vali").await;
+    let m = recv_until(&mut vali, "qayta chaqiruv", |v| v["type"] == "tour_match").await;
+    send(&mut vali, json!({"type": "join_table", "code": m["code"]})).await;
+    let done = recv_until(&mut ali, "tugadi", |v| v["type"] == "tour" && v["tour"]["status"] == "finished").await
+        ["tour"]
+        .clone();
+    assert_eq!((done["champion"].as_i64(), done["rounds"][0][0]["walkover"].as_bool()), (Some(-82), Some(true)));
+}
+
+/// Odam ochgan stolga ilovada bo'sh turganlar uning nomidan chaqiriladi, do'stlar stoliga hech kim.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn free_players_are_called_to_a_persons_table() {
+    let (addr, app) = start_copy(Duration::from_secs(10), Bank::memory()).await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    let (mut guli, _) = login_wallet(addr, 3, "Guli").await;
+    send(&mut guli, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "friends", "stake": 100}))
+        .await;
+    recv_until(&mut guli, "yopiq stol", is_state).await;
+    app.registry.announce(Duration::ZERO).await;
+    send(&mut ali, json!({"type": "create_table", "game": "bura", "players": 2, "mode": "public", "stake": 100})).await;
+    let code = recv_until(&mut ali, "stol", is_state).await["table"]["code"].clone();
+    let room = app.registry.open_tables(50).remove(0);
+    let busy = app.registry.playing().into_iter().chain(room.people.clone()).collect();
+    assert!(app.social.inviter.call_after(&room, &busy, Duration::ZERO).await);
+    let c = recv_until(&mut vali, "taklif", |v| v["type"] == "friend_call").await;
+    assert_eq!((c["code"].clone(), c["from"]["name"].as_str()), (code, Some("Ali")));
 }

@@ -42,6 +42,8 @@ pub struct Registry {
     ai_rooms: AtomicBool,
     /// AI o'z stoliga odamlarni chaqiradi: ilovadagilarga taklif, uzoqdagilarga bot xabari.
     ai_calls: AtomicBool,
+    /// Odam ochgan stolni bot guruhga va ilovadagilarga aytadi. Admin paneldan o'zgaradi.
+    announces: AtomicBool,
     /// AI'ga nom bergan admin bormi; bo'lmasa AI umuman o'ynamaydi.
     ai_named: AtomicBool,
     max_tables: usize,
@@ -59,6 +61,7 @@ impl Registry {
             ai_wait: AtomicU64::new(timing.ai_wait.as_millis() as u64),
             ai_rooms: AtomicBool::new(true),
             ai_calls: AtomicBool::new(true),
+            announces: AtomicBool::new(true),
             ai_named: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
@@ -138,6 +141,47 @@ impl Registry {
 
     pub fn set_ai_calls(&self, on: bool) {
         self.ai_calls.store(on, Ordering::Relaxed);
+    }
+
+    pub fn announces(&self) -> bool {
+        self.announces.load(Ordering::Relaxed)
+    }
+
+    pub fn set_announces(&self, on: bool) {
+        self.announces.store(on, Ordering::Relaxed);
+    }
+
+    /// Odam ochgan stolga hech kim kelmayaptimi, bot aytadi. Server o'chayotganda e'lonlar yig'ishtiriladi:
+    /// yangi nusxa davom etgan stolni o'zi qayta e'lon qiladi.
+    pub async fn keep_announcing(self: Arc<Self>) {
+        while !self.bank.is_closing() {
+            self.announce(crate::crier::SETTLE).await;
+            sleep(Duration::from_secs(3)).await;
+        }
+        self.social.crier.clean_up().await;
+    }
+
+    pub async fn announce(&self, settle: Duration) {
+        let tables: HashMap<String, TableSummary> = {
+            let tables = self.tables.lock().expect("qulf");
+            let all = tables.iter().map(|(code, e)| (code.clone(), e.summary.borrow().clone()));
+            all.filter(|(_, s)| s.settings.mode == TableMode::Public && !s.hosted).collect()
+        };
+        let waiting = self.social.crier.tend(&tables, self.announces(), settle).await;
+        if waiting.is_empty() {
+            return;
+        }
+        let busy = self.at_tables();
+        for t in &waiting {
+            self.social.inviter.call(t, &busy).await;
+        }
+    }
+
+    /// Odamlar bilan bir stolda o'tirganlar (bot bilan mashq qilayotganlar hisobga kirmaydi).
+    fn at_tables(&self) -> HashSet<i64> {
+        let tables = self.tables.lock().expect("qulf");
+        let real = tables.values().map(|e| e.summary.borrow()).filter(|s| s.settings.mode != TableMode::Bot);
+        real.flat_map(|s| s.people.clone()).collect()
     }
 
     /// AI'ning odam kutayotgan stoliga chaqirish. Hech qaysi stolda o'tirmaganlargina chaqiriladi.
@@ -252,6 +296,7 @@ impl Registry {
                         self.set_ai_wait(Duration::from_secs(wait));
                     }
                     self.set_ai_calls(s.calls);
+                    self.set_announces(s.announce);
                     self.set_ai_rooms(s.rooms);
                     match self.faces_changed().await {
                         Ok(()) => return,

@@ -173,11 +173,13 @@ pub struct AiSettings {
     pub rooms: bool,
     /// O'yinchilarni o'z stoliga chaqiradi.
     pub calls: bool,
+    /// Odam ochgan stolni guruhga va ilovadagilarga aytadi.
+    pub announce: bool,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings { wait: None, rooms: true, calls: true }
+        AiSettings { wait: None, rooms: true, calls: true, announce: true }
     }
 }
 
@@ -344,12 +346,15 @@ impl Bank {
         match &self.store {
             Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
             Store::Pg(pool) => {
-                let row: Option<(Option<i32>, bool, bool)> =
-                    sqlx::query_as("select wait_s, rooms, calls from ai_settings").fetch_optional(pool).await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls)| AiSettings {
+                let row: Option<(Option<i32>, bool, bool, bool)> =
+                    sqlx::query_as("select wait_s, rooms, calls, announce from ai_settings")
+                        .fetch_optional(pool)
+                        .await?;
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce)| AiSettings {
                     wait: wait.map(|s| s as u64),
                     rooms,
                     calls,
+                    announce,
                 }))
             }
         }
@@ -385,6 +390,18 @@ impl Bank {
             Store::Pg(pool) => {
                 let sql = "insert into ai_settings (calls) values ($1)
                            on conflict (id) do update set calls = excluded.calls";
+                sqlx::query(sql).bind(on).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_announce(&self, on: bool) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.announce = on,
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (announce) values ($1)
+                           on conflict (id) do update set announce = excluded.announce";
                 sqlx::query(sql).bind(on).execute(pool).await?;
             }
         }
