@@ -131,7 +131,7 @@ async fn setup_webhook_and_start_reply() {
         let hook = &calls[1].1;
         assert_eq!(hook["url"], "https://kartaxona.example/telegram/webhook");
         assert_eq!(hook["secret_token"], webhook_secret("123:TEST"));
-        assert_eq!(hook["allowed_updates"], json!(["message", "chat_member"]));
+        assert_eq!(hook["allowed_updates"], json!(["message", "chat_member", "callback_query"]));
         assert_eq!(calls[3].1["language_code"], "ru");
         assert_eq!(calls[5].1["menu_button"]["web_app"]["url"], "https://kartaxona.example/");
     }
@@ -263,7 +263,8 @@ async fn setup_webhook_and_start_reply() {
     assert_eq!(kb[1][0]["url"], "https://t.me/KartaXonaTestBot?start=help");
     assert!(http(addr, "POST", "/telegram/webhook", &header, &join(202, "Hasan")).await.starts_with("HTTP/1.1 200"));
     for _ in 0..50 {
-        if calls.lock().unwrap().iter().any(|(m, b)| m == "deleteMessage" && b["message_id"] == 252) {
+        let gone = calls.lock().unwrap().iter().any(|(m, b)| m == "deleteMessage" && b["message_id"] == 252);
+        if gone && welcomes().len() == 2 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -968,4 +969,66 @@ async fn call_everyone_in_the_group() {
     assert_eq!(out[0]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
     let report = sent(900)[0]["text"].as_str().unwrap().to_string();
     assert!(report.contains("Chaqirildi: 7 kishi") && report.contains("jami 40"), "{report}");
+}
+
+/// AI xabari: bir odamga bir marta, ismi «AI» bilan, o'chirish tugmasi ishlaydi.
+#[tokio::test]
+async fn ai_writes_once_and_can_be_silenced() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = Config {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        auth: AuthConfig { bot_token: Some("123:TEST".into()), dev_login: false, max_age_secs: 60 },
+        static_dir: None,
+        timing: Timing::default(),
+        max_tables: 10,
+        admin_ids: vec![],
+        telegram: Some(TelegramConfig {
+            token: "123:TEST".into(),
+            public_url: "https://kartaxona.example".into(),
+            api_base: api,
+            mini_app: None,
+        }),
+    };
+    let state = app::state(&config);
+    let (bank, inviter) = (state.bank.clone(), &state.social.inviter);
+    for (id, name) in [(501, "Sardor"), (502, "Vali")] {
+        bank.ensure_player(&PlayerInfo::new(id, name), Some("uz"), 0).await.unwrap();
+    }
+    bank.set_ai_face(501, true).await.unwrap();
+    bank.age_player(502, 30 * 3_600);
+    assert!(!inviter.write_now().await, "avval ro'yxat olinadi");
+    assert!(inviter.write_now().await);
+    assert!(!inviter.write_now().await, "bir odamga bitta, bugun kirganga yo'q");
+    let sent: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").map(|(_, b)| b.clone()).collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["chat_id"], 502);
+    assert!(sent[0]["text"].as_str().unwrap().starts_with("🃏 Sardor AI: "), "{}", sent[0]);
+    let kb = &sent[0]["reply_markup"]["inline_keyboard"];
+    assert_eq!(kb[0][0]["web_app"]["url"], "https://kartaxona.example/?go=onlayn");
+    assert_eq!(kb[1][0]["callback_data"], "ai_off");
+
+    let router = app::router(Arc::clone(&state), &config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    let press = json!({"update_id": 1, "callback_query": {
+        "id": "77", "from": {"id": 502, "first_name": "Vali", "language_code": "uz"}, "data": "ai_off",
+        "message": {"message_id": 9, "chat": {"id": 502, "type": "private"}}
+    }});
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &press.to_string()).await.starts_with("HTTP/1.1 200"));
+    let edited = || calls.lock().unwrap().iter().find(|(m, _)| m == "editMessageReplyMarkup").map(|(_, b)| b.clone());
+    for _ in 0..50 {
+        if edited().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let edit = edited().expect("tugma almashdi");
+    assert_eq!(edit["reply_markup"]["inline_keyboard"][1][0]["callback_data"], "ai_on");
+    assert!(calls.lock().unwrap().iter().any(|(m, b)| m == "answerCallbackQuery" && b["callback_query_id"] == "77"));
+    bank.age_player(502, 10 * 86_400);
+    assert!(!bank.ai_letter_claim(502).await.unwrap(), "o'chirgan");
 }

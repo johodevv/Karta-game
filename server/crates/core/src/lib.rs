@@ -5,6 +5,7 @@
 //! chaqiruvchining vazifasi: dvigatel tayyor tartibdagi dastani qabul qiladi,
 //! shuning uchun testlar va qayta tiklash aniq takrorlanadi.
 
+pub mod ai;
 pub mod bot;
 pub mod bura;
 pub mod card;

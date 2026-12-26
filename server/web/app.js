@@ -603,6 +603,7 @@
         if (tour) openTour(tour);
         else if (battle) go("battle");
         else if (first && (query.get("go") === "friends" || startParam() === "friends")) go("friends");
+        else if (first && query.get("go") === "onlayn" && !join && !resume) handlers["open-list"]();
         else refresh();
         // Jang bor-yo'qligi keyingi xabarda keladi; kelmay qolsa ham yangi odam kutib olinadi.
         if (S.fresh) setTimeout(() => { askRegion(true); render(); }, 2500);
@@ -645,6 +646,10 @@
         if (S.panel && m.channels.length > S.panel.channels.length) wipe("chat", "reward");
         if (S.panel && m.admins.length !== S.panel.admins.length) S.found = null;
         fillInsta(m);
+        // Admin yozib turgan bo'lsa tegilmaydi, saqlangan bo'lsa «Bajarildi».
+        if (S.aiSent === m.ai_wait_s) toast(t("task_done"));
+        if (!S.panel || S.aiSent != null || S.form.ai_wait === String(S.panel.ai_wait_s)) S.form.ai_wait = String(m.ai_wait_s);
+        S.aiSent = null;
         S.panel = m;
         render();
         break;
@@ -1065,7 +1070,7 @@
     store.del("table");
     if (S.modal && ["result", "leave", "player"].includes(S.modal.kind)) S.modal = null;
     const h = S.hold;
-    if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
+    if (h) { S.hold = null; store.del("hold"); if (S.noAi !== h.code) allowAi(h, true); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
     if (newWeb) setTimeout(renew, 600);
     if (S.me && S.conn === "open") refresh();
     offerIcon();
@@ -1113,6 +1118,8 @@
   // ---------- raqib kutayotganda bot bilan o'ynab turish ----------
   // Onlayn stol orqada ochiq turadi (S.hold). Stol to'lishi bilan bot o'yini yopiladi va
   // onlayn stolning 5 soniyalik sanog'i ko'rsatiladi.
+  // Bot bilan o'ynab turganda AI onlayn stolga o'tirib o'yinni bo'lib qo'ymasin; qaytganda yana kelishi mumkin.
+  const allowAi = (tbl, on) => { if (tbl.mode === "public" && !tbl.tour) send({ type: "allow_ai", code: tbl.code, on }); };
   const seated = (tbl) => tbl.seats.filter(Boolean).length;
   function onHold(tbl) {
     const more = S.hold && seated(tbl) > seated(S.hold);
@@ -1210,7 +1217,7 @@
     const prev = S.table && S.table.code === tbl.code ? S.table : null;
     if (!prev) {
       if (tbl.mode !== "bot") dropHold();
-      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); }
+      else if (S.table && S.table.stage === "waiting" && S.table.mode !== "bot" && S.table.you != null) { S.hold = S.table; store.set("hold", S.hold.code); allowAi(S.hold, false); }
       S.sel = [];
       S.over = S.paid = false;
       S.queued = null;
@@ -1248,6 +1255,8 @@
     S.sel = S.sel.filter((c) => hand.includes(c));
     if (S.sel.length && isMyTurn(tbl)) S.sel = playableSel(tbl);
 
+    // Qayta o'yin tikishsiz bo'ldi (kutish xonasida bu sanoq ostida yozib turiladi).
+    if (prev && prev.stage === "finished" && prev.stake > 0 && !tbl.stake && withAi(tbl)) toast(t("ai_free"));
     const mine = isMyTurn(tbl) && !(prev && isMyTurn(prev));
     if (mine) { haptic("turn"); sfx("turn"); }
     if (tbl.stage === "finished") {
@@ -1329,7 +1338,12 @@
     return s ? s.name : "—";
   };
   // Tor joyda uzun ismning faqat birinchi so'zi (kesilgan yozuv chiqmasin).
-  const nick = (name, max = 12) => { const s = String(name || "").trim(); return [...s].length <= max ? s : s.split(/\s+/)[0]; };
+  // AI raqibning ismi «AI» bilan tugaydi: ism qisqarsa ham shu qismi qoladi.
+  const nick = (name, max = 12) => {
+    const s = String(name || "").trim();
+    if ([...s].length <= max) return s;
+    return s.endsWith(" AI") ? s.split(/\s+/)[0] + " AI" : s.split(/\s+/)[0];
+  };
   // Uzun ism kesilib qolmasin: eni shu shriftning o'zida o'lchanadi (`--em`), CSS harfni joyga qarab biroz kichraytiradi.
   const ems = new Map();
   let ruler = null;
@@ -2017,7 +2031,16 @@
 
   function adminAdmins(p) {
     const owner = p.role === "owner";
-    const list = p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
+    // Har bir admin faqat o'z ismi va rasmini AI raqibga beradi.
+    const me = p.admins.find((a) => a.id === S.me.id);
+    const ai = me ? `<div class="row fw"><div class="grow"><b>${esc(t("adm_ai"))}</b><small>${esc(t("adm_ai_hint", { name: nick(S.me.name, 14) }))}</small></div>
+      <button class="btn slim ${me.ai ? "green" : ""}" data-act="ai-face" data-v="${me.ai ? 0 : 1}">${esc(t(me.ai ? "ai_on" : "ai_off"))}</button></div>` : "";
+    const wait = owner ? `<div class="box"><div class="lbl">${esc(t("adm_ai_wait"))}</div>
+      <div class="inline">${input("ai_wait", t("adm_ai_wait"), "number")}<button class="btn slim gold" data-act="ai-wait">${esc(t("save"))}</button></div>
+      <div class="muted small">${esc(t("adm_ai_wait_hint"))}</div></div>` : "";
+    const rooms = !owner ? "" : ["rooms", "calls"].map((k) => { const on = p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
+      <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
+    const list = wait + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -2070,6 +2093,8 @@
   }
 
   // ---------- kutish xonasi ----------
+  // Hech kim kelmasa AI necha soniyadan keyin o'tiradi.
+  const aiLeft = (tbl) => Math.max(1, Math.ceil((tbl._at + tbl.ai_in_ms - performance.now()) / 1000));
   function waitingRoom(tbl) {
     // Sheriklikda bo'sh o'rinni bosib o'sha juftga o'tiladi (sanoq boshlanmaguncha).
     const counting = tbl.start_in_ms != null;
@@ -2083,9 +2108,12 @@
           <div class="tseats">${seat(tbl.seats[k], k)}${seat(tbl.seats[k + 2], k + 2)}</div></div>`).join(`<div class="vs">VS</div>`)
       : tbl.seats.map(seat).join("");
     const opts = [gameName(tbl.game), tbl.teams && t("teams_short"), tbl.game === "bura" && t("limit", { n: tbl.penalty_limit }), tbl.closed_discards && t("closed_discards"), tbl.passing && t("passing")].filter(Boolean);
+    const ai = withAi(tbl);
     const main = `<div class="seats-row ${tbl.teams ? "teams" : ""}">${seats}</div>
       ${counting ? `<div class="startcount"><b data-start-count data-live class="beat">${Math.max(1, Math.ceil(tbl.start_in_ms / 1000))}</b></div>` : `<div class="wmeta">${opts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>`}
-      ${tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}
+      ${tbl.ai_in_ms != null ? `<div class="muted small center" data-ai-in data-live>${esc(t("ai_in", { s: aiLeft(tbl) }))}</div>` : ""}
+      ${tbl.friendly ? `<div class="muted small center">${esc(t("ai_free"))}</div>` : tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}
+      ${counting && ai && tbl.you != null ? `<button class="btn ghost slim" data-act="no-ai">${I("friends")}${esc(t("wait_human"))}</button>` : ""}
       ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}`;
     const fr = tbl.tour || counting ? [] : friendList().slice().sort((a, b) => b.online - a.online || b.points - a.points).slice(0, 12);
     const side = tbl.tour ? `<i class="art-l">${ART.big("trophy")}</i><div class="center" data-tour-wait data-live>${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
@@ -2112,7 +2140,7 @@
   const FACE = [["#f59e0b", "#b45309"], ["#22c55e", "#166534"], ["#38bdf8", "#1e40af"], ["#a78bfa", "#5b21b6"], ["#fb7185", "#9f1239"], ["#2dd4bf", "#115e59"], ["#f472b6", "#9d174d"], ["#facc15", "#a16207"]];
   function faceInner(p) {
     const name = (p && p.name) || "?";
-    if (p && p.bot && ART.botFace) { const f = ART.botFace(name); if (f) return f; }
+    if (p && p.bot && !p.ai && ART.botFace) { const f = ART.botFace(name); if (f) return f; }
     return `${initial(name)}${p && p.photo ? `<img class="ph" src="${esc(p.photo)}" alt="" referrerpolicy="no-referrer" draggable="false" onerror="this.remove()">` : ""}`;
   }
   function faceColor(name) {
@@ -2124,7 +2152,8 @@
   // Oltin a'zo: yuzi oltin ramkada. O'zimniki hamyondan (darhol yangilanadi).
   const isGold = (p) => !!p && (p === S.me ? goldLeft() > 0 : !!p.gold);
   function face(p, cls, style, on) {
-    return `<div class="ava ${p && p.bot ? "bot" : ""} ${isGold(p) ? "gold" : ""} ${cls || ""}" style="${p && p.bot ? "" : faceColor(p && p.name)}${style ? ";" + style : ""}"><span class="fc">${faceInner(p)}</span>${on ? `<i class="on"></i>` : ""}</div>`;
+    const bot = p && p.bot && !p.ai;
+    return `<div class="ava ${bot ? "bot" : ""} ${isGold(p) ? "gold" : ""} ${cls || ""}" style="${bot ? "" : faceColor(p && p.name)}${style ? ";" + style : ""}"><span class="fc">${faceInner(p)}</span>${on ? `<i class="on"></i>` : ""}</div>`;
   }
 
   // Stoldagi yuz: atrofida vaqt halqasi, burchagida holat belgisi.
@@ -2135,7 +2164,7 @@
     const off = !s.bot && !s.connected;
     const mark = s.autopilot ? `<span class="mk bad" title="${esc(t("autopilot"))}">${ART.icon("bot")}</span>`
       : off ? `<span class="mk bad" title="${esc(t("offline_badge"))}">${ART.icon("nowifi")}</span>` : "";
-    return `<div class="ava ${s.bot ? "bot" : ""} ${s.gold ? "gold" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${extra || ""}" style="${s.bot ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
+    return `<div class="ava ${s.bot && !s.ai ? "bot" : ""} ${s.gold ? "gold" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${extra || ""}" style="${s.bot && !s.ai ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
       <span class="fc">${faceInner(s)}</span>${mark}${marks || ""}</div>`;
   }
 
@@ -2589,9 +2618,10 @@
       else bubble(to, nice ? ["😍", "🥰", t("p3")][Math.floor(r * 10) % 3] : ["😡", "😱", "🙈"][Math.floor(r * 10) % 3], true);
     }, 1500 + r * 900);
   }
+  const withAi = (tbl) => tbl.seats.some((s) => s && s.ai);
   // Bot jonliroq: boshida salomlashadi, yirik qo'lni olsa yoki boy bersa ba'zan his-tuyg'usini ko'rsatadi.
   function botMood(prev, tbl) {
-    if (tbl.mode !== "bot" || S.chatOff || document.hidden) return;
+    if (!(tbl.mode === "bot" || withAi(tbl)) || S.chatOff || document.hidden) return;
     const bots = tbl.seats.map((s, i) => (s && s.bot ? i : -1)).filter((i) => i >= 0);
     if (!bots.length) return;
     const pick = bots[Math.floor(Math.random() * bots.length)];
@@ -2808,7 +2838,7 @@
   // ---------- o'yinchi kartochkalari ----------
   function cardBody(p, d) {
     const nums = d ? `<div class="nums"><div><b>${fmt(d.games)}</b>${esc(t("c_games"))}</div><div><b>${d.games ? Math.round((100 * d.wins) / d.games) : 0}%</b>${esc(t("c_wins"))}</div><div><b>${d.best}</b>${esc(t("c_best"))}</div></div>` : "";
-    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(t("bot")) : "…";
+    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(t(p.ai ? "ai_opp" : "bot")) : "…";
     return `<div class="top">${face(p, "lg-a")}<div class="grow"><h3 class="cut">${esc(p.name)}</h3><small>${line}</small></div></div>${nums}`;
   }
   function playerSheet(m) {
@@ -2928,6 +2958,8 @@
       go("create");
     },
     "play-bot"() { haptic("light"); createTable("bot"); },
+    // «Odam kutaman»: AI joyini bo'shatadi va bu stolga boshqa kelmaydi.
+    "no-ai"() { if (S.table) { haptic("light"); S.noAi = S.table.code; allowAi(S.table, false); } },
     "wait-bot"() { if (S.table && S.table.stage === "waiting") { haptic("light"); createTable("bot", S.table.game); } },
     // Do'st bilan: yopiq stol bir bosishda ochiladi. Do'stlari yo'q bo'lsa ulashish oynasi ham o'zi chiqadi.
     "play-friend"() { haptic("light"); friendTable(friendList().length ? null : { share: true }); },
@@ -3221,6 +3253,13 @@
       const q = (S.form.q || "").trim();
       if (q) send({ type: "admin_find", query: q });
     },
+    "ai-wait"() {
+      const n = parseInt(S.form.ai_wait, 10);
+      if (!(n === 0 || (n >= 5 && n <= 600))) { toast(t("adm_ai_wait_hint"), true); return; }
+      S.aiSent = send({ type: "admin_ai_wait", seconds: n }) ? n : null;
+    },
+    "ai-set"(v, el) { haptic("select"); send({ type: "admin_ai_" + el.dataset.k, on: v === "1" }); },
+    "ai-face"(v) { haptic("select"); send({ type: "admin_ai_face", on: v === "1" }); },
     "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },
     // Ega tanlagan o'yinchiga tanga beradi: avval miqdor, keyin aniq son bilan tasdiq.
     gift(v) {
@@ -3600,6 +3639,8 @@
         sfx("chat"); haptic("light");
       }
     }
+    const ai = $app.querySelector("[data-ai-in]");
+    if (ai && S.table && S.table.ai_in_ms != null) ai.textContent = t("ai_in", { s: aiLeft(S.table) });
     const w = $app.querySelector("[data-tour-wait]");
     if (w && S.table && S.table.tour) w.textContent = t("tour_wait_opp", { s: tourWaitLeft(S.table) });
     const ml = $modal.querySelector("[data-match-left]");

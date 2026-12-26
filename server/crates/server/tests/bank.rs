@@ -4,8 +4,9 @@
 
 mod common;
 
+use kartaxona_server::admin::AiSettings;
 use kartaxona_server::auth::PlayerInfo;
-use kartaxona_server::bank::{Bank, BankError, Pot, WELCOME_BONUS};
+use kartaxona_server::bank::{Ai, Bank, BankError, Pot, HOUSE, WELCOME_BONUS};
 use kartaxona_server::progress::{level_reward, CALENDAR, CALENDAR_ITEM};
 
 const DAY: u64 = 86_400;
@@ -1122,4 +1123,125 @@ async fn postgres_battle() {
     Bank::migrate(&url).await.unwrap();
     battle_flow(Bank::postgres(&url).unwrap()).await;
     common::drop_schema(&url, &schema).await;
+}
+
+/// AI raqib bilan tikishga o'yin: yutsa server to'laydi, yutqazsa tanga o'yindan chiqadi.
+async fn ai_flow(bank: Bank) {
+    let unix_secs = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let mut ids = Ids::new();
+    let a = fresh(&bank, &mut ids).await;
+    let before = bank.stats().await.unwrap();
+    let ai = Ai { seats: 1, stake: 1_000 };
+
+    let p1 = pot("ai", 1);
+    bank.hold(&p1, a, 1_000).await.unwrap();
+    let out = bank.settle_table(&p1, &[(a, 1)], ai).await.unwrap();
+    assert_eq!((out.deltas, out.commission), (vec![(a, 900)], 100));
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS + 900);
+    // Takroriy taqsimot hech narsa bermaydi.
+    let again = bank.settle_table(&p1, &[(a, 1)], ai).await.unwrap();
+    assert!(again.deltas.is_empty() && again.balances.is_empty());
+
+    let p2 = Pot { round: 2, ..p1.clone() };
+    bank.hold(&p2, a, 1_000).await.unwrap();
+    let out = bank.settle_table(&p2, &[(HOUSE, 1)], ai).await.unwrap();
+    assert_eq!(out.deltas, vec![(a, -1_000)]);
+    assert_eq!(balance(&bank, a).await, WELCOME_BONUS - 100);
+
+    // Uch kishi: odam ikkinchi o'rinda, birinchi o'rin AI'niki.
+    let p3 = Pot { round: 3, ..p1.clone() };
+    bank.hold(&p3, a, 1_000).await.unwrap();
+    let ai2 = Ai { seats: 2, stake: 1_000 };
+    let out = bank.settle_table(&p3, &[(HOUSE, 6), (a, 4)], ai2).await.unwrap();
+    assert_eq!(out.deltas.len(), 1);
+    assert!(out.deltas[0].1 > 0, "{:?}", out.deltas);
+    let third = 1_000 + out.deltas[0].1;
+
+    // Durang: tikish to'liq qaytadi.
+    let p4 = Pot { round: 4, ..p1.clone() };
+    let had = balance(&bank, a).await;
+    bank.hold(&p4, a, 1_000).await.unwrap();
+    bank.settle_table(&p4, &[], ai).await.unwrap();
+    assert_eq!(balance(&bank, a).await, had);
+
+    // Kunlik hisob faqat AI'dan yutilganlarni sanaydi.
+    let b = fresh(&bank, &mut ids).await;
+    let p5 = pot("odam", 1);
+    bank.hold(&p5, a, 100).await.unwrap();
+    bank.hold(&p5, b, 100).await.unwrap();
+    bank.settle(&p5, &[a]).await.unwrap();
+    assert_eq!(bank.ai_won_today(a, unix_secs()).await.unwrap(), 1_900 + third);
+    assert_eq!(bank.ai_won_today(a, unix_secs() + 2 * DAY).await.unwrap(), 0);
+    assert_eq!(bank.ai_won_today(b, unix_secs()).await.unwrap(), 0);
+    assert!(bank.stats().await.unwrap().commission_total > before.commission_total);
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+
+    bank.set_ai_wait(45).await.unwrap();
+    bank.set_ai_wait(60).await.unwrap();
+    bank.set_ai_rooms(false).await.unwrap();
+    bank.set_ai_calls(false).await.unwrap();
+    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls };
+    assert_eq!(bank.ai_settings().await.unwrap(), ai(false, false));
+    bank.set_ai_rooms(true).await.unwrap();
+    bank.set_ai_calls(true).await.unwrap();
+    assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
+
+    // Ism va rasm: har bir admin o'zi yoqadi, adminlikdan chiqsa o'chadi.
+    bank.add_admin(b, a).await.unwrap();
+    bank.set_ai_face(b, true).await.unwrap();
+    bank.set_ai_face(b, true).await.unwrap();
+    assert_eq!(bank.ai_faces().await.unwrap().iter().filter(|f| f.id == b).count(), 1);
+    assert!(bank.admins(&[a]).await.unwrap().iter().any(|r| r.id == b && r.ai));
+    bank.remove_admin(b).await.unwrap();
+    assert!(bank.ai_faces().await.unwrap().iter().all(|f| f.id != b));
+}
+
+#[tokio::test]
+async fn memory_ai() {
+    ai_flow(Bank::memory()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_ai() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    ai_flow(Bank::postgres(&url).unwrap()).await;
+}
+
+/// AI xabarlari: bir marta belgilanadi, o'chirgan odamga yozilmaydi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_ai_letters() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    let bank = Bank::postgres(&url).unwrap();
+    let db = sqlx::PgPool::connect(&url).await.unwrap();
+    let mut ids = Ids::new();
+    let set = |id: i64, seen: f64, at: Option<f64>, n: i32| {
+        let db = db.clone();
+        async move {
+            let sql = "update players set last_seen = now() - make_interval(secs => $2),
+                       ai_letter_at = now() - make_interval(secs => $3), ai_letter_n = $4 where id = $1";
+            sqlx::query(sql).bind(id).bind(seen).bind(at).bind(n).execute(&db).await.unwrap();
+        }
+    };
+    let day = DAY as f64;
+    let a = fresh(&bank, &mut ids).await;
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "hozirgina kirgan");
+    set(a, day, None, 0).await;
+    assert!(bank.ai_letter_list(100_000).await.unwrap().iter().any(|p| p.0 == a));
+    assert!(bank.ai_letter_claim(a).await.unwrap());
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "ikkinchi marta ketmaydi");
+    set(a, 9.0 * day, Some(2.0 * day), 1).await;
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "kirmagan: uch kun kutiladi");
+    set(a, 9.0 * day, Some(4.0 * day), 3).await;
+    assert!(bank.ai_letter_claim(a).await.unwrap());
+    set(a, 20.0 * day, Some(4.0 * day), 4).await;
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "to'rtta xabarga ham kirmadi");
+    set(a, 2.0 * day, Some(4.0 * day), 4).await;
+    bank.ai_letter_blocked(a).await.unwrap();
+    bank.set_ai_letters(a, false).await.unwrap();
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "o'zi o'chirgan");
+    bank.set_ai_letters(a, true).await.unwrap();
+    assert!(bank.ai_letter_claim(a).await.unwrap(), "qaytib kirgan va yoqqan");
 }

@@ -1,7 +1,7 @@
 //! Ochiq stollar ro'yxati: kod → stol aktori.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
 use crate::bank::Bank;
 use crate::handover::{SavedTable, TakenTable, WATCH};
-use crate::protocol::{ApiError, ErrorCode, Stage, TableMode, TableSettings, TableSummary};
+use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use crate::social::Social;
 use crate::table::{MatchRef, TableState, Timing};
 
@@ -28,9 +28,20 @@ struct Entry {
     summary: watch::Receiver<TableSummary>,
 }
 
+/// AI stollari shu oraliqda ko'zdan kechiriladi.
+const ROOMS_EVERY: Duration = Duration::from_secs(5);
+/// AI ochadigan stolning tikishi: yangi kelgan odam ham kira oladigan kichik summalar.
+const ROOM_STAKES: [u32; 4] = [100, 100, 500, 1_000];
+
 pub struct Registry {
     tables: Mutex<HashMap<String, Entry>>,
     timing: Timing,
+    /// AI bo'sh stolga shuncha millisekunddan keyin kiradi (0: kirmaydi). Admin paneldan o'zgaradi.
+    ai_wait: AtomicU64,
+    /// Hech kim stol ochmagan bo'lsa AI o'zi ochib turadi. Admin paneldan o'zgaradi.
+    ai_rooms: AtomicBool,
+    /// AI o'z stoliga odamlarni chaqiradi: ilovadagilarga taklif, uzoqdagilarga bot xabari.
+    ai_calls: AtomicBool,
     max_tables: usize,
     next_conn: AtomicU64,
     bank: Bank,
@@ -43,6 +54,9 @@ impl Registry {
         Arc::new(Registry {
             tables: Mutex::new(HashMap::new()),
             timing,
+            ai_wait: AtomicU64::new(timing.ai_wait.as_millis() as u64),
+            ai_rooms: AtomicBool::new(true),
+            ai_calls: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
             bank,
@@ -74,8 +88,151 @@ impl Registry {
             return Err(ApiError::new(ErrorCode::Unavailable, "server band, birozdan keyin urinib ko'ring"));
         }
         let code = Self::fresh_code(&tables);
-        let state = TableState::new(code.clone(), settings, host, self.timing, None)?;
+        let state = TableState::new(code.clone(), settings, host, self.timing(), None)?;
         Ok((code, self.open(&mut tables, state, false, None)))
+    }
+
+    pub fn ai_wait(&self) -> Duration {
+        Duration::from_millis(self.ai_wait.load(Ordering::Relaxed))
+    }
+
+    /// Yangi kutish shu vaqt bilan boshlanadi, kutib turgan stolniki o'zgarmaydi (faqat 0 darhol to'xtatadi).
+    pub fn set_ai_wait(&self, wait: Duration) {
+        self.ai_wait.store(wait.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    pub fn ai_rooms(&self) -> bool {
+        self.ai_rooms.load(Ordering::Relaxed)
+    }
+
+    pub fn set_ai_rooms(&self, on: bool) {
+        self.ai_rooms.store(on, Ordering::Relaxed);
+    }
+
+    pub fn ai_calls(&self) -> bool {
+        self.ai_calls.load(Ordering::Relaxed)
+    }
+
+    pub fn set_ai_calls(&self, on: bool) {
+        self.ai_calls.store(on, Ordering::Relaxed);
+    }
+
+    /// AI'ning odam kutayotgan stoliga chaqirish. Hech qaysi stolda o'tirmaganlargina chaqiriladi.
+    async fn invite_to_rooms(&self) {
+        let rooms: Vec<TableSummary> = self.open_tables(50).into_iter().filter(|s| s.hosted).collect();
+        if !self.ai_calls() || rooms.is_empty() {
+            return;
+        }
+        let busy = self.seated();
+        for room in &rooms {
+            self.social.inviter.call(room, &busy).await;
+        }
+        self.social.inviter.write().await;
+    }
+
+    /// Biror stolda o'tirgan hamma odam (bot bilan mashq ham).
+    pub fn seated(&self) -> HashSet<i64> {
+        let tables = self.tables.lock().expect("qulf");
+        tables.values().flat_map(|e| e.summary.borrow().people.clone()).collect()
+    }
+
+    /// Onlayn zal hech qachon bo'sh turmasin: AI stollarini doim kuzatib turadi.
+    pub async fn keep_rooms(self: Arc<Self>) {
+        Arc::clone(&self).load_settings().await;
+        while !self.bank.is_closing() {
+            self.tend_rooms().await;
+            self.invite_to_rooms().await;
+            sleep(ROOMS_EVERY).await;
+        }
+    }
+
+    /// Har bir o'yin uchun: odam ochgan bo'sh stol yo'q bo'lsa AI bittasini ochadi, bor bo'lsa AI'niki
+    /// yopiladi (odam avval odam bilan uchrashsin).
+    pub async fn tend_rooms(self: &Arc<Self>) {
+        for game in [GameKind::Bura, GameKind::Durak] {
+            let (people, rooms) = self.waiting_tables(game);
+            if self.ai_rooms() && !people {
+                if rooms.is_empty() {
+                    self.open_room(game).await;
+                }
+            } else {
+                for tx in rooms {
+                    let _ = tx.send(TableCmd::CloseRoom).await;
+                }
+            }
+        }
+    }
+
+    /// Shu o'yinda odam kutayotgan ochiq stol bormi va AI'ning bo'sh stollari.
+    fn waiting_tables(&self, game: GameKind) -> (bool, Vec<mpsc::Sender<TableCmd>>) {
+        let tables = self.tables.lock().expect("qulf");
+        let (mut people, mut rooms) = (false, Vec::new());
+        for e in tables.values() {
+            let s = e.summary.borrow();
+            if s.settings.game != game || !s.open() {
+                continue;
+            }
+            if s.hosted {
+                rooms.push(e.tx.clone());
+            } else {
+                people = true;
+            }
+        }
+        (people, rooms)
+    }
+
+    async fn open_room(self: &Arc<Self>, game: GameKind) {
+        let faces = match self.bank.ai_faces().await {
+            Ok(f) => f,
+            Err(e) => return tracing::warn!(error = ?e, "AI ismlari o'qilmadi, stol keyinroq ochiladi"),
+        };
+        let (stake, face) = {
+            let mut rng = rand::rng();
+            let face = (!faces.is_empty()).then(|| &faces[rng.random_range(0..faces.len())]);
+            (ROOM_STAKES[rng.random_range(0..ROOM_STAKES.len())], face)
+        };
+        let settings = TableSettings {
+            game,
+            players: 2,
+            mode: TableMode::Public,
+            penalty_limit: 12,
+            closed_discards: false,
+            passing: false,
+            teams: false,
+            stake,
+        };
+        let mut tables = self.tables.lock().expect("qulf");
+        if tables.len() >= self.max_tables {
+            return;
+        }
+        let code = Self::fresh_code(&tables);
+        match TableState::new_room(code, settings, face, self.timing()) {
+            Ok(state) => {
+                self.open(&mut tables, state, false, None);
+            }
+            Err(e) => tracing::error!(error = ?e, "AI stoli ochilmadi"),
+        }
+    }
+
+    fn timing(&self) -> Timing {
+        Timing { ai_wait: self.ai_wait(), ..self.timing }
+    }
+
+    /// Bazada saqlangan sozlamani o'qish; baza hali javob bermasa keyinroq yana.
+    pub async fn load_settings(self: Arc<Self>) {
+        loop {
+            match self.bank.ai_settings().await {
+                Ok(s) => {
+                    if let Some(wait) = s.wait {
+                        self.set_ai_wait(Duration::from_secs(wait));
+                    }
+                    self.set_ai_calls(s.calls);
+                    return self.set_ai_rooms(s.rooms);
+                }
+                Err(e) => tracing::warn!(error = ?e, "AI sozlamasi o'qilmadi, qayta urinaman"),
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
     }
 
     /// Turnir o'yini stoli: faqat ikki o'yinchi uchun.
@@ -162,7 +319,7 @@ impl Registry {
         if !t.fresh() {
             return Err(format!("{} soniya oldin qoldirilgan", t.age_s));
         }
-        let state = TableState::restore(&t.table.state, self.timing, std::time::Instant::now())?;
+        let state = TableState::restore(&t.table.state, self.timing(), std::time::Instant::now())?;
         if state.settings().stake > 0 && state.stage() != Stage::Finished && !t.held {
             return Err("tikishlari allaqachon qaytarilgan".into());
         }
@@ -218,7 +375,7 @@ impl Registry {
     pub fn playing(&self) -> HashSet<i64> {
         let tables = self.tables.lock().expect("qulf");
         let busy = tables.values().map(|e| e.summary.borrow());
-        busy.filter(|s| s.stage == Stage::Playing && s.settings.mode != TableMode::Bot)
+        busy.filter(|s| s.stage == Stage::Playing && s.settings.mode != TableMode::Bot && !s.alone)
             .flat_map(|s| s.people.clone())
             .collect()
     }
@@ -230,17 +387,10 @@ impl Registry {
     /// O'yinchi kutayotgan ochiq stollar.
     pub fn open_tables(&self, limit: usize) -> Vec<TableSummary> {
         let tables = self.tables.lock().expect("qulf");
-        let mut list: Vec<TableSummary> = tables
-            .values()
-            .map(|e| e.summary.borrow().clone())
-            .filter(|s| {
-                s.settings.mode == TableMode::Public
-                    && s.stage == Stage::Waiting
-                    && s.seated < s.settings.players
-                    && s.present > 0
-            })
-            .collect();
-        list.sort_by(|a, b| a.code.cmp(&b.code));
+        let mut list: Vec<TableSummary> =
+            tables.values().map(|e| e.summary.borrow().clone()).filter(TableSummary::open).collect();
+        // Avval odamlarning stollari, keyin AI'niki.
+        list.sort_by(|a, b| (a.hosted, &a.code).cmp(&(b.hosted, &b.code)));
         list.truncate(limit);
         list
     }

@@ -13,6 +13,7 @@ use crate::friends::{
     gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
 };
 use crate::hub::Hub;
+use crate::inviter::Inviter;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSummary};
 use crate::telegram::{plain_name, thousands, Lang, Telegram};
 
@@ -48,6 +49,8 @@ pub struct Social {
     nudged: Mutex<HashMap<i64, Instant>>,
     joined: Mutex<HashMap<i64, Instant>>,
     pub battles: Arc<Battles>,
+    /// AI raqibning takliflari va xabarlari.
+    pub inviter: Inviter,
 }
 
 /// Bot xabaridagi ism (havolasiz); bo'sh chiqsa «do'stingiz».
@@ -81,6 +84,7 @@ impl Social {
     pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Arc<Social> {
         let battles = Battles::new(bank.clone(), Arc::clone(&hub), telegram.clone());
         Arc::new(Social {
+            inviter: Inviter::new(bank.clone(), Arc::clone(&hub), telegram.clone()),
             battles,
             bank,
             hub,

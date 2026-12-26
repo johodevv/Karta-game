@@ -72,6 +72,10 @@ Modul: `bot`. Bot faqat o‘z ko‘rinishini (`DealView`, `DurakView`) oladi, sh
 
 Bu boshlang‘ich daraja. Keyin «oson» va «qiyin» bot qo‘shiladi.
 
+## AI raqib
+
+Modul: `ai` (`bura_move`, `durak_move`). Oddiy botdan kuchliroq, onlayn stolda odam o‘rniga o‘ynaydi. U ham faqat o‘z ko‘rinishini oladi: ko‘rinmagan kartalarni bir necha xil tasodifiy taqsimlab (`imagine`), har bir yurishni shu taxminiy qo‘llarda oxirigacha o‘ynab ko‘radi va o‘rtacha eng yaxshisini tanlaydi. `Effort` nechta taqsimlash va qancha vaqt sarflashni cheklaydi. Ikki kishilik o‘yinda oddiy botni Durakda taxminan 85%, Burada 90% yutadi (`tests/ai.rs`).
+
 ## Hali yo‘q
 
 - 4 kishilik Bura 2×2 (juftlik ochkolari va ikki tomonlik jarima).

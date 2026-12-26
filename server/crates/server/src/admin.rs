@@ -8,6 +8,7 @@
 use serde::Serialize;
 
 use crate::bank::{unix_now, Bank, BankError, Store, MINTED};
+use crate::table::Face;
 
 /// Bir o'yinchiga beriladigan eng katta obuna mukofoti.
 pub const MAX_REWARD: i64 = 100_000;
@@ -33,6 +34,8 @@ pub struct AdminRow {
     pub username: Option<String>,
     /// `ADMIN_IDS` dagi ega: o'chirib bo'lmaydi.
     pub owner: bool,
+    /// AI raqibga o'z ismi va rasmini bergan.
+    pub ai: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -161,10 +164,29 @@ pub struct Stats {
     pub tables: i64,
 }
 
+/// AI raqib sozlamalari (admin panel).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiSettings {
+    /// Bo'sh stolga necha soniyadan keyin kiradi (0: kirmaydi); hali belgilanmagan bo'lsa `None`.
+    pub wait: Option<u64>,
+    /// Hech kim stol ochmagan bo'lsa o'zi ochib turadi.
+    pub rooms: bool,
+    /// O'yinchilarni o'z stoliga chaqiradi.
+    pub calls: bool,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        AiSettings { wait: None, rooms: true, calls: true }
+    }
+}
+
 /// Xotiradagi daftar uchun admin ma'lumotlari.
 #[derive(Default)]
 pub(crate) struct MemAdmin {
     admins: Vec<i64>,
+    faces: Vec<i64>,
+    ai: AiSettings,
     channels: Vec<Channel>,
     games: Vec<(GameRecord, i64)>,
 }
@@ -250,6 +272,7 @@ impl Bank {
                 .await?
             }
         };
+        let faces = self.ai_faces().await?;
         let mut out: Vec<AdminRow> = rows
             .into_iter()
             .map(|(id, name, username)| AdminRow {
@@ -257,6 +280,7 @@ impl Bank {
                 name: name.unwrap_or_else(|| id.to_string()),
                 username,
                 owner: owners.contains(&id),
+                ai: faces.iter().any(|f| f.id == id),
             })
             .collect();
         out.sort_by_key(|a| (!a.owner, a.id));
@@ -294,7 +318,103 @@ impl Bank {
         }
     }
 
+    /// AI raqib nomidan o'ynaydigan adminlar: har biri o'zi rozi bo'lgan.
+    pub async fn ai_faces(&self) -> Result<Vec<Face>, BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                let face = |id: &i64| {
+                    let p = m.players.get(id)?;
+                    Some(Face { id: *id, name: p.name.clone(), photo: p.photo.clone() })
+                };
+                Ok(m.admin.faces.iter().filter_map(face).collect())
+            }
+            Store::Pg(pool) => {
+                let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+                    "select p.id, p.name, p.photo from ai_faces f join players p on p.id = f.player_id order by p.id",
+                )
+                .fetch_all(pool)
+                .await?;
+                Ok(rows.into_iter().map(|(id, name, photo)| Face { id, name, photo }).collect())
+            }
+        }
+    }
+
+    pub async fn ai_settings(&self) -> Result<AiSettings, BankError> {
+        match &self.store {
+            Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
+            Store::Pg(pool) => {
+                let row: Option<(Option<i32>, bool, bool)> =
+                    sqlx::query_as("select wait_s, rooms, calls from ai_settings").fetch_optional(pool).await?;
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls)| AiSettings {
+                    wait: wait.map(|s| s as u64),
+                    rooms,
+                    calls,
+                }))
+            }
+        }
+    }
+
+    pub async fn set_ai_wait(&self, seconds: u64) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.wait = Some(seconds),
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (wait_s) values ($1)
+                           on conflict (id) do update set wait_s = excluded.wait_s";
+                sqlx::query(sql).bind(seconds as i32).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_ai_rooms(&self, on: bool) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.rooms = on,
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (rooms) values ($1)
+                           on conflict (id) do update set rooms = excluded.rooms";
+                sqlx::query(sql).bind(on).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_ai_calls(&self, on: bool) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.calls = on,
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (calls) values ($1)
+                           on conflict (id) do update set calls = excluded.calls";
+                sqlx::query(sql).bind(on).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Admin o'z ismi va rasmini AI raqibga beradi yoki qaytarib oladi.
+    pub async fn set_ai_face(&self, player: i64, on: bool) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let faces = &mut m.lock().expect("qulf").admin.faces;
+                faces.retain(|&f| f != player);
+                if on {
+                    faces.push(player);
+                }
+            }
+            Store::Pg(pool) => {
+                let sql = if on {
+                    "insert into ai_faces (player_id) values ($1) on conflict do nothing"
+                } else {
+                    "delete from ai_faces where player_id = $1"
+                };
+                sqlx::query(sql).bind(player).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn remove_admin(&self, player: i64) -> Result<(), BankError> {
+        self.set_ai_face(player, false).await?;
         match &self.store {
             Store::Memory(m) => {
                 m.lock().expect("qulf").admin.admins.retain(|&a| a != player);

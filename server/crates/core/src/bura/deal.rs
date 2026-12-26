@@ -1,6 +1,7 @@
 //! Bitta tarqatish: kartalarni berish, yurishlar va olish.
 
 use super::{set_beats, sum_points, BuraConfig, BuraError, HAND_SIZE};
+use crate::ai::{redeal, Dice};
 use crate::card::{is_full_deck, Card, Rank, Suit};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -343,6 +344,20 @@ impl Deal {
             events.push(Event::DealFinished { points: self.points(), last_trick_winner: winner });
         }
         events
+    }
+
+    /// Shu o'rinda o'tirgan odam ko'z oldiga keltira oladigan holat: unga ko'rinmaydigan hamma karta
+    /// (raqiblar qo'li, dasta, yopiq tashlangan kartalar) qaytadan tasodifiy taqsimlanadi.
+    pub fn imagine(&self, seat: usize, dice: &mut Dice) -> Deal {
+        let mut d = self.clone();
+        let trump_card = self.trump_card;
+        let closed = self.config.closed_discards;
+        let others = d.hands.iter_mut().enumerate().filter(|(s, _)| *s != seat).flat_map(|(_, h)| h.iter_mut());
+        let piles = d.taken.iter_mut().flatten().filter(|_| closed);
+        let table = d.trick.iter_mut().flat_map(|t| t.plays.iter_mut());
+        let hidden = table.filter(|p| closed && !p.winning && p.seat != seat).flat_map(|p| p.cards.iter_mut());
+        redeal(others.chain(d.stock.iter_mut()).chain(piles).chain(hidden), |c| c == trump_card, dice);
+        d
     }
 
     /// Bitta o'yinchiga yuboriladigan holat. Boshqalarning qo'li va dasta

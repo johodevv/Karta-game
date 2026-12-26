@@ -12,6 +12,7 @@ pub mod friends;
 pub mod group;
 pub mod handover;
 pub mod hub;
+pub mod inviter;
 pub mod league;
 pub mod progress;
 pub mod protocol;

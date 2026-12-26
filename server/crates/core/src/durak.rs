@@ -6,6 +6,7 @@
 //! qilishi mumkin, shuning uchun har bir harakat o'yinchining roliga qarab
 //! tekshiriladi. Server harakatlarni bitta navbatga (stol jarayoniga) qo'yadi.
 
+use crate::ai::{redeal, Dice};
 use crate::card::{is_full_deck, Card, Suit};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -198,6 +199,9 @@ pub struct Durak {
     /// Raundni tugatgan harakatni kim qilgan.
     #[serde(default)]
     last_by: Option<usize>,
+    /// Stoldan ochiq olingan kartalar: qo'lda turganicha hamma kimda ekanini eslab qolishi mumkin.
+    #[serde(default)]
+    open: Vec<Card>,
 }
 
 impl Durak {
@@ -255,6 +259,7 @@ impl Durak {
             last_table: Vec::new(),
             last_taker: None,
             last_by: None,
+            open: Vec::new(),
         };
         game.start_round(attacker);
         Ok(game)
@@ -553,6 +558,8 @@ impl Durak {
         let defender = self.defender;
         let outcome = if self.taking {
             let count = cards.len();
+            self.open.retain(|c| !cards.contains(c));
+            self.open.extend(&cards);
             self.hands[defender].extend(cards);
             RoundOutcome::Taken { seat: defender, count }
         } else {
@@ -613,6 +620,16 @@ impl Durak {
         self.start_round(next);
         events.push(DurakEvent::NewRound { attacker: self.attacker, defender: self.defender, limit: self.limit });
         events
+    }
+
+    /// Shu o'rinda o'tirgan odam ko'z oldiga keltira oladigan holat: unga ko'rinmaydigan hamma karta
+    /// (raqiblar qo'li va dasta) qaytadan tasodifiy taqsimlanadi. Haqiqiy joylashuv oshkor bo'lmaydi.
+    pub fn imagine(&self, seat: usize, dice: &mut Dice) -> Durak {
+        let mut g = self.clone();
+        let (trump_card, open) = (self.trump_card, &self.open);
+        let others = g.hands.iter_mut().enumerate().filter(|(s, _)| *s != seat).flat_map(|(_, h)| h.iter_mut());
+        redeal(others.chain(g.stock.iter_mut()), |c| c == trump_card || open.contains(&c), dice);
+        g
     }
 
     /// Bitta o'yinchiga yuboriladigan holat. Boshqalarning qo'li yuborilmaydi.

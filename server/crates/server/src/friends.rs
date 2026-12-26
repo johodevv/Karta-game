@@ -71,6 +71,8 @@ pub struct Start {
     pub friends: bool,
     /// Viloyatlar jangi ekrani ochilsin.
     pub battle: bool,
+    /// Onlayn stollar ro'yxati ochilsin.
+    pub online: bool,
 }
 
 impl Start {
@@ -292,7 +294,7 @@ pub(crate) struct MemFriends {
     pairs: HashMap<(i64, i64), MemPair>,
     week: HashMap<(i64, i32), i32>,
     stats: HashMap<i64, GameStats>,
-    no_calls: HashSet<i64>,
+    pub(crate) no_calls: HashSet<i64>,
 }
 
 impl MemFriends {

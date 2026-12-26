@@ -168,6 +168,11 @@ pub enum ClientMsg {
         code: String,
     },
     /// Kutish xonasida bo'sh o'ringa o'tish (sheriklikda juftni tanlash).
+    /// Kutish xonasi: `on = false` «Odam kutaman» (AI kelmasin).
+    AllowAi {
+        code: String,
+        on: bool,
+    },
     MoveSeat {
         code: String,
         seat: usize,
@@ -198,6 +203,22 @@ pub enum ClientMsg {
     Admin,
     AdminFind {
         query: String,
+    },
+    /// Faqat ega: AI bo'sh stolga necha soniyadan keyin kirsin (0: kirmasin).
+    AdminAiWait {
+        seconds: u64,
+    },
+    /// Faqat ega: hech kim stol ochmagan bo'lsa AI o'zi ochib tursinmi.
+    AdminAiRooms {
+        on: bool,
+    },
+    /// Faqat ega: AI o'yinchilarni o'z stoliga chaqirsinmi (ilovada taklif, uzoqdagiga bot xabari).
+    AdminAiCalls {
+        on: bool,
+    },
+    /// Admin o'z ismi va rasmini AI raqibga beradi (`on`) yoki qaytarib oladi. Faqat o'zinikini.
+    AdminAiFace {
+        on: bool,
     },
     /// Faqat ega.
     AdminAdd {
@@ -423,6 +444,12 @@ pub enum ServerMsg {
         stats: Stats,
         admins: Vec<AdminRow>,
         channels: Vec<Channel>,
+        /// AI bo'sh stolga necha soniyadan keyin kiradi (0: kirmaydi).
+        ai_wait_s: u64,
+        /// Hech kim stol ochmagan bo'lsa AI o'zi ochib turadi.
+        ai_rooms: bool,
+        /// AI o'yinchilarni o'z stoliga chaqiradi.
+        ai_calls: bool,
     },
     Sources {
         sources: Vec<Source>,
@@ -603,9 +630,25 @@ pub struct TableSummary {
     /// Hozir ulangan odamlar. Hech kim ulanmagan stol ochiq ro'yxatda ko'rinmaydi.
     #[serde(skip)]
     pub present: usize,
+    /// AI o'zi ochgan stol.
+    #[serde(skip)]
+    pub hosted: bool,
+    /// Raqiblari faqat AI: do'sti chaqirsa xalaqit bermaydi.
+    #[serde(skip)]
+    pub alone: bool,
     /// Stolda o'tirgan, ulangan odamlar (botlarsiz).
     #[serde(skip)]
     pub people: Vec<i64>,
+}
+
+impl TableSummary {
+    /// Onlayn zalda ko'rinadigan, bo'sh o'rni bor stol.
+    pub fn open(&self) -> bool {
+        self.settings.mode == TableMode::Public
+            && self.stage == Stage::Waiting
+            && self.seated < self.settings.players
+            && self.present > 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -617,6 +660,9 @@ pub struct SeatView {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub gold: bool,
     pub bot: bool,
+    /// Bo'sh o'ringa o'tirgan aqlli raqib: ismi «AI» bilan tugaydi.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ai: bool,
     /// O'yinchi chiqib ketgan yoki uzoq javob bermagan: o'rnida bot yuryapti.
     pub autopilot: bool,
     pub connected: bool,
@@ -650,6 +696,12 @@ pub struct TableView {
     /// Onlayn stol to'ldi: o'yin shuncha millisekunddan keyin boshlanadi.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_in_ms: Option<u64>,
+    /// Hech kim kelmasa AI shuncha millisekunddan keyin o'tiradi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_in_ms: Option<u64>,
+    /// AI bilan o'yin tikishsiz bo'ladi, boshlanganda tikish qaytadi.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub friendly: bool,
     /// Oxirgi o'yinning tanga natijasi, o'rin bo'yicha sof o'zgarish
     /// (yutuq minus tikish). Tikishsiz stolda va taqsimotgacha `null`.
     pub result: Option<Vec<Option<i64>>>,

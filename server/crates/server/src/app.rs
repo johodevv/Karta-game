@@ -128,6 +128,9 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     }
     if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
+            if let Some(cb) = update.callback_query.as_ref() {
+                return app.social.inviter.pressed(cb).await;
+            }
             if let Some(c) = change(&update) {
                 // Guruhda kim borligini yozish javobni kutdirmaydi.
                 let app = Arc::clone(&app);

@@ -35,9 +35,16 @@ pub const COMMISSION_PERCENT: i64 = 5;
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
 /// `gift`: ega admin paneldan bergan tanga. `friend`: do'st taklif qilish mukofoti.
 /// `icon`: o'yin belgisini telefon ekraniga qo'ygani uchun. `battle`: viloyatlar jangi sovrini.
-/// `visit`: Instagram sahifasini ochgani uchun.
-pub const MINTED: [&str; 12] =
-    ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon", "battle", "visit"];
+/// `visit`: Instagram sahifasini ochgani uchun. `house`: AI raqibning tikishi minus uning yutug'i
+/// (odam yutsa server to'laydi, AI yutsa tanga o'yindan chiqadi va yozuv manfiy).
+pub const MINTED: [&str; 13] = [
+    "welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon", "battle", "visit",
+    "house",
+];
+/// Taqsimotda AI raqiblar shu raqam bilan yuradi: haqiqiy o'yinchi emas, hamyoni yo'q.
+pub const HOUSE: i64 = 0;
+/// Bir kunda AI'dan yutib olish mumkin bo'lgan tanga. Shundan keyin AI bilan o'yin tikishsiz.
+pub const AI_DAY_LIMIT: i64 = 10_000;
 /// Ega bir martada beradigan eng ko'p tanga.
 pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
@@ -129,6 +136,13 @@ pub struct Pot {
     pub table_uid: String,
     pub round: u32,
     pub code: String,
+}
+
+/// Stoldagi AI raqiblar: nechta va har biri qancha tikkan.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ai {
+    pub seats: u32,
+    pub stake: i64,
 }
 
 /// Daftar qatori: tur, miqdor, keyingi balans, stol kodi, vaqt.
@@ -600,8 +614,34 @@ impl Bank {
     /// O'rinli taqsimot: har g'olib o'z ulushi (vazni) bo'yicha oladi.
     /// Teng vaznlar oddiy `settle` bilan bir xil.
     pub async fn settle_weighted(&self, pot: &Pot, winners: &[(i64, u32)]) -> Result<Payout, BankError> {
+        self.settle_table(pot, winners, Ai::default()).await
+    }
+
+    /// Shu odam bugun (Toshkent kuni) AI'dan yutib olgan tangalar.
+    pub async fn ai_won_today(&self, player: i64, now: u64) -> Result<i64, BankError> {
+        let since = day_of(now) * DAY as i64 - DAY_SHIFT as i64;
         match &self.store {
-            Store::Memory(m) => m.lock().expect("qulf").settle(pot, winners),
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                let mine = m.ledger.iter().filter(|(p, e)| *p == Some(player) && e.kind == "ai_win" && e.at >= since);
+                Ok(mine.map(|(_, e)| e.amount).sum())
+            }
+            Store::Pg(pool) => Ok(sqlx::query_scalar(
+                "select coalesce(sum(amount), 0)::bigint from ledger
+                 where player_id = $1 and kind = 'ai_win' and created_at >= to_timestamp($2)",
+            )
+            .bind(player)
+            .bind(since as f64)
+            .fetch_one(pool)
+            .await?),
+        }
+    }
+
+    /// O'rinli taqsimot, stolda AI raqiblar ham bo'lishi mumkin: ularning tikishini server qo'yadi,
+    /// yutug'i o'yindan chiqadi. G'oliblar ro'yxatida AI `HOUSE` bilan yoziladi.
+    pub async fn settle_table(&self, pot: &Pot, winners: &[(i64, u32)], ai: Ai) -> Result<Payout, BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").settle(pot, winners, ai),
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
                 let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
@@ -613,7 +653,7 @@ impl Bank {
                 .bind(pot.round as i32)
                 .fetch_all(&mut *tx)
                 .await?;
-                let plan = plan_settlement(rows.iter().map(|r| (r.1, r.2)), winners);
+                let plan = plan_settlement(rows.iter().map(|r| (r.1, r.2)), winners, ai);
                 let payout = if plan.refund {
                     let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
                     sqlx::query("update escrows set status = 'refunded', closed_at = now() where id = any($1)")
@@ -631,9 +671,15 @@ impl Bank {
                     let mut balances = Vec::new();
                     for &(w, share) in plan.winners.iter().filter(|w| w.1 > 0) {
                         let key = format!("win:{}:{}:{w}", pot.table_uid, pot.round);
-                        if let Some(b) = pg_credit(&mut tx, &key, "win", Some(w), share, Some(&pot.code)).await? {
+                        if let Some(b) =
+                            pg_credit(&mut tx, &key, ai.win_kind(), Some(w), share, Some(&pot.code)).await?
+                        {
                             balances.push((w, b));
                         }
+                    }
+                    if plan.house != 0 {
+                        let key = format!("house:{}:{}", pot.table_uid, pot.round);
+                        pg_credit(&mut tx, &key, "house", None, plan.house, Some(&pot.code)).await?;
                     }
                     if plan.commission > 0 {
                         let key = format!("fee:{}:{}", pot.table_uid, pot.round);
@@ -765,7 +811,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle', 'visit'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle', 'visit', 'house'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -782,13 +828,33 @@ struct Plan {
     winners: Vec<(i64, i64)>,
     commission: i64,
     deltas: Vec<(i64, i64)>,
+    /// Server AI uchun qo'shgan tanga: AI tikishi minus AI yutug'i.
+    house: i64,
 }
 
-fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u32)]) -> Plan {
-    let stakes: Vec<(i64, i64)> = stakes.collect();
+impl Ai {
+    /// AI'dan yutilgan tanga daftarda alohida turadi: kunlik chegara shundan sanaladi.
+    fn win_kind(self) -> &'static str {
+        if self.seats > 0 {
+            "ai_win"
+        } else {
+            "win"
+        }
+    }
+}
+
+fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u32)], ai: Ai) -> Plan {
+    let mut stakes: Vec<(i64, i64)> = stakes.collect();
+    let house_stake = if stakes.is_empty() { 0 } else { i64::from(ai.seats) * ai.stake };
+    let house_weight: u32 = winners.iter().filter(|w| w.0 == HOUSE).map(|w| w.1).sum();
+    let mut winners: Vec<(i64, u32)> = winners.iter().copied().filter(|w| w.0 != HOUSE).collect();
+    if house_stake > 0 {
+        stakes.push((HOUSE, house_stake));
+        winners.push((HOUSE, house_weight));
+    }
     let total: i64 = stakes.iter().map(|s| s.1).sum();
     let mut eligible: Vec<(i64, u32)> = Vec::new();
-    for &(w, weight) in winners {
+    for &(w, weight) in &winners {
         if weight > 0 && stakes.iter().any(|s| s.0 == w) && !eligible.iter().any(|e| e.0 == w) {
             eligible.push((w, weight));
         }
@@ -798,14 +864,18 @@ fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u3
             refund: true,
             winners: Vec::new(),
             commission: 0,
-            deltas: stakes.iter().map(|s| (s.0, 0)).collect(),
+            deltas: stakes.iter().filter(|s| s.0 != HOUSE).map(|s| (s.0, 0)).collect(),
+            house: 0,
         };
     }
     let weights: Vec<u32> = eligible.iter().map(|e| e.1).collect();
     let (shares, commission) = split_weighted(total, &weights);
-    let won: Vec<(i64, i64)> = eligible.iter().zip(shares).map(|(e, s)| (e.0, s)).collect();
+    let mut won: Vec<(i64, i64)> = eligible.iter().zip(shares).map(|(e, s)| (e.0, s)).collect();
+    let house = house_stake - won.iter().find(|w| w.0 == HOUSE).map_or(0, |w| w.1);
+    won.retain(|w| w.0 != HOUSE);
+    stakes.retain(|s| s.0 != HOUSE);
     let deltas = stakes.iter().map(|&(p, amt)| (p, won.iter().find(|w| w.0 == p).map_or(0, |w| w.1) - amt)).collect();
-    Plan { refund: false, winners: won, commission, deltas }
+    Plan { refund: false, winners: won, commission, deltas, house }
 }
 
 async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wallet, BankError> {
@@ -962,6 +1032,7 @@ pub(crate) struct Memory {
     pub(crate) battles: crate::battle::MemBattles,
     pub(crate) sources: crate::sources::MemSources,
     pub(crate) groups: crate::group::MemGroups,
+    pub(crate) letters: HashMap<i64, crate::inviter::MemLetter>,
 }
 
 pub(crate) fn unix_now() -> i64 {
@@ -1010,7 +1081,10 @@ impl Memory {
                 Some(w.balance)
             }
             None => {
-                self.house += amount;
+                // `house` yozuvi tanga yaratadi yoki yo'qotadi, komissiyaga kirmaydi.
+                if kind != "house" {
+                    self.house += amount;
+                }
                 None
             }
         };
@@ -1100,13 +1174,13 @@ impl Memory {
         Ok(balances)
     }
 
-    fn settle(&mut self, pot: &Pot, winners: &[(i64, u32)]) -> Result<Payout, BankError> {
+    fn settle(&mut self, pot: &Pot, winners: &[(i64, u32)], ai: Ai) -> Result<Payout, BankError> {
         let ids = self.held(|e| e.table_uid == pot.table_uid && e.round == pot.round);
         let stakes: Vec<(i64, i64)> = ids
             .iter()
             .map(|&id| (self.escrows[(id - 1) as usize].player, self.escrows[(id - 1) as usize].amount))
             .collect();
-        let plan = plan_settlement(stakes.into_iter(), winners);
+        let plan = plan_settlement(stakes.into_iter(), winners, ai);
         if plan.refund {
             let balances = self.refund(&ids)?;
             return Ok(Payout { deltas: plan.deltas, balances, commission: 0 });
@@ -1117,9 +1191,13 @@ impl Memory {
         let mut balances = Vec::new();
         for &(w, share) in plan.winners.iter().filter(|w| w.1 > 0) {
             let key = format!("win:{}:{}:{w}", pot.table_uid, pot.round);
-            if let Some(b) = self.credit(&key, "win", Some(w), share, Some(&pot.code))? {
+            if let Some(b) = self.credit(&key, ai.win_kind(), Some(w), share, Some(&pot.code))? {
                 balances.push((w, b));
             }
+        }
+        if plan.house != 0 {
+            let key = format!("house:{}:{}", pot.table_uid, pot.round);
+            self.credit(&key, "house", None, plan.house, Some(&pot.code))?;
         }
         if plan.commission > 0 {
             self.credit(

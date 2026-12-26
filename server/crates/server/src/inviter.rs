@@ -1,0 +1,427 @@
+//! AI raqib o'yinchilarni o'zi ochgan stolga chaqiradi. Ilovada bo'sh turgan odam taklif oynasini ko'radi,
+//! anchadan beri kirmaganga bot qisqa xabar yozadi. Xabarda ism doim «… AI» bo'lib turadi va uning o'zida
+//! «Yozmang» tugmasi bor.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rand::RngExt;
+use serde_json::json;
+
+use crate::bank::{unix_now, unix_secs, Bank, BankError, Store, DAY, DAY_SHIFT};
+use crate::friends::{Person, Start};
+use crate::hub::Hub;
+use crate::protocol::{ServerMsg, TableSummary};
+use crate::table::HOUSE_NAME;
+use crate::telegram::{plain_name, Callback, Lang, Telegram};
+
+/// Ilovaga kirgan odam avval o'zi qarab oladi, keyin chaqiriladi; keyingi taklif ham tez kelmaydi.
+const SETTLE: Duration = Duration::from_secs(45);
+const CALL_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Taklif oynasi ekranda 15 soniya turadi: shu orada o'sha stolga boshqa odam chaqirilmaydi, aks holda
+/// ikkinchi kelgan odam «stol to'la» degan javob oladi.
+const ROOM_HOLD: Duration = Duration::from_secs(17);
+/// Bot xabarlari faqat kunduzi (Toshkent vaqti) ketadi.
+const HOURS: std::ops::Range<u64> = 10..21;
+/// Ro'yxat bazadan soatiga bir marta olinadi: uxlab yotgan baza har daqiqada uyg'otilmaydi.
+const REFILL: Duration = Duration::from_secs(3_600);
+const BATCH: i64 = 200;
+
+/// Shuncha vaqt kirmagan odamgagina yoziladi, juda eskilarga tegilmaydi.
+const AWAY: i64 = 20 * 3_600;
+const LOST: i64 = 45 * DAY as i64;
+/// Oldingi xabardan keyin kirgan bo'lsa bir kundan so'ng, kirmagan bo'lsa uch kundan so'ng yoziladi.
+const AGAIN: i64 = DAY as i64;
+const SILENT: i64 = 3 * DAY as i64;
+/// Shuncha xabarga ham kirmagan odamga boshqa yozilmaydi (o'zi kirsa hisob boshidan).
+const MOST: i32 = 4;
+/// Botni to'xtatgan odam.
+const BLOCKED: i32 = 1_000;
+
+pub struct Inviter {
+    bank: Bank,
+    hub: Arc<Hub>,
+    telegram: Option<Arc<Telegram>>,
+    /// Ilovada bo'sh turganlar: qachondan beri va oxirgi taklif.
+    idle: Mutex<HashMap<i64, Idle>>,
+    /// Qaysi stolga oxirgi marta qachon chaqirilgan.
+    rooms: Mutex<HashMap<String, Instant>>,
+    letters: Mutex<Letters>,
+}
+
+struct Idle {
+    since: Instant,
+    called: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Letters {
+    filled: Option<Instant>,
+    queue: VecDeque<(i64, Option<String>)>,
+}
+
+/// Toshkentda hozir soat nechi.
+fn hour(now: u64) -> u64 {
+    (now + DAY_SHIFT) % DAY / 3_600
+}
+
+impl Inviter {
+    pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Inviter {
+        Inviter { bank, hub, telegram, idle: Mutex::default(), rooms: Mutex::default(), letters: Mutex::default() }
+    }
+
+    /// Ilovada bo'sh turgan bitta odamga taklif. `busy`: stolda o'tirganlar, ularga xalaqit berilmaydi.
+    pub async fn call(&self, room: &TableSummary, busy: &HashSet<i64>) -> bool {
+        self.call_after(room, busy, SETTLE).await
+    }
+
+    pub async fn call_after(&self, room: &TableSummary, busy: &HashSet<i64>, settle: Duration) -> bool {
+        let free: HashSet<i64> = self.hub.ids().into_iter().filter(|id| !busy.contains(id)).collect();
+        let ready: Vec<i64> = {
+            let mut idle = self.idle.lock().expect("qulf");
+            // Ketgan odamning oxirgi taklifi biroz eslab turiladi: qayta kirishi bilan yana chaqirilmasin.
+            idle.retain(|id, i| free.contains(id) || i.called.is_some_and(|t| t.elapsed() < CALL_EVERY));
+            free.iter()
+                .filter(|&&id| {
+                    let i = idle.entry(id).or_insert_with(|| Idle { since: Instant::now(), called: None });
+                    i.since.elapsed() >= settle && i.called.is_none_or(|t| t.elapsed() >= CALL_EVERY)
+                })
+                .copied()
+                .collect()
+        };
+        {
+            let mut rooms = self.rooms.lock().expect("qulf");
+            rooms.retain(|_, t| t.elapsed() < ROOM_HOLD);
+            if rooms.contains_key(&room.code) {
+                return false;
+            }
+        }
+        let msg = ServerMsg::FriendCall {
+            from: Person { id: crate::bank::HOUSE, name: room.host.clone(), photo: room.photo.clone() },
+            code: room.code.clone(),
+            game: room.settings.game,
+            players: room.settings.players,
+            stake: room.settings.stake,
+        };
+        for id in ready {
+            if let Some(i) = self.idle.lock().expect("qulf").get_mut(&id) {
+                i.called = Some(Instant::now());
+            }
+            // Do'stlar chaqiruvini o'chirgan odamni AI ham chaqirmaydi.
+            if matches!(self.bank.contact(id).await, Ok(Some((_, true)))) && self.hub.send(id, &msg) {
+                self.rooms.lock().expect("qulf").insert(room.code.clone(), Instant::now());
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Navbatdagi bitta odamga bot xabari (har chaqirilganda ko'pi bilan bitta).
+    pub async fn write(&self) -> bool {
+        HOURS.contains(&hour(unix_secs())) && self.write_now().await
+    }
+
+    pub async fn write_now(&self) -> bool {
+        let Some(tg) = self.telegram.as_ref() else { return false };
+        let next = {
+            let mut l = self.letters.lock().expect("qulf");
+            let stale = l.filled.is_none_or(|t| t.elapsed() >= REFILL);
+            match l.queue.pop_front() {
+                Some(p) => Some(p),
+                None if stale => {
+                    l.filled = Some(Instant::now());
+                    None
+                }
+                None => return false,
+            }
+        };
+        let Some((id, lang)) = next else {
+            match self.bank.ai_letter_list(BATCH).await {
+                Ok(list) => self.letters.lock().expect("qulf").queue.extend(list),
+                Err(e) => tracing::warn!(error = ?e, "AI xabarlari ro'yxati olinmadi"),
+            }
+            return false;
+        };
+        if self.hub.is_online(id) || !matches!(self.bank.ai_letter_claim(id).await, Ok(true)) {
+            return false;
+        }
+        let faces = self.bank.ai_faces().await.unwrap_or_default();
+        let (name, pick) = {
+            let mut rng = rand::rng();
+            let face = (!faces.is_empty()).then(|| &faces[rng.random_range(0..faces.len())]);
+            let name = face.map(|f| plain_name(&f.name, 24)).filter(|n| !n.is_empty());
+            (name.unwrap_or_else(|| HOUSE_NAME.into()), rng.random_range(0..3))
+        };
+        let lang = Lang::from_code(lang.as_deref());
+        let (text, play) = letter(lang, &name, pick);
+        let link = Start { online: true, ..Start::default() };
+        let body = json!({
+            "chat_id": id,
+            "text": text,
+            "reply_markup": {"inline_keyboard": [
+                [{"text": play, "web_app": {"url": tg.app_url(&link)}}],
+                [switch(lang, true)],
+            ]},
+        });
+        match tg.call("sendMessage", body).await {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::debug!(error = %e, "AI xabari yuborilmadi");
+                // Botni to'xtatgan yoki hech qachon START bosmagan (faqat ilovaga kirgan) odam.
+                if ["blocked", "deactivated", "chat not found", "initiate"].iter().any(|w| e.contains(w)) {
+                    let _ = self.bank.ai_letter_blocked(id).await;
+                }
+                false
+            }
+        }
+    }
+
+    /// Xabar ostidagi «Yozmang» / «Yana yozing» tugmasi.
+    pub async fn pressed(&self, cb: &Callback) {
+        let Some(tg) = self.telegram.as_ref() else { return };
+        let on = match cb.data.as_deref() {
+            Some("ai_off") => false,
+            Some("ai_on") => true,
+            _ => return,
+        };
+        let saved = self.bank.set_ai_letters(cb.from.id, on).await.is_ok();
+        let lang = Lang::from_code(cb.from.language_code.as_deref());
+        let text = match (saved, on, lang) {
+            (false, _, Lang::Uz) => "Hozir bo‘lmadi, birozdan keyin bosing",
+            (false, _, Lang::Ru) => "Не получилось, попробуйте чуть позже",
+            (false, _, Lang::En) => "That didn’t work, try again a bit later",
+            (_, false, Lang::Uz) => "Yaxshi, endi yozmayman",
+            (_, false, Lang::Ru) => "Хорошо, больше не пишу",
+            (_, false, Lang::En) => "OK, no more messages",
+            (_, true, Lang::Uz) => "Yaxshi, yana yozib turaman",
+            (_, true, Lang::Ru) => "Хорошо, буду писать",
+            (_, true, Lang::En) => "OK, I’ll write again",
+        };
+        let _ = tg.call("answerCallbackQuery", json!({"callback_query_id": cb.id, "text": text})).await;
+        if let (true, Some(m)) = (saved, cb.message.as_ref()) {
+            let play = letter(lang, "", 0).1;
+            let link = Start { online: true, ..Start::default() };
+            let body = json!({
+                "chat_id": m.chat.id,
+                "message_id": m.message_id,
+                "reply_markup": {"inline_keyboard": [
+                    [{"text": play, "web_app": {"url": tg.app_url(&link)}}],
+                    [switch(lang, on)],
+                ]},
+            });
+            let _ = tg.call("editMessageReplyMarkup", body).await;
+        }
+    }
+}
+
+fn switch(lang: Lang, on: bool) -> serde_json::Value {
+    let text = match (lang, on) {
+        (Lang::Uz, true) => "🔕 Menga yozmang",
+        (Lang::Ru, true) => "🔕 Не писать мне",
+        (Lang::En, true) => "🔕 Don’t write to me",
+        (Lang::Uz, false) => "🔔 Yana yozing",
+        (Lang::Ru, false) => "🔔 Писать снова",
+        (Lang::En, false) => "🔔 Write again",
+    };
+    json!({"text": text, "callback_data": if on { "ai_off" } else { "ai_on" }})
+}
+
+/// Xabar matni va o'yin tugmasi. `name` oxiriga «AI» shu yerda qo'shiladi.
+fn letter(lang: Lang, name: &str, pick: usize) -> (String, &'static str) {
+    let (texts, play) = match lang {
+        Lang::Uz => (
+            [
+                "Stol ochdim, raqib kutyapman! Bir qo‘l o‘ynaymizmi?\n\nKartani yaxshi eslab qolaman, yutish oson bo‘lmaydi 😎",
+                "Hali meni yutolmaganlar ko‘p 😄 Siz-chi, eplay olasizmi?\n\nBura yoki Durak, tanlang.",
+                "Kartalar aralashtirilgan, joyingiz tayyor!\n\nBitta o‘yin atigi bir necha daqiqa.",
+            ],
+            "🃏 Kirib o‘ynash",
+        ),
+        Lang::Ru => (
+            [
+                "Я открыл стол и жду соперника! Сыграем партию?\n\nКарты я запоминаю хорошо, легко не будет 😎",
+                "Многие меня ещё не обыграли 😄 А вы справитесь?\n\nБура или Дурак, выбирайте.",
+                "Карты перетасованы, место для вас готово!\n\nОдна партия займёт всего несколько минут.",
+            ],
+            "🃏 Зайти и сыграть",
+        ),
+        Lang::En => (
+            [
+                "I’ve opened a table and I’m waiting for an opponent! One game?\n\nI remember cards well, it won’t be easy 😎",
+                "Plenty of people haven’t beaten me yet 😄 Can you?\n\nBura or Durak, your choice.",
+                "The cards are shuffled and your seat is ready!\n\nOne game takes just a few minutes.",
+            ],
+            "🃏 Come and play",
+        ),
+    };
+    (format!("🃏 {name} AI: {}", texts[pick % 3]), play)
+}
+
+/// Xotiradagi daftar uchun: kimga qachon yozilgan.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MemLetter {
+    off: bool,
+    at: Option<i64>,
+    n: i32,
+}
+
+impl MemLetter {
+    fn due(&self, seen: i64, now: i64) -> bool {
+        let away = now - seen;
+        let gap = match self.at {
+            None => true,
+            Some(at) if seen > at => now - at > AGAIN,
+            Some(at) => now - at > SILENT && self.n < MOST,
+        };
+        !self.off && (AWAY..LOST).contains(&away) && gap
+    }
+}
+
+/// Kimga yozsa bo'ladi (`MemLetter::due` ning bazadagi ko'rinishi).
+macro_rules! due {
+    () => {
+        "p.id > 0 and p.calls and p.ai_letters
+    and p.last_seen < now() - make_interval(secs => $1) and p.last_seen > now() - make_interval(secs => $2)
+    and (p.ai_letter_at is null
+         or (p.last_seen > p.ai_letter_at and p.ai_letter_at < now() - make_interval(secs => $3))
+         or (p.last_seen <= p.ai_letter_at and p.ai_letter_at < now() - make_interval(secs => $4)
+             and p.ai_letter_n < $5))"
+    };
+}
+
+impl Bank {
+    /// Sinov uchun (faqat xotiradagi daftar): odam oxirgi marta shuncha soniya oldin kirgan.
+    #[doc(hidden)]
+    pub fn age_player(&self, id: i64, seconds: i64) {
+        if let Store::Memory(m) = &self.store {
+            if let Some(p) = m.lock().expect("qulf").players.get_mut(&id) {
+                p.seen = unix_now() - seconds;
+            }
+        }
+    }
+
+    /// Bugun yozsa bo'ladigan odamlar, tillari bilan.
+    pub async fn ai_letter_list(&self, limit: i64) -> Result<Vec<(i64, Option<String>)>, BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let m = m.lock().expect("qulf");
+                let now = unix_now();
+                let due = |id: &i64, seen: i64| {
+                    *id > 0
+                        && !m.friends.no_calls.contains(id)
+                        && m.letters.get(id).copied().unwrap_or_default().due(seen, now)
+                };
+                let list = m.players.iter().filter(|(id, p)| due(id, p.seen));
+                Ok(list.map(|(id, p)| (*id, p.lang.clone())).take(limit as usize).collect())
+            }
+            Store::Pg(pool) => {
+                let sql =
+                    concat!("select p.id, p.lang from players p where ", due!(), " order by p.last_seen desc limit $6");
+                Ok(sqlx::query_as(sql)
+                    .bind(AWAY as f64)
+                    .bind(LOST as f64)
+                    .bind(AGAIN as f64)
+                    .bind(SILENT as f64)
+                    .bind(MOST)
+                    .bind(limit)
+                    .fetch_all(pool)
+                    .await?)
+            }
+        }
+    }
+
+    /// Xabar yuborishdan oldin belgilab qo'yiladi: bir odamga ikki marta ketmaydi. `false`: endi kerak emas.
+    pub async fn ai_letter_claim(&self, id: i64) -> Result<bool, BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let mut m = m.lock().expect("qulf");
+                let now = unix_now();
+                let Some(seen) = m.players.get(&id).map(|p| p.seen) else { return Ok(false) };
+                let l = m.letters.entry(id).or_default();
+                if !l.due(seen, now) {
+                    return Ok(false);
+                }
+                l.n = if l.at.is_none_or(|at| seen > at) { 1 } else { l.n + 1 };
+                l.at = Some(now);
+                Ok(true)
+            }
+            Store::Pg(pool) => {
+                let sql = concat!(
+                    "update players p set ai_letter_at = now(),
+                        ai_letter_n = case when p.ai_letter_at is null or p.last_seen > p.ai_letter_at then 1
+                                           else p.ai_letter_n + 1 end
+                     where p.id = $6 and ",
+                    due!()
+                );
+                let done = sqlx::query(sql)
+                    .bind(AWAY as f64)
+                    .bind(LOST as f64)
+                    .bind(AGAIN as f64)
+                    .bind(SILENT as f64)
+                    .bind(MOST)
+                    .bind(id)
+                    .execute(pool)
+                    .await?;
+                Ok(done.rows_affected() > 0)
+            }
+        }
+    }
+
+    /// Odam botni to'xtatgan: o'zi qayta kirmaguncha yozilmaydi.
+    pub async fn ai_letter_blocked(&self, id: i64) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").letters.entry(id).or_default().n = BLOCKED,
+            Store::Pg(pool) => {
+                sqlx::query("update players set ai_letter_n = $2 where id = $1")
+                    .bind(id)
+                    .bind(BLOCKED)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Odamning o'zi AI xabarlarini o'chirdi yoki yoqdi.
+    pub async fn set_ai_letters(&self, id: i64, on: bool) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").letters.entry(id).or_default().off = !on,
+            Store::Pg(pool) => {
+                sqlx::query("update players set ai_letters = $2 where id = $1").bind(id).bind(on).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters_never_pester() {
+        let now = 1_000 * DAY as i64;
+        let day = DAY as i64;
+        let l = |at: Option<i64>, n| MemLetter { off: false, at, n };
+        assert!(l(None, 0).due(now - day, now));
+        assert!(!l(None, 0).due(now - 3_600, now), "bugun kirgan");
+        assert!(!l(None, 0).due(now - 60 * day, now), "juda eski");
+        assert!(!l(Some(now - day / 2), 1).due(now - day, now), "kuniga bittadan ko'p emas");
+        assert!(!l(Some(now - 2 * day), 1).due(now - 5 * day, now), "javob bermagan: uch kun kutiladi");
+        assert!(l(Some(now - 4 * day), 1).due(now - 5 * day, now));
+        assert!(!l(Some(now - 4 * day), MOST).due(now - 30 * day, now), "to'rttasiga ham kirmadi");
+        assert!(l(Some(now - 4 * day), BLOCKED).due(now - 2 * day, now), "o'zi qaytib kirgan");
+        assert!(!MemLetter { off: true, at: None, n: 0 }.due(now - day, now));
+    }
+
+    #[test]
+    fn letters_say_who_writes() {
+        for lang in [Lang::Uz, Lang::Ru, Lang::En] {
+            for pick in 0..3 {
+                assert!(letter(lang, "Sardor", pick).0.starts_with("🃏 Sardor AI: "));
+            }
+        }
+        assert_eq!((hour(0), hour(19 * 3_600)), (5, 0));
+    }
+}

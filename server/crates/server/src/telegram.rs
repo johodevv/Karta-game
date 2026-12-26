@@ -65,6 +65,17 @@ pub struct Update {
     pub message: Option<Message>,
     /// Guruhga kirdi yoki chiqdi (bot admin bo'lgan joylardan keladi).
     pub chat_member: Option<MemberChange>,
+    /// Xabar ostidagi tugma bosildi.
+    #[serde(default)]
+    pub callback_query: Option<Callback>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Callback {
+    pub id: String,
+    pub from: User,
+    pub message: Option<Message>,
+    pub data: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -723,6 +734,7 @@ impl Telegram {
         q.extend(link.inviter.map(|id| format!("ref={id}")));
         q.extend(link.friends.then(|| "go=friends".to_string()));
         q.extend(link.battle.then(|| "go=viloyat".to_string()));
+        q.extend(link.online.then(|| "go=onlayn".to_string()));
         q.extend(build_tag().map(|v| format!("v={v}")));
         if q.is_empty() {
             format!("{base}/")
@@ -865,7 +877,7 @@ impl Telegram {
             json!({
                 "url": format!("{base}/telegram/webhook"),
                 "secret_token": self.secret,
-                "allowed_updates": ["message", "chat_member"],
+                "allowed_updates": ["message", "chat_member", "callback_query"],
                 "max_connections": 20,
             }),
         )
@@ -1497,7 +1509,7 @@ mod tests {
 
     #[test]
     fn empty_updates_are_ignored() {
-        assert_eq!(reply_for(&Update { message: None, chat_member: None }, None), None);
+        assert_eq!(reply_for(&Update { message: None, chat_member: None, callback_query: None }, None), None);
         let r = reply_for(&update("private", Some("uz"), "salom"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.text, "O‘yinni ochish uchun tugmani bosing.");
         assert!(reply_for(&update("private", Some("ru"), "/help"), Some("Kartaxona_bot"))

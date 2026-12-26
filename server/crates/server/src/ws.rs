@@ -285,6 +285,9 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
         stats,
         admins: app.bank.admins(&app.owners).await?,
         channels: app.bank.channels().await?,
+        ai_wait_s: app.registry.ai_wait().as_secs(),
+        ai_rooms: app.registry.ai_rooms(),
+        ai_calls: app.registry.ai_calls(),
     })
 }
 
@@ -582,6 +585,41 @@ async fn handle(
             conn.send(&ServerMsg::Gifted { player, amount, balance });
             Ok(())
         }
+        ClientMsg::AdminAiWait { seconds } => {
+            let r = need_role(app, pid, true).await?;
+            if seconds != 0 && !(5..=600).contains(&seconds) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "5 dan 600 soniyagacha, yoki 0"));
+            }
+            app.bank.set_ai_wait(seconds).await?;
+            app.registry.set_ai_wait(Duration::from_secs(seconds));
+            tracing::info!(by = pid, seconds, "AI kirish vaqti o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiRooms { on } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.set_ai_rooms(on).await?;
+            app.registry.set_ai_rooms(on);
+            app.registry.tend_rooms().await;
+            tracing::info!(by = pid, on, "AI o'zi stol ochishi o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiCalls { on } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.set_ai_calls(on).await?;
+            app.registry.set_ai_calls(on);
+            tracing::info!(by = pid, on, "AI chaqiruvlari o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiFace { on } => {
+            let r = need_role(app, pid, false).await?;
+            app.bank.set_ai_face(pid, on).await?;
+            tracing::info!(player = pid, on, "AI raqib shu admin nomidan");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
         ClientMsg::AdminAdd { player } => {
             let r = need_role(app, pid, true).await?;
             app.bank.add_admin(player, pid).await.map_err(|e| match e {
@@ -801,6 +839,10 @@ async fn handle(
         ClientMsg::Ready { code } => {
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Ready { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
+        }
+        ClientMsg::AllowAi { code, on } => {
+            let tx = table(joined, &code)?;
+            tx.send(TableCmd::AllowAi { conn_id: conn.id, player_id: pid, on }).await.map_err(|_| closed())
         }
         ClientMsg::MoveSeat { code, seat } => {
             let tx = table(joined, &code)?;
