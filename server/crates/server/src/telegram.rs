@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::admin::NewChannel;
+use crate::battle::{prize_lines, BattleNow};
 use crate::friends::{gold_dots, parse_start, Start, WeekTop, GOLD_DAILY, GOLD_DAYS, GOLD_EVERY, REF_GOAL, REF_REWARD};
 
 #[derive(Clone)]
@@ -238,7 +239,8 @@ fn welcome_one(chat_id: i64, user: &User) -> Welcome {
 
 /// Kelgan xabarga javob. Shaxsiy chatda har xabarga, guruhda faqat botga
 /// qaratilgan xabarga ([`addressed_in_group`]). `bot` — botning `@` siz nomi.
-pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
+/// `battle` — jang ketyaptimi: ketayotgan bo'lsa salomda sovrinlari bilan aytiladi.
+pub fn reply_for(update: &Update, bot: Option<&str>, battle: BattleNow) -> Option<Reply> {
     let msg = update.message.as_ref()?;
     let text = msg.text.as_deref().unwrap_or("");
     let group = match msg.chat.kind.as_str() {
@@ -263,7 +265,10 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
         Lang::Ru => "🃏 Играть",
         Lang::En => "🃏 Play",
     };
-    let link = if cmd == "/start" { parse_start(arg) } else { Start::default() };
+    let mut link = if cmd == "/start" { parse_start(arg) } else { Start::default() };
+    // Jang tugagan: eski postlardagi `viloyat` havolasi oddiy salom beradi.
+    link.battle &= battle != BattleNow::Off;
+    let jang = battle_lines(lang, battle);
     let (text, button) = match cmd {
         "/start" => match (&link.join, &link.tour, link.inviter) {
             (Some(code), _, _) => (
@@ -291,38 +296,48 @@ pub fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
                     "🏆 Open the tournament",
                 ),
             },
-            (None, None, _) if link.battle => match lang {
-                Lang::Uz => (
-                    "⚔️ Viloyatlar jangi!\n\nViloyatingizni tanlang: Bura yoki Durakda har g‘alabangiz unga ochko beradi. G‘olib viloyat o‘yinchilari sovrin oladi.".to_string(),
-                    "⚔️ Jangga kirish",
-                ),
-                Lang::Ru => (
-                    "⚔️ Битва областей!\n\nВыберите свою область: каждая победа в Буре или Дураке даёт ей очко. Игроки области-победителя получат призы.".to_string(),
-                    "⚔️ В бой",
-                ),
-                Lang::En => (
-                    "⚔️ Battle of regions!\n\nPick your region: every win in Bura or Durak gives it a point. Players of the winning region get prizes.".to_string(),
-                    "⚔️ Join the battle",
-                ),
-            },
-            (None, None, Some(_)) => (friend_text(lang, &name), play),
-            (None, None, None) => (
-                match lang {
-                    Lang::Uz => format!(
-                        "Salom{}! KartaXona’ga xush kelibsiz.\n\nBura va Durak shu yerda, Telegram ichida. Bot bilan mashq qiling yoki do‘stlaringizni stolga chaqiring.",
-                        comma(&name)
+            (None, None, _) if link.battle => {
+                let (general, pick, button) = match lang {
+                    Lang::Uz => (
+                        "⚔️ Viloyatlar jangi!\n\nBura yoki Durakda odam bilan o‘ynab yutsangiz, viloyatingizga 1 ochko. G‘olib viloyat o‘yinchilari sovrin oladi.",
+                        "👇 Viloyatingizni tanlang",
+                        "⚔️ Jangga kirish",
                     ),
-                    Lang::Ru => format!(
-                        "Привет{}! Добро пожаловать в KartaXona.\n\nБура и Дурак прямо в Telegram. Тренируйтесь с ботом или зовите друзей за стол.",
-                        comma(&name)
+                    Lang::Ru => (
+                        "⚔️ Битва областей!\n\nПобеда над человеком в Буре или Дураке даёт вашей области 1 очко. Игроки области-победителя получат призы.",
+                        "👇 Выберите свою область",
+                        "⚔️ В бой",
                     ),
-                    Lang::En => format!(
-                        "Hi{}! Welcome to KartaXona.\n\nBura and Durak right inside Telegram. Practise with a bot or invite friends to your table.",
-                        comma(&name)
+                    Lang::En => (
+                        "⚔️ Battle of regions!\n\nBeat a real player at Bura or Durak and your region gets 1 point. Players of the winning region get prizes.",
+                        "👇 Pick your region",
+                        "⚔️ Join the battle",
                     ),
-                },
-                play,
-            ),
+                };
+                // Baza kechiksa sovrinlari yozilmagan umumiy matn ketadi.
+                (format!("{}\n\n{pick}", jang.as_deref().unwrap_or(general)), button)
+            }
+            (None, None, Some(_)) => {
+                let hi = friend_text(lang, &name);
+                (jang.map_or_else(|| hi.clone(), |m| format!("{hi}\n\n{m}")), play)
+            }
+            (None, None, None) => {
+                let (hi, about) = match lang {
+                    Lang::Uz => (
+                        format!("Salom{}! KartaXona’ga xush kelibsiz.", comma(&name)),
+                        "Bura va Durak shu yerda, Telegram ichida. Bot bilan mashq qiling yoki do‘stlaringizni stolga chaqiring.",
+                    ),
+                    Lang::Ru => (
+                        format!("Привет{}! Добро пожаловать в KartaXona.", comma(&name)),
+                        "Бура и Дурак прямо в Telegram. Тренируйтесь с ботом или зовите друзей за стол.",
+                    ),
+                    Lang::En => (
+                        format!("Hi{}! Welcome to KartaXona.", comma(&name)),
+                        "Bura and Durak right inside Telegram. Practise with a bot or invite friends to your table.",
+                    ),
+                };
+                (format!("{hi}\n\n{}", jang.as_deref().unwrap_or(about)), play)
+            }
         },
         "/rules" => (rules_text(lang), play),
         "/help" => (
@@ -373,6 +388,13 @@ pub fn wants_start(update: &Update) -> Option<TopAsk> {
         from: from.id,
         lang: Lang::from_code(from.language_code.as_deref()),
         reply_to: None,
+    })
+}
+
+/// Shaxsiy chatdagi har qanday `/start` (havolali ham): salomda jang ham aytiladi.
+pub fn greets(update: &Update) -> bool {
+    update.message.as_ref().is_some_and(|m| {
+        m.chat.kind == "private" && first_word(m.text.as_deref().unwrap_or("")).0.eq_ignore_ascii_case("/start")
     })
 }
 
@@ -505,6 +527,29 @@ fn friend_text(lang: Lang, name: &str) -> String {
              🎁 {gift} coins for joining\n🤝 Play {REF_GOAL} games and you both get {both} coins"
         ),
     }
+}
+
+/// Salomdagi jang qismi: ochko qanday olinadi, sovrin va qolgan vaqt. Jang ketmayotgan bo'lsa `None`.
+fn battle_lines(lang: Lang, battle: BattleNow) -> Option<String> {
+    let BattleNow::On { days, top_prize, all_prize } = battle else { return None };
+    let prizes = prize_lines(lang, top_prize, all_prize);
+    Some(match lang {
+        Lang::Uz => format!(
+            "⚔️ Viloyatlar jangi!\n\
+             Bura yoki Durakda odam bilan o‘ynab yutsangiz, viloyatingizga 1 ochko.\n\n{prizes}\n\
+             ⏳ {days} kun qoldi. Tanga faqat o‘yin uchun."
+        ),
+        Lang::Ru => format!(
+            "⚔️ Битва областей!\n\
+             Победа над человеком в Буре или Дураке даёт вашей области 1 очко.\n\n{prizes}\n\
+             ⏳ Осталось дней: {days}. Монеты только для игры."
+        ),
+        Lang::En => format!(
+            "⚔️ Battle of regions!\n\
+             Beat a real player at Bura or Durak and your region gets 1 point.\n\n{prizes}\n\
+             ⏳ Days left: {days}. Coins are for the game only."
+        ),
+    })
 }
 
 /// To'liq qoidalar (Mini App'dagi «Qoidalar» bilan bir xil matn).
@@ -828,9 +873,9 @@ impl Telegram {
     }
 
     /// `/start` javobi: salom, o'yin tugmasi va do'st taklifi (hisobi jonli, bir bosishda ulashiladi).
-    pub async fn send_start(&self, update: &Update, ask: &TopAsk, count: i64, days: u64) {
+    pub async fn send_start(&self, update: &Update, ask: &TopAsk, count: i64, days: u64, battle: BattleNow) {
         let bot = self.username();
-        let Some(reply) = reply_for(update, bot.as_deref()) else { return };
+        let Some(reply) = reply_for(update, bot.as_deref(), battle) else { return };
         let (invite, call) = match ask.lang {
             Lang::Uz => (
                 "👥 Do‘stni chaqirish",
@@ -856,7 +901,7 @@ impl Telegram {
         }
     }
 
-    pub async fn handle(&self, update: Update) {
+    pub async fn handle(&self, update: Update, battle: BattleNow) {
         let bot = self.username();
         if let Some((chat, id)) = service_message(&update) {
             // Bot admin bo'lmasa o'chira olmaydi: yozuv qoladi, xato emas.
@@ -869,7 +914,7 @@ impl Telegram {
             }
             return;
         }
-        if let Some(reply) = reply_for(&update, bot.as_deref()) {
+        if let Some(reply) = reply_for(&update, bot.as_deref(), battle) {
             self.send_reply(reply, false).await;
         }
     }
@@ -1104,6 +1149,11 @@ fn build_tag() -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Jang haqida gap bo'lmagan sinovlar uchun.
+    fn reply_for(update: &Update, bot: Option<&str>) -> Option<Reply> {
+        super::reply_for(update, bot, BattleNow::Unknown)
+    }
+
     fn update(chat: &str, lang: Option<&str>, text: &str) -> Update {
         serde_json::from_value(json!({
             "update_id": 1,
@@ -1146,6 +1196,45 @@ mod tests {
         assert!(r.text.contains("турнир"));
         let r = reply_for(&update("private", Some("uz"), "/start tour_x"), Some("Kartaxona_bot")).unwrap();
         assert_eq!(r.link.tour, None);
+    }
+
+    /// Jang ketayotganda har qanday salomda jang, sovrin va qolgan vaqt bor; tugagan bo'lsa jang tilga olinmaydi.
+    #[test]
+    fn greetings_tell_about_the_running_battle() {
+        let on = BattleNow::On { days: 15, top_prize: 1_000_000, all_prize: 100_000 };
+        let hi = |lang, text, b| super::reply_for(&update("private", Some(lang), text), None, b).unwrap();
+        for (lang, title, left) in [
+            ("uz", "⚔️ Viloyatlar jangi!", "15 kun qoldi"),
+            ("ru", "⚔️ Битва областей!", "Осталось дней: 15"),
+            ("en", "⚔️ Battle of regions!", "Days left: 15"),
+        ] {
+            for start in ["/start", "/start ref_77", "/start viloyat", "/start viloyat_77"] {
+                let text = hi(lang, start, on).text;
+                for part in [title, left, "1 000 000", "100 000", "TOP 5", "10"]
+                    .map(|p| p.replace("TOP", if lang == "ru" { "ТОП" } else { "TOP" }))
+                {
+                    assert!(text.contains(&part), "{lang} {start}: {part}\n{text}");
+                }
+            }
+        }
+        // Tugmalar o'zgarmaydi: taklif qilgan odam ham, jang ekrani ham saqlanadi.
+        assert_eq!(hi("uz", "/start ref_77", on).link, Start { inviter: Some(77), ..Start::default() });
+        assert!(hi("uz", "/start viloyat_77", on).link.battle);
+        // Tangasiz jang: oltin a'zolik aytiladi.
+        let free = hi("uz", "/start", BattleNow::On { days: 1, top_prize: 0, all_prize: 0 }).text;
+        assert!(
+            free.contains("30 kun Oltin a’zolik") && free.contains("7 kun Oltin a’zolik") && !free.contains("tangadan"),
+            "{free}"
+        );
+        // Boshqa javoblarda jang yo'q.
+        for text in ["/help", "salom", "/start join_AB23CD", "/start tour_abcd2345", "/start help"] {
+            assert!(!hi("uz", text, on).text.contains("jangi"), "{text}");
+        }
+        // Jang tugagan: eski postdagi havola oddiy salom beradi va bosh sahifani ochadi.
+        for (old, now) in [("/start viloyat", "/start"), ("/start viloyat_77", "/start ref_77")] {
+            assert_eq!(hi("uz", old, BattleNow::Off), hi("uz", now, BattleNow::Unknown), "{old}");
+        }
+        assert!(hi("uz", "/start viloyat", BattleNow::Unknown).text.starts_with("⚔️ Viloyatlar jangi!"));
     }
 
     /// Reklama havolasi faqat hisob uchun: javob oddiy salom bo'lib qoladi.

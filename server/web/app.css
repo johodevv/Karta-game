@@ -545,18 +545,20 @@ html.short .standings .st { gap: 7px; padding: 5px 8px 5px 6px; }
 .bt-prize { left: 0; bottom: 0; display: flex; flex-direction: column; gap: 5px; }
 .bt-prize > div { align-self: flex-start; display: flex; align-items: center; gap: 7px; padding: 4px 9px; border-radius: 11px; background: #1b100ad9; border: 1px solid var(--line); font-size: 14px; }
 .bt-prize b { font: 700 12.5px/1.2 var(--sans); color: var(--gold); } .bt-prize .bk { width: 24px; height: 35px; border-radius: 3px; background: center / cover; box-shadow: 0 1px 4px #000a; transform: rotate(7deg); }
+.bt-prize small { align-self: flex-start; padding: 0 2px; font: 700 11.5px/1 var(--sans); color: #ffe7a0; text-shadow: 0 1px 3px #000, 0 0 2px #000; } html.low .bt-prize small { font-size: 10px; }
 /* tanlash: ro'yxat va xaritadan */
-.bt-h { flex: none; padding: 9px 11px 0; text-align: center; } .bt-h b { display: block; font: 700 17px/1.2 var(--serif); color: var(--gold); } .bt-h small { font-size: 12px; color: var(--soft); }
+.bt-h { flex: none; padding: 9px 11px 0; text-align: center; } .bt-h b { display: block; font: 700 17px/1.2 var(--serif); color: var(--gold); } .bt-h small { display: block; font-size: 12px; line-height: 1.3; text-wrap: balance; color: var(--soft); }
 .rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .rgrid button { min-width: 0; min-height: 42px; display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 6px; border-radius: 12px; text-align: left; background: var(--cell); border: 1.5px solid var(--line2); }
-.rgrid button b { font-size: 14px; font-weight: 600; line-height: 1.2; } .rgrid button.on { border-color: #4ade80; background: #22c55e30; }
+.rgrid button b { font-size: 14px; font-weight: 600; line-height: 1.2; white-space: normal; overflow: visible; } .rgrid .fitc i { display: block; font-size: min(1em, max(8.5px, 100cqi / var(--em, 1), min(12px, 100cqi / var(--ep, 1)))); line-height: 1.12; } .rgrid button.on { border-color: #4ade80; background: #22c55e30; }
 .sheet .rgrid { grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); }
 .bt-ask > .btn.ghost { flex: 0 1 130px; }
 .rgr.cur:not(.self) { border-color: #ffffff80; } .rgr { min-height: 42px; }
 .bt-line { display: flex; align-items: center; gap: 8px; flex: none; font: 700 11px/1 var(--sans); color: var(--gold); } .bt-line::before, .bt-line::after { content: ""; flex: 1; height: 1px; background: #ffc93c80; }
 .bt .mybest b { font-family: var(--sans); } .bt .mybest small { display: block; line-height: 1.25; } .bt .mybest .pbar { margin-top: 5px; } .bt .mybest .rg-i { width: 34px; height: 34px; }
 .btn .rg-i { width: 25px; height: 25px; }
-html.low .bt-sub, html.low .bt-call span { display: none; } html.low .bt-call { flex: 0 0 62px; padding: 0; }
+.bt > .head { gap: 7px; } html.low .bt > .head h2 { font-size: 16px; }
+html.low .bt-h b, html.low .sheet .bt-sub, html.low .bt-call span { display: none; } html.low .bt-h small { font-size: 11.5px; } /* sarlavhani pastdagi tugma ham aytadi */ html.low .bt-call { flex: 0 0 62px; padding: 0; }
 html.low .rgrid { gap: 5px; } html.low .rgrid button { min-height: 35px; gap: 5px; padding: 2px 6px 2px 4px; } html.low .rgrid .rg-i { width: 22px; height: 22px; } html.low .rgrid button b { font-size: 13px; }
 html.low .sheet .rgrid { grid-template-columns: repeat(4, 1fr); }
 html.low .bt-info { padding: 3px 8px 3px 5px; gap: 6px; } html.low .bt-info .rg-i { width: 27px; height: 27px; } html.low .bt-info b { font-size: 13px; } html.low .bt-info small { font-size: 11px; line-height: 1.2; }

@@ -249,9 +249,10 @@ async fn wallet_later(app: Arc<AppState>, s: Session, conn: Conn) {
 }
 
 /// Jang ketayotgan (yoki hozirgina tugagan) bo'lsa bosh sahifada ko'rinadi. Kirishni kutdirmaydi.
+/// Jang yo'qligi ham aytiladi: yangi odamni kutib olish oynasi shu javobni kutadi.
 async fn show_battle(app: Arc<AppState>, conn: Conn) {
-    if let Ok(Some(view)) = app.social.battles.view(conn.player_id).await {
-        conn.send(&ServerMsg::Battle { battle: Some(Box::new(view)) });
+    if let Ok(msg) = battle_msg(&app, conn.player_id).await {
+        conn.send(&msg);
     }
 }
 

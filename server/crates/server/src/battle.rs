@@ -103,6 +103,21 @@ fn battle_from(r: BattleRow) -> Battle {
     Battle { id: r.0, starts_at: r.1, ends_at: r.2, top_prize: r.3, all_prize: r.4, closed_at: r.5, winner: r.6 }
 }
 
+/// Hozir jang ketyaptimi: bot salomiga shu yoziladi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BattleNow {
+    /// Baza hali javob bermadi.
+    #[default]
+    Unknown,
+    Off,
+    /// Qolgan kun va g'olib viloyatga beriladigan tangalar.
+    On {
+        days: i64,
+        top_prize: i64,
+        all_prize: i64,
+    },
+}
+
 impl Battle {
     pub fn running(&self, now: i64) -> bool {
         self.closed_at.is_none() && now < self.ends_at
@@ -732,9 +747,18 @@ impl Battles {
         Ok(b)
     }
 
-    /// Hozir ketayotgan jang bormi.
-    pub async fn is_on(&self) -> bool {
-        matches!(self.latest().await, Ok(Some(b)) if b.running(unix_now()))
+    /// Bot salomi uchun jang holati.
+    pub async fn now(&self) -> BattleNow {
+        let now = unix_now();
+        match self.latest().await {
+            Ok(Some(b)) if b.running(now) => BattleNow::On {
+                days: (b.ends_at - now + 86_399) / 86_400,
+                top_prize: b.top_prize,
+                all_prize: b.all_prize,
+            },
+            Ok(_) => BattleNow::Off,
+            Err(_) => BattleNow::Unknown,
+        }
     }
 
     /// Jang ekrani. Jang yo'q (yoki natijasi eskirgan) bo'lsa `None`.
@@ -929,6 +953,33 @@ pub async fn worker(battles: Arc<Battles>) {
     }
 }
 
+/// G'olib viloyat sovrinlari. Tangasiz boshlangan jangda oltin a'zolik aytiladi.
+pub fn prize_lines(lang: Lang, top_prize: i64, all_prize: i64) -> String {
+    let prize = |coins: i64, gold: i32| match lang {
+        Lang::Uz if coins > 0 => format!("{} tangadan", thousands(coins)),
+        Lang::Uz => format!("{gold} kun Oltin a’zolik"),
+        Lang::Ru if coins > 0 => format!("по {} монет", thousands(coins)),
+        Lang::Ru => format!("золотой статус, дней: {gold}"),
+        Lang::En if coins > 0 => format!("{} coins each", thousands(coins)),
+        Lang::En => format!("{gold} days of Gold membership"),
+    };
+    let (top, rest) = (prize(top_prize, GOLD_TOP), prize(all_prize, GOLD_ALL));
+    match lang {
+        Lang::Uz => format!(
+            "G‘olib viloyatga sovrin:\n\
+             🏆 TOP {TOP_N} (kamida {MIN_WINS} g‘alaba): {top}\n🪙 G‘alabasi bor qolganlarga: {rest}"
+        ),
+        Lang::Ru => format!(
+            "Призы победившей области:\n\
+             🏆 ТОП {TOP_N} (от {MIN_WINS} побед): {top}\n🪙 Остальным с победами: {rest}"
+        ),
+        Lang::En => format!(
+            "Prizes for the winning region:\n\
+             🏆 TOP {TOP_N} ({MIN_WINS}+ wins): {top}\n🪙 Others with a win: {rest}"
+        ),
+    }
+}
+
 /// `/viloyat` javobi.
 pub fn battle_text(lang: Lang, view: Option<&BattleView>) -> String {
     let Some(v) = view else {
@@ -968,6 +1019,7 @@ pub fn battle_text(lang: Lang, view: Option<&BattleView>) -> String {
         return out;
     }
     let days = (v.ends_in_s + 86_399) / 86_400;
+    out.push_str(&format!("\n{}\n", prize_lines(lang, v.top_prize, v.all_prize)));
     out.push_str(&match lang {
         Lang::Uz => format!("\n⏳ {days} kun qoldi"),
         Lang::Ru => format!("\n⏳ Осталось дней: {days}"),
@@ -977,9 +1029,9 @@ pub fn battle_text(lang: Lang, view: Option<&BattleView>) -> String {
         (Lang::Uz, Some(m)) => format!("\n👤 Siz: {}, {} ta g‘alaba", name(&m.region), m.wins),
         (Lang::Ru, Some(m)) => format!("\n👤 Вы: {}, побед: {}", name(&m.region), m.wins),
         (Lang::En, Some(m)) => format!("\n👤 You: {}, wins: {}", name(&m.region), m.wins),
-        (Lang::Uz, None) => "\n👤 Viloyatingizni tanlang: har g‘alabangiz unga ochko beradi!".into(),
-        (Lang::Ru, None) => "\n👤 Выберите свою область: каждая победа даёт ей очко!".into(),
-        (Lang::En, None) => "\n👤 Pick your region: every win gives it a point!".into(),
+        (Lang::Uz, None) => "\n👤 Viloyatingizni tanlang: odamni yutsangiz, unga 1 ochko!".into(),
+        (Lang::Ru, None) => "\n👤 Выберите свою область: победа над человеком даёт ей 1 очко!".into(),
+        (Lang::En, None) => "\n👤 Pick your region: beat a real player and it gets 1 point!".into(),
     });
     out
 }
@@ -1048,9 +1100,11 @@ mod tests {
         let t = battle_text(Lang::Uz, Some(&v));
         assert!(t.contains("🥇 Samarqand — 12") && !t.contains("Buxoro"), "{t}");
         assert!(t.contains("4 kun qoldi") && t.contains("Siz: Samarqand, 4 ta"), "{t}");
+        assert!(t.contains("TOP 5 (kamida 10 g‘alaba): 100 tangadan") && t.contains("qolganlarga: 10 tangadan"), "{t}");
         v.finished = true;
         v.winner = Some("samarqand".into());
-        assert!(battle_text(Lang::Ru, Some(&v)).contains("победа: Самарканд"));
+        let t = battle_text(Lang::Ru, Some(&v));
+        assert!(t.contains("победа: Самарканд") && !t.contains("Призы"), "{t}");
         assert!(battle_text(Lang::En, None).contains("no battle"));
     }
 }

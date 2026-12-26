@@ -557,8 +557,8 @@
   function go(screen) {
     S.screen = screen;
     S.modal = null;
-    if (screen === "battle") { S.btAt = Date.now(); S.btSel = null; }
-    askRegion();
+    if (screen === "battle") { btSeen = true; S.btAt = Date.now(); S.btSel = lastRegion(); }
+    if (askRegion()) return;
     refresh();
     render();
   }
@@ -595,14 +595,15 @@
         // Birinchi marta kirgan: kim chaqirgani va qaysi o'yin (taklif havolasida darhol stol ochiladi,
         // jang havolasida esa avval viloyat tanlanadi).
         const hello = m.new && !join && !tour;
-        S.fresh = !!(hello && battle);
+        S.fresh = S.fresh || !!hello;
         if (tour) openTour(tour);
         else if (battle) go("battle");
         else if (first && (query.get("go") === "friends" || startParam() === "friends")) go("friends");
         else refresh();
-        if (hello && !battle) S.modal = { kind: "hello" };
+        // Jang bor-yo'qligi keyingi xabarda keladi; kelmay qolsa ham yangi odam kutib olinadi.
+        if (S.fresh) setTimeout(() => { askRegion(true); render(); }, 2500);
         // Kirishni kutib turgan tugmalar. Uzoq kutilgani bajarilmaydi: odam allaqachon boshqa ishda.
-        S.opening = 0;
+        S.opening = outbox.some((x) => x.msg.type === "create_table" && Date.now() - x.at < 10000) ? Date.now() : 0;
         if (first) setTimeout(checkIcon, 2500);
         outbox.splice(0).forEach((x) => { if (Date.now() - x.at < 10000) send(x.msg); });
         render();
@@ -685,7 +686,7 @@
         sfx("coin");
         render();
         break;
-      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); askRegion(); render(); break;
+      case "shop": S.shop = m.items || []; S.profile = m.profile; applySkins(); render(); break;
       case "profile": S.profile = m.profile; applySkins(); render(); break;
       case "xp":
         S.profile = Object.assign({}, S.profile || {}, m.gain.profile);
@@ -1013,6 +1014,7 @@
       S.pendingJoin = null;
       S.afterOpen = null;
       if (!silent && !(m.code === "not_member" && S.modal && S.modal.kind === "mustjoin")) toast(errText(m), true);
+      askRegion(); // stol topilmadi: bosh sahifada qolgan odamdan viloyati so'raladi
       render();
       return;
     }
@@ -1211,6 +1213,7 @@
       S.bubbles = {};
       S.called = {};
       S.opening = 0;
+      S.fresh = false; // o'ynashni boshladi: kutib olish oynasi endi kerak emas
       S.taught = 0;
       if (S.modal && S.modal.kind !== "tourmatch") S.modal = null;
       hideBanner();
@@ -1328,7 +1331,7 @@
   let ruler = null;
   // Shrift ism chizilgandan keyin yetib kelsa eni boshqacha chiqadi: qayta o'lchanadi (yozuv kesilib qolmasin).
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { ems.clear(); render(); });
-  const sized = (name) => {
+  const emOf = (name) => {
     if (!ems.has(name)) {
       if (!ruler) {
         ruler = document.createElement("canvas").getContext("2d");
@@ -1336,8 +1339,9 @@
       }
       ems.set(name, Math.max(1, ruler.measureText(name).width / 100 + 0.05).toFixed(2));
     }
-    return ` style="--em:${ems.get(name)}"`;
+    return ems.get(name);
   };
+  const sized = (name) => ` style="--em:${emOf(name)}"`;
   // Ro'yxat qatoridagi ism: kichik ekranda faqat birinchi so'z, baribir sig'masa harfi kichrayadi.
   const rowName = (name, max) => {
     const n = nick(name, KXV.w() < 700 ? 12 : max);
@@ -1703,7 +1707,11 @@
   const PAIR_DAILY = 5; // bir raqib bilan kuniga hisobga o'tadigan o'yinlar (battle.rs PAIR_DAILY)
   const rg = (id) => t("rg_" + id);
   const rgIcon = (id) => `<i class="rg-i">${ART.region(id)}</i>`;
-  const rgName = (id) => { const n = rg(id); return `<i${sized(n)}>${esc(n)}</i>`; };
+  // Tor joyda nom ikki qatorga bo'linadi (Qoraqal-pog‘iston, Toshkent viloyati): `--ep` — eng uzun bo'lagining eni.
+  const rgName = (id) => {
+    const n = rg(id), long = /^(\S{7})(\S{6,})$/.exec(n), parts = long ? [long[1] + "-", long[2]] : n.split(" ");
+    return `<i style="--em:${emOf(n)};--ep:${Math.max(...parts.map(emOf))}">${long ? `${esc(long[1])}&shy;${esc(long[2])}` : esc(n)}</i>`;
+  };
   const btLive = () => !!S.battle && !S.battle.finished;
   // Viloyatning o'rni; ochkosi bo'lmasa 0.
   const btPlace = (id) => { const i = S.battle.regions.findIndex((x) => x.id === id); return i >= 0 && S.battle.regions[i].wins ? i + 1 : 0; };
@@ -1730,17 +1738,28 @@
     askRegion();
     render();
   }
-  // Bosh sahifada bir marta so'raladi: qaysi viloyat uchun o'ynaysiz. Yangi kelgan odamdan birinchi o'yinidan keyin.
-  function askRegion() {
-    if (S.table || S.pendingJoin || S.modal || S.screen !== "home") return;
-    if (S.fresh) { S.fresh = false; S.modal = { kind: "hello" }; return; }
+  // Oldingi jangda tanlagan viloyatim: belgilab qo'yiladi, bir bosishda qo'shiladi.
+  const lastRegion = () => (S.battle && !S.battle.me && S.battle.last) || null;
+  // Bosh sahifada: jang ketyapti, viloyat esa tanlanmagan bo'lsa jang ekrani o'zi ochiladi (xarita, sovrinlar,
+  // tanlash). Tanlamasdan qaytsa ertasiga yana, jami uch marta; banner esa doim turadi. Yangi kelgan odamga
+  // «Xush kelibsiz» oynasi shundan keyin chiqadi. Ekran almashsa `true`.
+  let btSeen = false; // shu kirishda jang ekrani ochilgan (havola, banner yoki o'zi): qaytgan odam yana jo'natilmaydi
+  function askRegion(late) {
+    if (!S.live || S.table || S.pendingJoin || Date.now() - (S.opening || 0) < 8000 || S.modal || S.screen !== "home") return false;
     const b = S.battle;
-    if (!btLive() || !S.live || b.me || store.get("btAsk") === b.id || !(store.get("games") || (S.profile && S.profile.xp > 0))) return;
-    store.set("btAsk", b.id);
-    pickRegion();
+    if (S.fresh && b === undefined && !late) return false; // jang bor-yo'qligi hali aytilmagan
+    if (btLive() && !b.me) {
+      const was = store.get("btAsk"), same = was && was.who === S.me.id && was.id === b.id;
+      if (!same || (was.n < 3 && Date.now() - was.at > 20 * 3600000)) {
+        store.set("btAsk", { who: S.me.id, id: b.id, n: same ? was.n + 1 : 1, at: Date.now() });
+        if (!btSeen) { go("battle"); return true; }
+      }
+    }
+    if (S.fresh) { S.fresh = false; S.modal = { kind: "hello" }; }
+    return false;
   }
   function pickRegion() {
-    S.btSel = (S.battle && S.battle.last) || null;
+    S.btSel = lastRegion();
     S.modal = { kind: "region", prev: S.modal };
   }
   // Bosh sahifadagi banner: tanlanmagan bo'lsa chaqiriq, tanlangan bo'lsa viloyatimning o'rni, tugaganda g'olib.
@@ -1775,7 +1794,7 @@
     const c = cur && b.regions.find((x) => x.id === cur), place = c && btPlace(cur);
     const info = c ? `<div class="bt-info">${rgIcon(cur)}<span><b>${esc(rg(cur))}</b><small>${place ? `${esc(t("bt_place", { n: place }))} · ` : ""}${esc(t("bt_wins", { n: fmt(c.wins) }))}</small><small>${esc(t("bt_people", { n: fmt(c.players) }))}</small></span></div>` : "";
     const vip = (n) => (n ? `<em class="vip">${ART.big("crown")}${esc(t("days_n", { n }))}</em>` : "");
-    const prize = `<div class="bt-prize"><div><b>TOP ${b.top_n}</b>${coinShort(b.top_prize)}<i class="bk" style="background-image:${ART.backThumb("toj")}"></i>${vip(b.gold_top)}</div>${b.all_prize || b.gold_all ? `<div><b>${esc(t("bt_others"))}</b>${b.all_prize ? coinShort(b.all_prize) : ""}${vip(b.gold_all)}</div>` : ""}</div>`;
+    const prize = `<div class="bt-prize">${b.finished ? "" : `<small>${esc(t("bt_prizes"))}</small>`}<div><b>TOP ${b.top_n}</b>${coinShort(b.top_prize)}<i class="bk" style="background-image:${ART.backThumb("toj")}"></i>${vip(b.gold_top)}</div>${b.all_prize || b.gold_all ? `<div><b>${esc(t("bt_others"))}</b>${b.all_prize ? coinShort(b.all_prize) : ""}${vip(b.gold_all)}</div>` : ""}</div>`;
     return `<div class="bt-map"><div class="bt-in">${land}${flags}</div>${info}${prize}</div>`;
   }
   function battleScreen() {
@@ -2931,6 +2950,7 @@
     "daily-claim"() { send({ type: "claim_daily" }); haptic("light"); },
     "hello-pick"(v) {
       S.modal = null;
+      S.screen = "home"; // birinchi o'yindan keyin bosh sahifaga tushadi
       handlers.game(v);
       S.setup.players = 2;
       store.set("setup", S.setup);

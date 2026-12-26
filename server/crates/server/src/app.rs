@@ -14,11 +14,12 @@ use tower_http::trace::TraceLayer;
 
 use crate::auth::AuthConfig;
 use crate::bank::Bank;
+use crate::battle::BattleNow;
 use crate::config::Config;
 use crate::hub::Hub;
 use crate::registry::Registry;
 use crate::social::Social;
-use crate::telegram::{ad_visit, same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
+use crate::telegram::{ad_visit, greets, same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::webjs::WebAppJs;
 use crate::ws;
@@ -125,6 +126,12 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
             let until = tokio::time::Instant::now() + START_WAIT;
+            // Shaxsiy `/start`: jang ketayotgan bo'lsa salomda u ham bor (holati odatda xotirada turadi).
+            let battle = if greets(&update) {
+                tokio::time::timeout_at(until, app.social.battles.now()).await.unwrap_or_default()
+            } else {
+                BattleNow::Unknown
+            };
             if let Some((code, who)) = ad_visit(&update) {
                 // Hisobga yozish javobni kutdirmaydi.
                 let bank = app.bank.clone();
@@ -134,8 +141,7 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                     }
                 });
                 // Jang ketayotgan bo'lsa reklama jangga chaqiradi: `viloyat` havolasidagi salom va tugma.
-                let battle = tokio::time::timeout_at(until, app.social.battles.is_on()).await;
-                if let (Ok(true), Some(msg)) = (battle, update.message.as_mut()) {
+                if let (BattleNow::On { .. }, Some(msg)) = (battle, update.message.as_mut()) {
                     msg.text = Some("/start viloyat".into());
                 }
             }
@@ -151,12 +157,14 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                 let data = async { tokio::join!(app.bank.ref_count(ask.from), app.bank.wallet(ask.from, now)) };
                 return match tokio::time::timeout_at(until, data).await {
                     Ok((Ok(count), Ok(w))) => {
-                        tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400)).await;
+                        tg.send_start(&update, &ask, count, w.gold_left_s.div_ceil(86_400), battle).await;
                     }
-                    _ => tg.handle(update).await,
+                    _ => tg.handle(update, battle).await,
                 };
             }
-            let Some(ask) = wants_top(&update, tg.username().as_deref()) else { return tg.handle(update).await };
+            let Some(ask) = wants_top(&update, tg.username().as_deref()) else {
+                return tg.handle(update, battle).await;
+            };
             match app.bank.week_top(ask.from, 10, crate::bank::unix_secs()).await {
                 Ok(top) => tg.send_top(ask, &top).await,
                 Err(e) => tracing::warn!(error = ?e, "haftalik ro'yxat olinmadi"),

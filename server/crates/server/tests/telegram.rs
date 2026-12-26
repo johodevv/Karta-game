@@ -625,13 +625,16 @@ async fn regions_battle_in_the_bot() {
 
     // Instagramdagi havola: t.me/bot?start=viloyat.
     let m = ask(write(7, 8, 8, "/start viloyat"), 8, 1).await;
-    assert!(m["text"].as_str().unwrap().starts_with("⚔️ Viloyatlar jangi!"), "{m}");
+    let text = m["text"].as_str().unwrap();
+    assert!(text.starts_with("⚔️ Viloyatlar jangi!") && text.contains("15 kun qoldi"), "{text}");
+    assert!(text.contains("100 000 tangadan") && text.contains("10 000 tangadan"), "{text}");
     assert_eq!(m["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], "https://kartaxona.example/?go=viloyat");
 
     // Oddiy /start: salom, oltin a'zolik sharti va jonli hisob, do'stni bir bosishda chaqirish.
     let m = ask(write(8, 9, 9, "/start"), 9, 1).await;
     let text = m["text"].as_str().unwrap();
     assert!(text.starts_with("Salom") && text.contains("👑 Oltin a’zolik — 30 kun, bepul\n"), "{text}");
+    assert!(text.contains("⚔️ Viloyatlar jangi!") && text.contains("15 kun qoldi"), "{text}");
     assert!(text.ends_with("⚪⚪⚪⚪⚪ 0/5"), "{text}");
     let keys = &m["reply_markup"]["inline_keyboard"];
     assert_eq!(keys[0][0]["web_app"]["url"], "https://kartaxona.example/");
@@ -669,7 +672,11 @@ async fn regions_battle_in_the_bot() {
 
     // Yakun: ilovada yo'q g'olibga bot xabari.
     state.social.battles.cancel(0).await.unwrap();
+    // Jang yo'q: eski postdagi havola oddiy salom beradi.
+    let m = ask(write(20, 12, 12, "/start viloyat"), 12, 1).await;
+    assert!(m["text"].as_str().unwrap().starts_with("Salom") && !m["text"].as_str().unwrap().contains("jangi"), "{m}");
     let b = state.bank.battle_start(0, 3, 70_000, 2_000, now - 3 * 86_400 - 5).await.unwrap().unwrap();
+    state.social.battles.forget(); // jang bazaga chetdan yozildi
     let during = b.ends_at - 100;
     state.bank.battle_join(b.id, -1, "fargona", during).await.unwrap();
     for i in 0..10 {
