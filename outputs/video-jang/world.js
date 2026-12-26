@@ -26,7 +26,7 @@ export async function assets() {
   await Promise.all(IDS.map(async (id) => { IMG["em_" + id] = await svgImg(window.ART.region(id), 384); }));
   const cards = ["AH", "KH", "QH", "JH", "10H", "AS", "KS", "AD", "QD", "JC", "9H", "7C", "AC", "10D"];
   await Promise.all(cards.map(async (c) => { IMG[c] = await load(`web/assets/cards/${c}.webp`); TEX[c] = tex(cv(384, 558, (g) => { g.drawImage(IMG[c], 0, 0, 384, 558); })); }));
-  IMG.toj = await load("web/assets/backs/toj.webp"); TEX.toj = tex(cv(288, 419, (g) => g.drawImage(IMG.toj, 0, 0)));
+  IMG.toj = await load("web/assets/backs/toj.webp"); TEX.toj = tex(cv(720, 1048, (g) => { g.imageSmoothingQuality = "high"; g.drawImage(IMG.toj, 0, 0, 720, 1048); }));
   IMG.logo = await load("data:image/svg+xml;charset=utf-8," + encodeURIComponent(window.ART.logo("qalqon")));
   IMG.badge = await load("data:image/svg+xml;charset=utf-8," + encodeURIComponent(window.ART.logoBadge("qalqon")));
   for (const f of ["home", "battle"]) IMG["app_" + f] = await load(`app/${f}.png`);

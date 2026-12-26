@@ -1,6 +1,6 @@
-# O'z musiqamiz: karnay-surnay va doyra uslubidagi zamonaviy bit, 120 BPM. Hammasi noldan sintez qilinadi.
-import numpy as np, wave
-SR=48000; N=int(33.5*SR); rng=np.random.default_rng(7)
+# O'z musiqamiz: karnay-surnay va doyra uslubidagi zamonaviy bit, 128 BPM. Hammasi noldan sintez qilinadi.
+import numpy as np, wave, json, math
+Q=json.load(open('cues.json')); W=Q['w']; SR=48000; N=int(round(Q['fin']*30))*SR//30; rng=np.random.default_rng(7)
 mus=np.zeros((N+SR*2,2)); fx=np.zeros((N+SR*2,2))
 def put(b,x,t,g=1,p=0):
     i=int(t*SR)
@@ -29,7 +29,7 @@ def pluck(m,d=.5): # rubobga o'xshash (Karplus-Strong)
         k=min(n,L-i); o[i:i+k]=b[:k]; b=.996*(.55*b+.45*np.roll(b,1))
     return o*np.clip((d-T(d)[:L])/.05,0,1)
 def pad(ms,d): t=T(d); x=sum(np.sin(2*np.pi*m2f(m)*q*t+q)*a for m in ms for q,a in ((1,.5),(1.004,.5),(2,.18))); return x*np.clip(t/.08,0,1)*np.clip((d-t)/.15,0,1)
-S=.125 # 1/16
+S=60/128/4 # 1/16
 # ohang: Re hijoz (D Eb F# G A Bb C)
 Dm=[74,75,78,79,81,82,84,86]
 A=[(0,74,2),(2,75,1),(3,78,3),(6,79,1),(7,78,1),(8,81,4),(12,79,1),(13,78,1),(14,75,2)]
@@ -50,26 +50,34 @@ def bar(t0,lvl,mel=None,root=38,oct=0):
         if lvl>=3: put(mus,HH,t,.5,-.2)
         if lvl>=2 and s in (0,3,6,10,12,14): put(mus,bass(root-(0 if s!=14 else 2),S*(2.4 if s in(0,6) else 1.5)),t,.42)
         if lvl>=1 and s in (0,3,6,8,11,14): put(mus,pluck(root+24+[0,7,12,7,4,0][(s//2)%6],.45),t,.3,-.35)
-    if lvl>=2: put(mus,pad([root+12,root+19,root+16],2),t0,.05)
+    if lvl>=2: put(mus,pad([root+12,root+19,root+16],16*S),t0,.05)
     for s,m,d in (mel or []): put(mus,reed(m+oct,d*S*.95,1),t0+s*S,.17,.1); put(mus,pluck(m+oct,.4),t0+s*S,.2,-.2)
-# tuzilishi (zarblar 1 soniyadan: 2 soniyalik taktlar)
-put(mus,pad([38,45,50],3),0.35,.07)
-bar(1,1,None); bar(3,1,[(0,74,2),(3,75,2),(6,78,2)]); 
-for i in range(8): put(mus,TK if i%2 else D,4.98+i*.0625,.25+.05*i,.2)  # duqillash 5.5 gacha
-for m,g in ((38,.32),(50,.26),(57,.2)): put(mus,karnay(m,1.35),5.5,g)
-bar(5.5,3,A); bar(7.5,3,B,43)
-bar(9.5,2,A); bar(11.5,2,None,45)
-bar(13.5,3,C1); bar(15.5,3,A); bar(17.5,2,B,43)
-bar(19,1,None) if False else None
-bar(19.5,2,[(0,78,2),(3,79,2),(6,81,2),(8,82,2),(10,84,2)],43)
-for m,g in ((38,.34),(50,.27),(57,.2),(62,.15)): put(mus,karnay(m,.9),21,g); put(mus,karnay(m+0,.4),22.05,g)
-bar(21.5,3,C1); bar(23.5,3,B,43); bar(25.5,3,A); 
-for m,g in ((43,.3),(55,.25),(62,.2)): put(mus,karnay(m,.6),27.5,g)
-bar(27.5,3,C1,43); bar(29.5,3,A)
-for i,(s,m) in enumerate(((0,82),(2,81),(4,79),(6,78),(8,75),(10,78))): put(mus,reed(m,.22,1),31.5+s*S,.17); put(mus,pluck(m,.4),31.5+s*S,.2)
-for s in range(0,12,2): put(mus,D if s%4==0 else TK,31.5+s*S,.6); put(mus,J,31.5+s*S,.5)
-for m,g in ((38,.4),(50,.32),(57,.22),(62,.2),(74,.1)): put(mus,karnay(m,.75),33-0.0,g)
-put(mus,K,33,1); put(mus,D,33,.8)
+# tuzilishi: "Viloyatlar jangi"gacha taranglik, keyin to'liq kuch
+B4=16*S; T0=Q["title"]
+put(mus,pad([38,45,50],T0),0,.08)
+for z in np.arange(0,T0-.02,8*S): put(mus,D,z,.7); put(mus,karnay(38,.3),z,.12)
+n=int(T0/S)
+for i in range(n):
+    z=T0-(n-i)*S; g=(i/n)**1.6
+    put(mus,HH,z,.25+.5*g,(-1)**i*.3)
+    if i%4==2 or g>.55: put(mus,TK if i%2 else TK2,z,.15+.5*g,.2)
+def riser(d):
+    t=T(d); f=220*2**(t/d*2); return (np.sign(np.sin(2*np.pi*np.cumsum(f)/SR))*.12+bp(noise(d),1500,9000)*.35)*(t/d)**2
+put(mus,riser(1.6),T0-1.6,.35)
+for m,g in ((38,.34),(50,.28),(57,.2),(62,.14)): put(mus,karnay(m,1.2),T0,g)
+END=Q["fin"]; nb=int(math.ceil((END-T0)/B4)); mel=[(A,38),(B,43),(A,38),(None,45),(C1,38),(B,43),(A,38),(C1,43)]
+quiet=int((Q["days"]-T0)/B4)
+for b in range(nb):
+    t0=T0+b*B4; m,ro=mel[b%8]
+    if t0>END-.3: break
+    bar(t0,2 if b==quiet else 3,None if b==quiet else m,ro)
+    if b%4==3:
+        for i in range(8): put(mus,TK2 if i%2 else TK,t0+(8+i)*S,.25+.05*i,.2)
+for c in ("podium","gift","fight","end"):
+    for m,g in ((38,.32),(50,.26),(57,.19),(62,.13)): put(mus,karnay(m,.7),Q[c],g)
+cut=int((END-.42)*SR); mus[cut:]*=np.linspace(1,0,len(mus)-cut)[:,None]**8
+for m,g in ((38,.4),(50,.32),(57,.22),(62,.2),(74,.1)): put(mus,karnay(m,.35),END-.42,g)
+put(mus,K,END-.42,1)
 # ---------- effektlar ----------
 def whoosh(d=.45,up=True):
     t=T(d); x=noise(d); o=np.zeros_like(x); n=8
@@ -88,44 +96,59 @@ def crowd(d):
     o=bp(o,600,1500)*1.0+bp(o,2200,3200)*.4; o/=np.abs(o).max(); n=bp(noise(d),800,5000); return (o*.7+n/np.abs(n).max()*.25)*np.clip(t/.15,0,1)*np.clip((d-t)/(d*.6),0,1)
 def zap(d=.3): t=T(d); return bp(np.sign(np.sin(2*np.pi*(90+40*np.sin(60*t))*t))*(rng.random(len(t))>.35),900,9000)*np.exp(-t/.16)*.6
 P=lambda x,t,g=1,p=0: put(fx,x,t,g,p)
-P(whoosh(.32),0,.7); P(boom(),.3,.95); P(slap(),.3,.9); 
-P(whoosh(.35),.8,.45); P(zap(),1.25,.22); P(zap(),1.9,.18); P(pop(),1.05,.4); P(boom(.6),1.55,.35); P(zap(),2.45,.18)
-P(whoosh(.35),2.75,.45); P(pop(),3.05,.35); P(slap(),3.45,.4); P(boom(),4.0,.85); P(slap(),4.0,.9)
-P(whoosh(.5),5.0,.6); P(boom(),5.58,.55); P(boom(1.3),6.0,1); P(crowd(1.8),5.75,.32)
-for t,m in ((7.5,79),(9.5,81),(12,82)): P(whoosh(.3),t-.28,.4); P(ding(m+5),t+.03,.28)
-P(pop(500),7.62,.4); P(pop(700),7.92,.45); P(pop(900),8.5,.55); P(ding(91,.5),8.72,.25)
-for i in range(14): P(pop(420+45*i),9.5+.35+i/14*1.6,.42,(-.5+i/13))
-P(whoosh(.28),12.24,.35); P(slap(),12.5,.8); P(whoosh(.28),13.22,.45); P(slap(),13.5,1); P(boom(.7),13.5,.65); P(coin(),13.82,.4); P(crowd(1.3),13.6,.28); 
-P(whoosh(.35),15.2,.45); P(boom(.5),15.6,.35); P(boom(.5),16.1,.35)
-for t in (16.6,17.2,17.8): P(slap(),t,.3)
-P(whoosh(.35),18.2,.45)
-for i in range(15):
-    k=(i+1)/15; import math
-    # io(s)=k -> s
-    lo,hi=0,1
-    for _ in range(30):
-        md=(lo+hi)/2; lo,hi=(md,hi) if md*md*(3-2*md)<k-.5/15 else (lo,md)
-    P(tak(1.5),18.5+lo*1.1,.55)
-P(boom(.9),19.6,.7); P(ding(86),19.6,.3)
-P(whoosh(.4),20.65,.5)
-for i,t0 in enumerate((.18,.24,.3,.36,.42)): P(pop(400+90*i),21+t0,.35)
-P(boom(1),22.2,.8); P(crowd(2.6),22.2,.45); P(whoosh(.5),22.0,.3)
-for i in range(5): P(ding(79+[0,4,7,12,16][i],.7),22.35+i*.09,.22,-.4+.2*i)
-P(pop(700),23.05,.4); P(ding(88),23.15,.25)
-P(whoosh(.35),24.7,.4)
-for i in range(20): P(coin(),24.75+rng.random()*1.7,.12,rng.uniform(-.7,.7))
-P(boom(.8),25.7,.5); P(crowd(1.4),25.6,.25)
-P(whoosh(.4),26.65,.5); P(boom(1.2),27.5,.95); P(crowd(2.2),27.3,.45)
-P(whoosh(.45),29.1,.5); P(ding(74),29.58,.25); P(boom(.7),29.75,.45); P(pop(560),30.25,.45); P(pop(760),30.65,.5); P(coin(),30.68,.2); P(slap(),33.0,.5); P(boom(1),33,.5)
+def sub(d=.7): t=T(d); return np.sin(2*np.pi*(38*t+90*.05*(1-np.exp(-t/.05))))*np.exp(-t/.22)
+def crash(d=1.3): t=T(d); return bp(noise(d),3000,15000)*np.exp(-t/.38)*.5+bp(noise(d),500,3000)*np.exp(-t/.05)*.5
+def hit(t,g=1): P(boom(.9),t,.8*g); P(slap(),t,.8*g); P(crash(),t,.32*g); P(sub(),t,.5*g)
+# sahna almashishi
+for c in ("who","cards","title","s1","s2","s3","play","days","podium","gift","rest","fight","end"): P(whoosh(.3),Q[c]-.24,.5,(-.4 if len(c)%2 else .4))
+hit(.13,1.15); P(crowd(.9),.2,.2)
+for z in np.arange(Q["who"]+.15,Q["cards"]-.1,.27): P(zap(.22),z,.2,.3)
+P(boom(.6),W["open"][1],.35); hit(W["open"][3],.7); P(pop(),W["karta"][0],.35); hit(W["karta"][2]); P(slap(),W["karta"][3],.6)
+P(boom(.6),Q["title"]+.04,.6); hit(W["title"][1],1.15); P(crowd(1.9),W["title"][1],.4)
+for i in range(14): P(pop(380+50*i),W["title"][1]+.03+i*.03,.2,(-.7+i/10))
+P(pop(700),W["s12"][0],.4); P(pop(950),W["s12"][1]+.1,.7); P(ding(91,.5),W["s12"][1]+.14,.3)
+ln=Q["s3"]-Q["s2"]-.35
+for i in range(14): P(pop(420+45*i),Q["s2"]+.05+i/14*ln,.42,(-.5+i/13))
+P(ding(93,.6),Q["s2"]+.05+ln,.3)
+L1=max(.3,W["s3"][0]-Q["s3"]+.22)+Q["s3"]; P(whoosh(.24),L1-.24,.35); P(slap(),L1,.9); P(whoosh(.24),W["s3"][3]-.26,.45); hit(W["s3"][3],.9); P(crowd(1.5),W["s3"][3]+.05,.32); P(coin(),W["s3"][4],.55); P(ding(88),W["s3"][4]+.05,.3)
+for i in (0,2): P(boom(.5),W["play"][i],.5); P(slap(),W["play"][i],.5)
+for z in np.arange(Q["play"]+.5,Q["days"]-.2,.42): P(slap(),z,.25)
+N15=W["days"][2]+.06
+for i in range(1,15): P(tak(1.5),Q["days"]+(i+.5)/15*(N15-Q["days"]),.5)
+hit(N15,.8); P(ding(86),N15,.35)
+for i,z in enumerate((.06,.12,.18,.24,.3)): P(pop(400+90*i),Q["podium"]+z+.2,.35)
+for i in range(5): P(ding(79+[0,4,7,12,16][i],.6),W["pod"][4]+i*.07+.2,.24,-.4+.2*i)
+P(riser(.7),W["pod"][6]-.7,.4); hit(W["pod"][6],1.2); P(crowd(2.4),W["pod"][6],.5)
+for i in range(34): P(coin(),W["pod"][6]+rng.random()*1.9,.14,rng.uniform(-.8,.8))
+hit(W["gift"][2],.75); P(ding(90,1),W["gift"][2],.3); hit(W["gift"][4],.85)
+for i in range(8): P(ding(74+[0,4,7,12,16,19,24,28][i],.7),W["gift"][6]+i*.055,.2,-.6+.17*i)
+P(crowd(1.6),W["gift"][6],.35); hit(W["rest"][1],.9)
+for i in range(22): P(coin(),W["rest"][1]+rng.random()*1.4,.13,rng.uniform(-.8,.8))
+P(crowd(1.6),W["rest"][5],.35); P(boom(.6),W["rest"][5],.5); P(ding(88),W["rest"][5]+.05,.3)
+hit(W["fight"][2],1.15); P(crowd(2.0),W["fight"][2],.5)
+P(boom(.7),Q["end"]+.1,.5); P(ding(74),Q["end"]+.12,.25); P(pop(560),W["end"][1]+.05,.45); hit(W["end"][3],.8); P(coin(),W["end"][3]+.05,.25)
+P(pop(760),W["izoh"][0],.6); P(ding(86),W["izoh"][0]+.05,.35); P(boom(.5),W["izoh"][0],.45); P(slap(),END-.42,.5); P(boom(.6),END-.42,.5)
 # ---------- xona aks-sadosi va yig'ish ----------
 def rev(x,d=1.1,seed=3):
     r=np.random.default_rng(seed); n=int(d*SR); o=np.zeros_like(x)
     for c in range(2):
         ir=r.standard_normal(n)*np.exp(-np.arange(n)/SR/.28); ir=bp(ir,250,6000); ir/=np.sqrt((ir**2).sum()); L=len(x)+n; o[:,c]=np.fft.irfft(np.fft.rfft(x[:,c],L)*np.fft.rfft(ir,L),L)[:len(x)]
     return o
-mus+=rev(mus)*.13; fx+=rev(fx,1.3,5)*.16
+mus+=rev(mus)*.12; fx+=rev(fx,1.3,5)*.15
 def save(n,x):
-    x=x[:N].copy(); f=int(.12*SR); x[-f:]*=np.linspace(1,0,f)[:,None]
+    x=x[:N].copy(); f=int(.03*SR); x[-f:]*=np.linspace(1,0,f)[:,None]
     with wave.open(n,"wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(x,-1,1)*32767).astype("<i2").tobytes())
 pk=np.abs(mus).max(); np.savez("stems.npz",mus=(mus[:N]/pk).astype("f4"),fx=(fx[:N]/np.abs(fx).max()).astype("f4")); print("cho'qqi",pk,np.abs(fx).max())
-mix=mus/pk*.62+fx/np.abs(fx).max()*.62; mix=np.tanh(mix*1.35)/np.tanh(1.35); save("fon.wav",mix*.97); 
+
+# ---------- ovoz bilan qo'shish ----------
+v=np.load("ovoz.npy").astype(float)[:N]; v=np.pad(v,(0,N-len(v)))
+# ovoz tabiiy qolsin: ikkilantirish yo'q, faqat sezilmas darajada qisqa xona
+hv=bp(v,300,7000); vs=np.stack([v,v],1); vs+=rev(np.stack([hv,hv],1),.22,9)*.025
+M=mus[:N]/pk; X=fx[:N]/np.abs(fx).max()
+w=int(.04*SR); e=np.sqrt(np.convolve(v**2,np.ones(w)/w,"same")); g=np.clip(e/.08,0,1); o=np.zeros(N//48+1); c=0
+for i,z in enumerate(g[::48]): c+=(z-c)*(.045 if z>c else .006); o[i]=c
+o=np.interp(np.arange(N),np.arange(len(o))*48,o)[:,None]
+mid=np.stack([bp(M[:,c],700,4200) for c in (0,1)],1) # ovoz yo'lidagi chastotalar ko'proq pasayadi
+mix=(M-mid*.65*o)*.62*(1-.58*o)+X*.56*(1-.5*o)+vs*1.25; mix*=.5
+save("ovozli.wav",mix); save("faqat_ovoz.wav",np.stack([v,v],1)*.95); save("fon.wav",np.tanh(M*.7+X*.65)*.5)
+print("ovoz/fon nisbati dB",round(20*np.log10(np.sqrt((vs[o[:,0]>.7]**2).mean())*1.2/np.sqrt(((mix-vs*1.2)[o[:,0]>.7]**2).mean())),1))

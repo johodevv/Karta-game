@@ -1,0 +1,4 @@
+import json
+L=dict(open="To‘xta! Qaysi viloyat eng zo‘r?",karta="Endi buni karta hal qiladi!",title="Viloyatlar jangi boshlandi!",s12="Botga kir! Viloyatingni tanla!",s3="Har bir g‘alabang viloyatingga yoziladi!",play="Bura yoki Durak! O‘zing tanla!",days="Jang o‘n besh kun davom etadi!",pod="Yutgan viloyatning eng zo‘r besh jangchisiga bir million tanga!",gift="Maxsus karta dizayni! Va bir oylik oltin a’zolik!",rest="Qolganlariga yuz ming tanga va bir haftalik oltin a’zolik!",fight="Viloyating uchun jang qil!",end="Telegramda Kartaxona botiga hoziroq kir!",izoh="Viloyatingni izohda yoz!")
+S="shouting with excitement, extremely energetic hype announcer, loud, fast"
+if __name__=="__main__": json.dump([dict(out=f"l/{k}_{s}.wav",text=t,style=S,ref="refA.wav",lora=1,seed=s,max=60) for s in (1,2,3,4) for k,t in L.items()],open("jl.json","w"))
