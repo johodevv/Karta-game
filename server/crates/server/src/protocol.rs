@@ -225,6 +225,11 @@ pub enum ClientMsg {
         #[serde(default)]
         required: Option<bool>,
     },
+    /// Instagram sahifasi (nomi yoki havolasi) va uni ochgani uchun bir martalik tanga; 0: tangasiz.
+    AdminSetInstagram {
+        name: String,
+        reward: i64,
+    },
     /// Turnirlar ro'yxati.
     Tours,
     Tour {

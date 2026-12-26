@@ -24,7 +24,7 @@ window.I18N = {
     lg_rewards: "Mavsum mukofoti", tour_s1: "Ro‘yxatdan o‘ting", tour_s2: "Yutgan keyingi bosqichga o‘tadi", tour_s3: "Bankni eng kuchlilar oladi", st_invited: "Taklif bilan kelgan",
     st_invited_active: "Ulardan o‘ynagani",
     // hamyon tarixi
-    h_task: "Obuna mukofoti", h_quest: "Kundalik vazifa", h_level: "Yangi daraja", h_season: "Mavsum mukofoti", h_shop: "Do‘kon", h_gift: "KartaXona sovg‘asi", h_icon: "Telefon ekraniga belgi", icon_t: "Telefon ekraniga belgi", h_friend: "Do‘st sovg‘asi",
+    h_task: "Obuna mukofoti", h_quest: "Kundalik vazifa", h_level: "Yangi daraja", h_season: "Mavsum mukofoti", h_shop: "Do‘kon", h_gift: "KartaXona sovg‘asi", h_icon: "Telefon ekraniga belgi", h_visit: "Instagram sahifasi", icon_t: "Telefon ekraniga belgi", h_friend: "Do‘st sovg‘asi",
     // bezak nomlari
     it_table_firuza: "Dengiz", it_table_zumrad: "Bog‘", it_table_anor: "Anor", it_table_tun: "Qish", it_table_yongoq: "Soat", it_table_qum: "Tog‘", it_table_binafsha: "Samarqand",
     it_table_kumush: "Choyxona", it_back_girih: "Gilam", it_back_kok_girih: "Toshkent", it_back_ikat: "Muz", it_back_atlas: "Bahor", it_back_suzani: "Qasr", it_back_olmos: "Samuray",
@@ -67,6 +67,7 @@ window.I18N = {
     task_channel: "Kanal", task_group: "Guruh",
     join_group: "Qo‘shilish", check: "Tekshirish", task_done: "Bajarildi",
     task_got: "+{n} tanga! Rahmat",
+    insta_t: "Instagram sahifamiz", open: "Ochish",
     e_not_member: "Obuna topilmadi. Avval obuna bo‘ling.",
     e_forbidden: "Bu faqat adminlar uchun.",
     adm_stats: "Statistika", adm_admins: "Adminlar", adm_channels: "Kanallar",
@@ -82,6 +83,7 @@ window.I18N = {
     remove_confirm: "{name} adminlikdan olinsinmi?",
     add_channel: "Kanal yoki guruh qo‘shish", reward: "Mukofot (tanga)", add: "Qo‘shish",
     add_channel_hint: "Avval botni kanalga admin qilib (guruhga a’zo qilib) qo‘shing: obunani shunda tekshira oladi.",
+    adm_insta: "Instagram sahifasi", adm_insta_hint: "O‘yinchi sahifani ochgani uchun bir marta tanga oladi, obuna ixtiyoriy. 0 yozilsa tugma tangasiz bo‘ladi.",
     no_channels: "Hali kanal qo‘shilmagan", claimed: "{n} kishi oldi",
     disable: "O‘chirish", enable: "Yoqish", fill_fields: "Manzil va mukofotni kiriting.",
     wallet: "Hamyon",
@@ -232,7 +234,7 @@ window.I18N = {
     st_invited_active: "Из них играли",
     // hamyon tarixi
     h_task: "Награда за подписку", h_quest: "Ежедневное задание", h_level: "Новый уровень", h_season: "Награда сезона", h_shop: "Магазин", h_gift: "Подарок KartaXona",
-    h_icon: "Иконка на экране", icon_t: "Иконка на экран", h_friend: "Подарок за друга",
+    h_icon: "Иконка на экране", h_visit: "Страница Instagram", icon_t: "Иконка на экран", h_friend: "Подарок за друга",
     // bezak nomlari
     it_table_firuza: "Море", it_table_zumrad: "Сад", it_table_anor: "Гранат", it_table_tun: "Зима", it_table_yongoq: "Часы", it_table_qum: "Горы", it_table_binafsha: "Самарканд",
     it_table_kumush: "Чайхана", it_back_girih: "Ковёр", it_back_kok_girih: "Ташкент", it_back_ikat: "Лёд", it_back_atlas: "Весна", it_back_suzani: "Дворец", it_back_olmos: "Самурай",
@@ -275,6 +277,7 @@ window.I18N = {
     task_channel: "Канал", task_group: "Группа",
     join_group: "Вступить", check: "Проверить", task_done: "Выполнено",
     task_got: "+{n} монет! Спасибо",
+    insta_t: "Наш Instagram", open: "Открыть",
     e_not_member: "Подписка не найдена. Сначала подпишитесь.",
     e_forbidden: "Только для админов.",
     adm_stats: "Сводка", adm_admins: "Админы", adm_channels: "Каналы",
@@ -290,6 +293,7 @@ window.I18N = {
     remove_confirm: "Снять {name} с админов?",
     add_channel: "Добавить канал или группу", reward: "Награда (монеты)", add: "Добавить",
     add_channel_hint: "Сначала добавьте бота в канал админом (в группу — участником): иначе он не сможет проверить подписку.",
+    adm_insta: "Страница Instagram", adm_insta_hint: "Игрок один раз получает монеты за открытие страницы, подписка по желанию. 0 — кнопка без монет.",
     no_channels: "Каналов пока нет", claimed: "получили: {n}",
     disable: "Выключить", enable: "Включить", fill_fields: "Укажите адрес и награду.",
     wallet: "Кошелёк",
@@ -440,7 +444,7 @@ window.I18N = {
     lg_rewards: "Season rewards", tour_s1: "Sign up", tour_s2: "Win to reach the next round", tour_s3: "The strongest take the pot", st_invited: "Came by invitation",
     st_invited_active: "Of them played",
     // hamyon tarixi
-    h_task: "Subscription reward", h_quest: "Daily quest", h_level: "New level", h_season: "Season reward", h_shop: "Shop", h_gift: "Gift from KartaXona", h_icon: "Home screen icon", icon_t: "Home screen icon", h_friend: "Friend gift",
+    h_task: "Subscription reward", h_quest: "Daily quest", h_level: "New level", h_season: "Season reward", h_shop: "Shop", h_gift: "Gift from KartaXona", h_icon: "Home screen icon", h_visit: "Instagram page", icon_t: "Home screen icon", h_friend: "Friend gift",
     // bezak nomlari
     it_table_firuza: "Sea", it_table_zumrad: "Garden", it_table_anor: "Pomegranate", it_table_tun: "Winter", it_table_yongoq: "Clock", it_table_qum: "Mountains",
     it_table_binafsha: "Samarkand", it_table_kumush: "Teahouse", it_back_girih: "Carpet", it_back_kok_girih: "Tashkent", it_back_ikat: "Ice", it_back_atlas: "Spring",
@@ -483,6 +487,7 @@ window.I18N = {
     task_channel: "Channel", task_group: "Group",
     join_group: "Join", check: "Check", task_done: "Done",
     task_got: "+{n} coins! Thanks",
+    insta_t: "Our Instagram page", open: "Open",
     e_not_member: "Subscription not found. Subscribe first.",
     e_forbidden: "Admins only.",
     adm_stats: "Stats", adm_admins: "Admins", adm_channels: "Channels",
@@ -498,6 +503,7 @@ window.I18N = {
     remove_confirm: "Remove {name} from admins?",
     add_channel: "Add a channel or group", reward: "Reward (coins)", add: "Add",
     add_channel_hint: "First add the bot to the channel as an admin (to a group as a member), or it can't check subscriptions.",
+    adm_insta: "Instagram page", adm_insta_hint: "A player gets coins once for opening the page; following is optional. 0 means a button without coins.",
     no_channels: "No channels yet", claimed: "claimed: {n}",
     disable: "Turn off", enable: "Turn on", fill_fields: "Enter the address and the reward.",
     wallet: "Wallet",

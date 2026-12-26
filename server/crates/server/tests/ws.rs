@@ -592,6 +592,58 @@ async fn owner_manages_admins_and_sees_stats() {
     let _ = vali;
 }
 
+/// Instagram sahifasi: admin nomini yozadi, o'yinchi ochib qaytsa bir marta tanga oladi. Telegram
+/// kerak emas va u hech kimni o'yindan to'xtatmaydi.
+#[tokio::test]
+async fn instagram_page_pays_once_and_is_never_required() {
+    let addr = start().await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    let save = |name: &str, reward: i64| json!({"type": "admin_set_instagram", "name": name, "reward": reward});
+    let tasks = |v: Value| v["tasks"].as_array().unwrap().clone();
+
+    // Nom yozilmaguncha hech kimga ko'rinmaydi; uni faqat admin yozadi.
+    send(&mut vali, json!({"type": "tasks"})).await;
+    assert!(tasks(recv_until(&mut vali, "vazifalar", |v| v["type"] == "tasks").await).is_empty());
+    send(&mut vali, save("begona", 1_000)).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    for (name, reward) in [("https://t.me/kartaxona_bot", 10), ("kartaxona_bot", -1), ("kartaxona_bot", 100_001)] {
+        send(&mut ali, save(name, reward)).await;
+        let e = recv_until(&mut ali, "noto'g'ri", |v| v["type"] == "error").await;
+        assert_eq!(e["code"], "bad_request", "{name} {reward}");
+    }
+    send(&mut ali, save("https://instagram.com/kartaxona_bot?igsh=abc", 1_000)).await;
+    let c = recv_until(&mut ali, "panel", |v| v["type"] == "admin").await["channels"][0].clone();
+    assert_eq!((&c["kind"], &c["username"]), (&json!("instagram"), &json!("kartaxona_bot")));
+    assert_eq!((&c["active"], &c["required"], &c["reward"]), (&json!(true), &json!(false), &json!(1_000)));
+
+    send(&mut vali, json!({"type": "tasks"})).await;
+    let t = tasks(recv_until(&mut vali, "vazifalar", |v| v["type"] == "tasks").await)[0].clone();
+    assert_eq!(t["link"], "https://www.instagram.com/kartaxona_bot/");
+    assert_eq!((&t["reward"], &t["done"]), (&json!(1_000), &json!(false)));
+    send(&mut vali, json!({"type": "check_task", "id": t["id"]})).await;
+    let paid = recv_until(&mut vali, "mukofot", |v| v["type"] == "task_done").await;
+    assert_eq!((&paid["reward"], &paid["balance"]), (&json!(1_000), &json!(6_000)));
+    send(&mut vali, json!({"type": "check_task", "id": t["id"]})).await;
+    assert_eq!(wallet_balance(&mut vali).await, 6_000, "ikkinchi marta mukofot yo'q");
+
+    // «Majburiy» so'ralsa ham belgilanmaydi va o'yin ochilaveradi.
+    let must = json!({"type": "admin_set_channel", "id": t["id"], "active": true, "reward": 1_000, "required": true});
+    send(&mut ali, must).await;
+    let p = recv_until(&mut ali, "panel", |v| v["type"] == "admin").await;
+    assert_eq!((&p["channels"][0]["required"], &p["channels"][0]["claimed"]), (&json!(false), &json!(1)));
+    send(&mut vali, json!({"type": "create_table", "game": "durak", "mode": "bot", "players": 2})).await;
+    recv_until(&mut vali, "stol", |v| v["type"] == "state").await;
+
+    // O'chirilsa hammadan yo'qoladi, mukofot ham berilmaydi.
+    send(&mut ali, json!({"type": "admin_set_channel", "id": t["id"], "active": false, "reward": 1_000})).await;
+    recv_until(&mut ali, "panel", |v| v["type"] == "admin").await;
+    send(&mut ali, json!({"type": "check_task", "id": t["id"]})).await;
+    assert_eq!(recv_until(&mut ali, "yo'q", |v| v["type"] == "error").await["code"], "not_found");
+    send(&mut vali, json!({"type": "tasks"})).await;
+    assert!(tasks(recv_until(&mut vali, "vazifalar", |v| v["type"] == "tasks").await).is_empty());
+}
+
 async fn wallet_balance(ws: &mut Ws) -> i64 {
     send(ws, json!({"type": "wallet"})).await;
     recv_until(ws, "hamyon", |v| v["type"] == "wallet").await["wallet"]["balance"].as_i64().unwrap()

@@ -12,6 +12,13 @@ use crate::bank::{unix_now, Bank, BankError, Store, MINTED};
 /// Bir o'yinchiga beriladigan eng katta obuna mukofoti.
 pub const MAX_REWARD: i64 = 100_000;
 
+/// `Channel::kind`: Instagram sahifasi. Tanga obuna uchun emas, sahifani ochgani uchun beriladi:
+/// bot Instagram obunasini tekshira olmaydi, Meta esa obunani mukofotga almashtirishni taqiqlaydi.
+/// Shuning uchun u hech qachon majburiy bo'lmaydi.
+pub const INSTAGRAM: &str = "instagram";
+/// Telegram chat raqami 0 bo'lmaydi, shuning uchun yagona Instagram qatori shu raqamda turadi.
+const INSTAGRAM_CHAT: i64 = 0;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PlayerRow {
     pub id: i64,
@@ -32,7 +39,7 @@ pub struct AdminRow {
 pub struct Channel {
     pub id: i64,
     pub chat_id: i64,
-    /// `channel`, `group` yoki `supergroup`.
+    /// `channel`, `group`, `supergroup` yoki `instagram`.
     pub kind: String,
     pub title: String,
     pub username: Option<String>,
@@ -76,6 +83,42 @@ pub struct NewChannel {
     pub username: Option<String>,
     pub link: String,
     pub reward: i64,
+}
+
+impl NewChannel {
+    /// Instagram sahifasi: nom, `@nom` yoki ilovadan nusxalangan havola. Havolani o'zimiz tuzamiz.
+    pub fn instagram(input: &str, reward: i64) -> Option<Self> {
+        let name = instagram_name(input)?;
+        Some(Self {
+            chat_id: INSTAGRAM_CHAT,
+            kind: INSTAGRAM.into(),
+            title: "Instagram".into(),
+            link: format!("https://www.instagram.com/{name}/"),
+            username: Some(name),
+            reward,
+        })
+    }
+}
+
+/// Instagram qoidasi: 1-30 ta harf, raqam, nuqta va pastki chiziq; nuqta chetda yoki ketma-ket kelmaydi.
+fn instagram_name(input: &str) -> Option<String> {
+    let lower = input.trim().to_lowercase();
+    let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")).unwrap_or(&lower);
+    let rest = rest.strip_prefix("www.").or_else(|| rest.strip_prefix("m.")).unwrap_or(rest);
+    let name = match rest.strip_prefix("instagram.com") {
+        // Videoning yoki hikoyaning havolasi sahifa nomi emas.
+        Some(path) => path.strip_prefix('/')?.split(['/', '?', '#']).next().filter(|n| {
+            !["p", "reel", "reels", "stories", "share", "explore", "tv", "accounts", "direct"].contains(n)
+        })?,
+        None => rest,
+    };
+    let name = name.strip_prefix('@').unwrap_or(name);
+    let fits = (1..=30).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_')
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..");
+    fits.then(|| name.to_string())
 }
 
 /// Tugagan o'yin (statistika uchun).
@@ -405,18 +448,21 @@ impl Bank {
                 c.active = active;
                 c.reward = reward;
                 if let Some(r) = required {
-                    c.required = r;
+                    c.required = r && c.kind != INSTAGRAM;
                 }
                 Ok(())
             }
             Store::Pg(pool) => {
                 let done = sqlx::query(
-                    "update channels set active = $2, reward = $3, required = coalesce($4, required) where id = $1",
+                    "update channels set active = $2, reward = $3,
+                       required = coalesce($4, required) and kind <> $5
+                     where id = $1",
                 )
                 .bind(id)
                 .bind(active)
                 .bind(reward)
                 .bind(required)
+                .bind(INSTAGRAM)
                 .execute(pool)
                 .await?;
                 if done.rows_affected() == 0 {
@@ -427,9 +473,9 @@ impl Bank {
         }
     }
 
-    /// Majburiy (va yoqilgan) kanallar.
+    /// Majburiy (va yoqilgan) kanallar. Instagram sahifasi hech qachon bular qatorida emas.
     pub async fn required_channels(&self) -> Result<Vec<Channel>, BankError> {
-        Ok(self.channels().await?.into_iter().filter(|c| c.active && c.required).collect())
+        Ok(self.channels().await?.into_iter().filter(|c| c.active && c.required && c.kind != INSTAGRAM).collect())
     }
 
     /// O'yinchi uchun faol vazifalar.
@@ -452,30 +498,25 @@ impl Bank {
         Ok(list
             .into_iter()
             .zip(done)
-            .filter(|(c, done)| c.active || *done)
+            // Bajarilgan obuna ro'yxatda qoladi, o'chirilgan Instagram tugmasi esa hammadan yo'qoladi.
+            .filter(|(c, done)| c.active || (*done && c.kind != INSTAGRAM))
             .map(|(c, done)| Task { id: c.id, kind: c.kind, title: c.title, link: c.link, reward: c.reward, done })
             .collect())
     }
 
-    /// Obuna tasdiqlandi: mukofot bir marta. Qaytadi: yangi balans yoki
-    /// `None` (oldin olingan).
-    pub async fn claim_task(&self, channel: i64, player: i64, reward: i64) -> Result<Option<i64>, BankError> {
-        let key = task_key(channel, player);
-        match &self.store {
-            Store::Memory(m) => {
-                let mut m = m.lock().expect("qulf");
-                if m.keys.contains(&key) {
-                    return Ok(None);
-                }
-                m.credit(&key, "task", Some(player), reward, None)
+    /// Obuna tasdiqlandi yoki Instagram sahifasi ochildi: mukofot bir marta. Qaytadi: yangi balans
+    /// yoki `None` (oldin olingan).
+    pub async fn claim_task(&self, ch: &Channel, player: i64) -> Result<Option<i64>, BankError> {
+        let kind = if ch.kind == INSTAGRAM {
+            // Tangasiz tugma hech narsa yozmaydi: keyin tanga qo'shilsa, ochganlar ham oladi.
+            if ch.reward == 0 {
+                return Ok(None);
             }
-            Store::Pg(pool) => {
-                let mut tx = pool.begin().await?;
-                let b = crate::bank::pg_credit(&mut tx, &key, "task", Some(player), reward, None).await?;
-                tx.commit().await?;
-                Ok(b)
-            }
-        }
+            "visit"
+        } else {
+            "task"
+        };
+        self.grant(&task_key(ch.id, player), kind, player, ch.reward, None).await
     }
 
     pub async fn icon_task(&self, player: i64) -> Result<IconTask, BankError> {
@@ -570,7 +611,7 @@ impl Bank {
                        (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint,
                        (select coalesce(sum(amount), 0) from ledger
                           where kind = 'fee' and created_at > now() - interval '1 day')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle'))::bigint,
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle', 'visit'))::bigint,
                        (select count(*) from ledger where kind = 'task')::bigint,
                        (select count(*) from ledger where kind = 'task' and created_at > now() - interval '1 day')::bigint,
                        (select count(*) from referrals)::bigint,
@@ -606,6 +647,44 @@ impl Bank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instagram_name_takes_names_and_profile_links() {
+        for good in [
+            "kartaxona_bot",
+            " @KartaXona_Bot ",
+            "https://www.instagram.com/kartaxona_bot/",
+            "https://www.instagram.com/kartaxona_bot?igsh=MWQ1ZGUxMzBkMA==&utm_source=qr",
+            "http://m.instagram.com/kartaxona_bot#",
+            "instagram.com/@kartaxona_bot",
+        ] {
+            assert_eq!(instagram_name(good).as_deref(), Some("kartaxona_bot"), "{good}");
+        }
+        assert_eq!(instagram_name("a.b_9").as_deref(), Some("a.b_9"));
+        assert_eq!(instagram_name(&"a".repeat(30)).map(|n| n.len()), Some(30));
+        let long = "a".repeat(31);
+        for bad in [
+            "",
+            "@",
+            "https://www.instagram.com/",
+            "instagram.com",
+            "https://www.instagram.com/reel/DAbc123/",
+            "https://www.instagram.com/stories/kartaxona_bot/1",
+            "https://t.me/kartaxona_bot",
+            "https://instagram.com.example.uz/kartaxona_bot",
+            "karta xona",
+            "karta\"xona",
+            "кarta",
+            ".karta",
+            "karta.",
+            "karta..xona",
+            &long,
+        ] {
+            assert_eq!(instagram_name(bad), None, "{bad}");
+        }
+        let page = NewChannel::instagram("@kartaxona_bot", 1_000).unwrap();
+        assert_eq!((page.kind.as_str(), page.link.as_str()), ("instagram", "https://www.instagram.com/kartaxona_bot/"));
+    }
 
     #[test]
     fn query_parts_accept_ids_and_usernames() {

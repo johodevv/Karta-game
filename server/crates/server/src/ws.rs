@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
 
 use crate::actor::{Conn, TableCmd};
-use crate::admin::{Stats, ICON_REWARD};
+use crate::admin::{NewChannel, Stats, ICON_REWARD, INSTAGRAM};
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
@@ -525,15 +525,18 @@ async fn handle(
                 .await?
                 .filter(|c| c.active)
                 .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "vazifa topilmadi"))?;
-            let tg = app.telegram.as_ref().ok_or_else(telegram_down)?;
-            let member = tg.is_member(ch.chat_id, pid).await.map_err(|e| {
-                tracing::warn!(error = %e, channel = ch.id, "obunani tekshirib bo'lmadi");
-                ApiError::new(ErrorCode::Unavailable, "obunani tekshirib bo'lmadi")
-            })?;
-            if !member {
-                return Err(ApiError::new(ErrorCode::NotMember, "obuna topilmadi"));
+            // Instagram sahifasini ochganini faqat ilova biladi: Telegram'dan so'raladigan narsa yo'q.
+            if ch.kind != INSTAGRAM {
+                let tg = app.telegram.as_ref().ok_or_else(telegram_down)?;
+                let member = tg.is_member(ch.chat_id, pid).await.map_err(|e| {
+                    tracing::warn!(error = %e, channel = ch.id, "obunani tekshirib bo'lmadi");
+                    ApiError::new(ErrorCode::Unavailable, "obunani tekshirib bo'lmadi")
+                })?;
+                if !member {
+                    return Err(ApiError::new(ErrorCode::NotMember, "obuna topilmadi"));
+                }
             }
-            if let Some(balance) = app.bank.claim_task(ch.id, pid, ch.reward).await? {
+            if let Some(balance) = app.bank.claim_task(&ch, pid).await? {
                 conn.send(&ServerMsg::TaskDone { id, reward: ch.reward, balance });
             }
             conn.send(&tasks_msg(app, pid).await?);
@@ -618,6 +621,18 @@ async fn handle(
                 // Yangi majburiy kanal: hamma qaytadan tekshiriladi.
                 app.members.lock().expect("qulf").clear();
             }
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminSetInstagram { name, reward } => {
+            let r = need_role(app, pid, false).await?;
+            if !(0..=crate::admin::MAX_REWARD).contains(&reward) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "mukofot 0 dan 100 000 gacha"));
+            }
+            let page = NewChannel::instagram(&name, reward)
+                .ok_or_else(|| ApiError::new(ErrorCode::BadRequest, "Instagram nomi noto'g'ri. Masalan: kartaxona"))?;
+            app.bank.add_channel(&page, pid).await?;
+            tracing::info!(by = pid, link = %page.link, reward, "Instagram sahifasi saqlandi");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }

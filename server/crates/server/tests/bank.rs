@@ -357,8 +357,8 @@ async fn admin_flow(bank: Bank) {
 
     let tasks = bank.tasks(p.id).await.unwrap();
     assert!(tasks.iter().any(|t| t.id == ch.id && !t.done));
-    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), Some(6_000));
-    assert_eq!(bank.claim_task(ch.id, p.id, 1_000).await.unwrap(), None);
+    assert_eq!(bank.claim_task(&ch, p.id).await.unwrap(), Some(6_000));
+    assert_eq!(bank.claim_task(&ch, p.id).await.unwrap(), None);
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id && t.done));
     assert_eq!(bank.channel(ch.id).await.unwrap().unwrap().claimed, 1);
 
@@ -376,6 +376,31 @@ async fn admin_flow(bank: Bank) {
     assert!(!bank.tasks(other.id).await.unwrap().iter().any(|t| t.id == ch.id), "o'chirilgani ko'rinmaydi");
     assert!(bank.tasks(p.id).await.unwrap().iter().any(|t| t.id == ch.id), "bajarilgani tarixda qoladi");
     assert_eq!(bank.set_channel(-5, true, 1, None).await, Err(BankError::NotFound));
+
+    // Instagram sahifasi: yagona qator, qayta saqlansa nomi yangilanadi, raqami o'zgarmaydi.
+    let page = bank.add_channel(&NewChannel::instagram("@eski_nom", 0).unwrap(), owner.id).await.unwrap();
+    // Tangasiz tugma hech narsa yozmaydi: tanga qo'shilganda ochgan odam ham oladi.
+    assert_eq!(bank.claim_task(&page, p.id).await.unwrap(), None);
+    let new = NewChannel::instagram("https://www.instagram.com/KartaXona_bot?igsh=x", 700).unwrap();
+    let page = bank.add_channel(&new, owner.id).await.unwrap();
+    assert_eq!((page.kind.as_str(), page.username.as_deref()), ("instagram", Some("kartaxona_bot")));
+    assert_eq!((page.link.as_str(), page.reward), ("https://www.instagram.com/kartaxona_bot/", 700));
+    assert_eq!(bank.channels().await.unwrap().iter().filter(|c| c.kind == "instagram").count(), 1);
+    let insta = |list: Vec<kartaxona_server::admin::Task>| list.into_iter().find(|t| t.kind == "instagram");
+    assert!(!insta(bank.tasks(p.id).await.unwrap()).unwrap().done);
+    let tasks_before = bank.stats().await.unwrap().tasks_total;
+    let had = balance(&bank, p.id).await;
+    assert_eq!(bank.claim_task(&page, p.id).await.unwrap(), Some(had + 700));
+    assert_eq!(bank.claim_task(&page, p.id).await.unwrap(), None, "faqat bir marta");
+    assert_eq!(bank.history(p.id, 1).await.unwrap()[0].kind, "visit");
+    assert_eq!(bank.stats().await.unwrap().tasks_total, tasks_before, "sahifani ochish obuna hisoblanmaydi");
+    // Hech qachon majburiy bo'lmaydi; o'chirilsa ochganlarga ham ko'rinmaydi.
+    bank.set_channel(page.id, true, 700, Some(true)).await.unwrap();
+    assert!(!bank.channel(page.id).await.unwrap().unwrap().required);
+    assert!(bank.required_channels().await.unwrap().is_empty());
+    assert!(insta(bank.tasks(p.id).await.unwrap()).unwrap().done);
+    bank.set_channel(page.id, false, 700, None).await.unwrap();
+    assert!(insta(bank.tasks(p.id).await.unwrap()).is_none());
 
     // Telefon ekraniga belgi: mukofot bir marta va alohida turda (obunalar soniga qo'shilmaydi).
     let had = bank.wallet(other.id, NOW).await.unwrap().balance;

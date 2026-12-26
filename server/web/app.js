@@ -639,6 +639,7 @@
       case "admin":
         if (S.panel && m.channels.length > S.panel.channels.length) { S.form.chat = ""; S.form.reward = ""; }
         if (S.panel && m.admins.length !== S.panel.admins.length) S.found = null;
+        fillInsta(m);
         S.panel = m;
         render();
         break;
@@ -998,6 +999,7 @@
     }
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
     S.btWait = null;
+    S.instaSent = null;
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
     if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
@@ -1886,8 +1888,14 @@
   }
 
   // ---------- vazifalar ----------
+  // Instagram sahifamiz: tanga obuna uchun emas, sahifani ochgani uchun bir marta. Nomni admin yozadi.
+  function instaRow(x) {
+    return `<div class="row ${x.done ? "done" : ""}" data-key="insta">${Big("camera")}<div class="grow"><b>${esc(t("insta_t"))}</b>${x.reward ? `<small>${coin(x.reward)}</small>` : ""}</div>
+        ${x.done ? `<span class="badge green">✓</span>` : S.opened[x.id] && x.reward ? `<button class="btn slim gold" data-act="task-check" data-v="${x.id}">${esc(t("claim"))}</button>` : `<button class="btn slim green" data-act="task-open" data-v="${x.id}" data-k="${esc(x.link)}">${esc(t("open"))}</button>`}</div>`;
+  }
   function tasksScreen() {
-    const list = S.tasks;
+    const page = (S.tasks || []).find((x) => x.kind === "instagram");
+    const list = S.tasks && S.tasks.filter((x) => x !== page);
     // Kanal vazifalari bo'lmasa bo'limning o'zi ham chiqmaydi.
     const subs = !list ? spin() : !list.length ? "" : `<div class="sec">${esc(t("subs_title"))}</div>` + list.map((x) => `<div class="row ${x.done ? "done" : ""}" data-key="k${x.id}">${Big(x.kind === "channel" ? "bolt" : "friends")}
         <div class="grow"><b class="cut2">${esc(x.title)}</b><small>${coin(x.reward)}</small></div>
@@ -1900,7 +1908,7 @@
     const icon = ic && (ic.done ? S.iconGot : iconAble()) ? `<div class="row ${ic.done ? "done" : ""}" data-key="icon">${Big("phone")}<div class="grow"><b>${esc(t("icon_t"))}</b><small>${coin(ic.reward)}</small></div>
         ${ic.done ? `<span class="badge green">✓</span>` : `<button class="btn slim green" data-act="icon-add">${esc(t("add"))}</button>`}</div>` : "";
     return `<div class="page">${head(t("tasks"))}<div class="cols"><div class="panel col"><div class="scroll">${questsBlock()}</div></div>
-      <div class="panel col"><div class="scroll">${gift}${inv}${icon}${subs}</div></div></div></div>`;
+      <div class="panel col"><div class="scroll">${gift}${inv}${icon}${page ? instaRow(page) : ""}${subs}</div></div></div></div>`;
   }
   // Kundalik vazifalar: har kuni Toshkent vaqti bilan 00:00 da yangilanadi.
   function questTitle(id) {
@@ -1975,14 +1983,32 @@
         <div class="muted small">${esc(t("add_admin_hint"))}</div>${found}</div><div class="sec">${esc(t("adm_admins"))}</div>${list}`;
   }
 
-  function adminChannels(list) {
+  // Instagram maydonlari serverdagi qiymatni ko'rsatadi; admin yozib turgan bo'lsa tegilmaydi.
+  function fillInsta(m) {
+    const of = (p) => (p && p.channels.find((c) => c.kind === "instagram")) || { username: "", reward: 1000 };
+    const was = of(S.panel), now = of(m), saved = S.instaSent === now.reward;
+    for (const [f, k] of [["insta", "username"], ["insta_reward", "reward"]]) {
+      if (saved || S.form[f] === undefined || S.form[f] === String(was[k])) S.form[f] = String(now[k]);
+    }
+    if (saved) toast(t("task_done"));
+    S.instaSent = null;
+  }
+  function adminInstagram(c) {
+    return `<div class="box"><div class="lbl">${esc(t("adm_insta"))}${c ? ` · ${esc(t("claimed", { n: c.claimed }))}` : ""}</div>
+      <div class="inline">${input("insta", "@nom / instagram.com/nom")}${input("insta_reward", t("reward"), "number")}<button class="btn slim gold" data-act="insta-save">${esc(t("save"))}</button>
+        ${c ? `<button class="btn slim ${c.active ? "red" : "green"}" data-act="ch-toggle" data-v="${c.id}">${esc(t(c.active ? "disable" : "enable"))}</button>` : ""}</div>
+      <div class="muted small">${esc(t("adm_insta_hint"))}</div></div>`;
+  }
+
+  function adminChannels(all) {
+    const page = all.find((c) => c.kind === "instagram"), list = all.filter((c) => c !== page);
     const rows = list.length ? list.map((c) => `<div class="row fw ${c.active ? "" : "off"}"><div class="grow"><b class="cut">${esc(c.title)}</b><small>${esc(t(c.kind === "channel" ? "task_channel" : "task_group"))} · ${c.username ? "@" + esc(c.username) : esc(c.link)} · ${esc(t("claimed", { n: c.claimed }))}</small></div>
         <div class="inline"><button class="btn slim" data-act="ch-reward" data-v="${c.id}"><i class="coin"></i>${short(c.reward)}</button>
           <button class="btn slim ${c.required ? "gold" : ""}" data-act="ch-required" data-v="${c.id}">${esc(t(c.required ? "required_on" : "required_off"))}</button>
           <button class="btn slim ${c.active ? "red" : "green"}" data-act="ch-toggle" data-v="${c.id}">${esc(t(c.active ? "disable" : "enable"))}</button></div></div>`).join("") : `<div class="empty">${esc(t("no_channels"))}</div>`;
     return `<div class="box"><div class="lbl">${esc(t("add_channel"))}</div>
       <div class="inline">${input("chat", "@kanal / t.me/kanal")}${input("reward", t("reward"), "number")}<button class="btn slim gold" data-act="ch-add">${esc(t("add"))}</button></div>
-      <div class="muted small">${esc(t("add_channel_hint"))}</div></div>${rows}`;
+      <div class="muted small">${esc(t("add_channel_hint"))}</div></div>${rows}${adminInstagram(page)}`;
   }
 
   // ---------- kutish xonasi ----------
@@ -3020,12 +3046,13 @@
       haptic("light");
       render();
     },
-    // Kanal ochiladi; odam qaytib kelganda obunasi o'zi tekshiriladi (backToApp).
+    // Kanal yoki sahifa ochiladi; odam qaytib kelganda mukofoti o'zi tekshiriladi (backToApp).
     "task-open"(v, el) {
       const link = el.dataset.k;
       S.visit = { task: v ? parseInt(v, 10) : null, at: Date.now() };
       if (v) S.opened[v] = true;
       if (tg && tg.openTelegramLink && /^https:\/\/t\.me\//.test(link)) tg.openTelegramLink(link);
+      else if (tg && tg.openLink) tg.openLink(link);
       else window.open(link, "_blank", "noopener");
       render();
     },
@@ -3140,6 +3167,13 @@
       const reward = parseInt(S.form.reward, 10);
       if (!chat || !(reward >= 0)) { toast(t("fill_fields"), true); return; }
       send({ type: "admin_add_channel", chat, reward });
+    },
+    "insta-save"() {
+      const name = (S.form.insta || "").trim();
+      const reward = parseInt(S.form.insta_reward, 10);
+      if (!name || !(reward >= 0)) { toast(t("fill_fields"), true); return; }
+      // Javob kelganda shu miqdor bilan solishtiriladi: «Bajarildi» faqat chindan saqlanganda chiqadi.
+      S.instaSent = send({ type: "admin_set_instagram", name, reward }) ? reward : null;
     },
     "ch-required"(v) {
       const c = channel(v);

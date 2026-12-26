@@ -35,8 +35,9 @@ pub const COMMISSION_PERCENT: i64 = 5;
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
 /// `gift`: ega admin paneldan bergan tanga. `friend`: do'st taklif qilish mukofoti.
 /// `icon`: o'yin belgisini telefon ekraniga qo'ygani uchun. `battle`: viloyatlar jangi sovrini.
-pub const MINTED: [&str; 11] =
-    ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon", "battle"];
+/// `visit`: Instagram sahifasini ochgani uchun.
+pub const MINTED: [&str; 12] =
+    ["welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon", "battle", "visit"];
 /// Ega bir martada beradigan eng ko'p tanga.
 pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
@@ -764,7 +765,7 @@ impl Bank {
                      + (select coalesce(sum(amount), 0) from escrows where status = 'held')::bigint
                      + (select coalesce(sum(amount), 0) from ledger where kind = 'fee')::bigint
                      - (select coalesce(sum(amount), 0) from ledger where kind = 'shop')::bigint,
-                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle'))::bigint",
+                       (select coalesce(sum(amount), 0) from ledger where kind in ('welcome', 'daily', 'task', 'season', 'prize', 'level', 'quest', 'gift', 'friend', 'icon', 'battle', 'visit'))::bigint",
                 )
                 .fetch_one(pool)
                 .await?;
