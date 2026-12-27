@@ -1501,6 +1501,9 @@ impl TableState {
 
     /// Qo'l yopilgan bo'lsa, ko'rsatish pauzasini boshlaydi.
     fn hold_after(&mut self, closed: Closed, now: Instant) {
+        // Har yurishdan keyin vaqt boshidan: navbat o'sha odamda qolsa ham (Durakda keyingi kartani urish,
+        // Burada qo'lni olib yana yurish) oldingi yurishdan qolgan soniyalar bilan qolmaydi.
+        self.deadline = None;
         let pause = match closed {
             Closed::No => return,
             Closed::Trick { drawn } => self.timing.trick_pause + self.deal_time(drawn),
@@ -2180,6 +2183,43 @@ mod tests {
         }
         run_to_end(&mut t, &mut now);
         assert_eq!(t.stage(), Stage::Finished);
+    }
+
+    /// Bir nechta karta yurilsa himoyachining vaqti har urganidan keyin yangilanadi: o'rtada kartalarni o'zi olib qo'ymaydi.
+    #[test]
+    fn durak_time_restarts_after_each_beat() {
+        let mut seen = 0;
+        for seed in 0..400 {
+            let mut now = Instant::now();
+            let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+            let set = settings(GameKind::Durak, 2, TableMode::Public);
+            let mut t = TableState::new("D".into(), set, &ali, fast(), Some(seed)).unwrap();
+            t.join(&ali, now).unwrap();
+            t.join(&vali, now).unwrap();
+            now += Duration::from_secs(1);
+            let Some(Game::Durak(g)) = &t.game else { unreachable!() };
+            let (from, to, trump) = (g.attacker(), g.defender(), g.trump());
+            let pair = g.hand(from).iter().find_map(|a| {
+                let same: Vec<_> = g.hand(from).iter().copied().filter(|c| c.rank == a.rank).take(2).collect();
+                (same.len() == 2).then_some(same)
+            });
+            let Some(pair) = pair else { continue };
+            let found = pair.iter().find_map(|&a| {
+                g.hand(to).iter().find(|&&c| kartaxona_core::durak::beats(c, a, trump)).map(|&c| (a, c))
+            });
+            let Some((attack, with)) = found else { continue };
+            seen += 1;
+            let id = |seat: usize| seat as i64 + 1;
+            let go = |action| GameMove::Durak { action };
+            t.apply(id(from), t.rev(), 1, go(DurakAction::Attack(pair)), now).unwrap();
+            now += Duration::from_secs(4); // 5 soniyadan 4 tasi o'tdi
+            t.apply(id(to), t.rev(), 1, go(DurakAction::Beat { attack, with }), now).unwrap();
+            assert_eq!(t.deadline, Some(now + Duration::from_secs(5)), "seed {seed}");
+            now += Duration::from_secs(2);
+            t.tick(now);
+            assert!(matches!(&t.game, Some(Game::Durak(g)) if !g.is_taking()), "seed {seed}");
+        }
+        assert!(seen > 20, "{seen}");
     }
 
     /// Qayta o'yinni yutqazgandan keyingi o'yinchi boshlaydi, kozirlardan qat'i nazar.

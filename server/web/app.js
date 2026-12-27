@@ -2334,7 +2334,7 @@
       ${o.me}
       ${canChat ? `<button class="rbtn say" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("smile")}</button>` : ""}
       ${bubbles(tbl, opps, pos)}
-      ${!tutor(tbl) ? "" : o.chip ? finger("felt") : o.main && !o.tip ? finger("main") : ""}
+      ${!tutor(tbl) ? "" : o.chip && !o.tip ? finger("felt") : o.main && !o.tip ? finger("main") : ""}
       ${S.chatOpen ? chatPanel() : ""}
       <div class="side">${o.status}${o.chip || (o.hint ? `<div class="hint ${(store.get("games") || 0) > 2 ? "late" : ""}">${esc(o.hint)}</div>` : "")}${o.main || ""}</div>
       ${o.hand}
@@ -2637,16 +2637,21 @@
         if (o.canDone && !S.busy) main = `<button class="btn green big" data-act="d-done">${esc(t(v.taking ? "d_enough" : "d_bito"))}</button>`;
       }
     } else if (o.role === "defend" && o.open) {
-      hint = targets.length > 1 ? t("d_pick_target") : v.hand.some(o.canBeat) || o.transferRank ? t("d_defend_hint") : t("d_cant_beat");
+      const some = v.hand.some(o.canBeat);
+      hint = targets.length > 1 ? t("d_pick_target") : some || o.transferRank ? t("d_defend_hint") : t("d_cant_beat");
       dim = (c) => !o.canBeat(c) && !(o.transferRank && rank(c) === o.transferRank);
       // Shu qiymatdagi kozir ikkalasiga ham yaraydi: o'yinchi o'zi tanlaydi.
       const pass = !!o.canTransfer && o.canTransfer(S.sel), one = S.sel.length === 1 && targets.length === 1;
-      if (one) chip = pc(pass ? "green two" : "green", "d-beat", t("d_beat"));
+      // Karta tanlanmagan bo'lsa ham «Urish» ko'rinib turadi: yolg'iz «Olaman» «urib bo'lmaydi» degandek tuyulardi.
+      if (one || (some && !S.sel.length)) chip = pc(pass ? "green two" : "green", "d-beat", t("d_beat"));
       if (pass) chip += pc(one ? "dark two" : "dark", "d-transfer", t("d_transfer"));
-      if (o.canTake && !S.busy) main = `<button class="btn red big" data-act="d-take">${esc(t("d_take"))}</button>`;
+      // Hammasini yopib bo'ladigan bo'lsa «Olaman» ko'zga tashlanmaydi: asosiy yo'l kartani urish.
+      const can = o.open.every((a) => v.hand.some((c) => durakBeats(c, a, trumpSuit)));
+      if (o.canTake && !S.busy) main = `<button class="btn ${can ? "ghost" : "red"} big" data-act="d-take">${esc(t("d_take"))}</button>`;
     }
 
-    const tip = tutor(tbl) && !chip ? hand.find((c) => !S.sel.includes(c) && !(dim && dim(c))) : null;
+    if (!main) S.mainAt = 0; else if (!S.mainAt) S.mainAt = Date.now();
+    const tip = tutor(tbl) && (!chip || !S.sel.length) ? hand.find((c) => !S.sel.includes(c) && !(dim && dim(c))) : null;
     const myRole = you == null ? "" : role(you);
     const myTurn = isMyTurn(tbl);
     S.dimFn = o.lead ? null : dim;
@@ -3439,17 +3444,28 @@
     "bura-play"() { if (S.sel.length && !act({ game: "bura", cards: S.sel.slice() })) S.sel = []; },
     "d-attack"() { if (S.sel.length && !act({ game: "durak", action: { attack: S.sel.slice() } })) S.sel = []; },
     "d-transfer"() { if (S.sel.length && !act({ game: "durak", action: { transfer: S.sel.slice() } })) S.sel = []; },
-    "d-take"() { act({ game: "durak", action: "take" }); S.sel = []; },
-    "d-done"() { act({ game: "durak", action: "done" }); S.sel = []; },
+    "d-take"() { if (tooSoon()) return; act({ game: "durak", action: "take" }); S.sel = []; },
+    "d-done"() { if (tooSoon()) return; act({ game: "durak", action: "done" }); S.sel = []; },
     "d-beat"() {
       const v = durakView(S.table);
       const o = v && durakOptions(S.table, v);
-      if (!o || !o.targetsFor || S.sel.length !== 1) return;
+      if (!o || !o.targetsFor || S.busy) return;
+      if (!S.sel.length) {
+        // Tanlanmagan: eng arzon mos karta ko'tariladi, yana bir bosish bilan uradi.
+        const tr = suit(v.trump_card), cost = (c) => durakRank(c) + (suit(c) === tr ? 100 : 0);
+        const c = v.hand.filter(o.canBeat).sort((x, y) => cost(x) - cost(y))[0];
+        if (c) { S.sel = [c]; haptic("select"); render(); }
+        return;
+      }
+      if (S.sel.length !== 1) return;
       const targets = o.targetsFor(S.sel[0]);
       if (targets.length === 1) beat(S.sel[0], targets[0]);
       else toast(t("d_pick_target"));
     },
   };
+
+  // «Olaman» va «Bito» yurish tugmasi turgan joyda chiqadi: ikki marta tez bosilgan barmoq uni bosib yubormasin.
+  const tooSoon = () => Date.now() - (S.mainAt || 0) < 500;
 
   const channel = (v) => S.panel && S.panel.channels.find((x) => String(x.id) === String(v));
   // Stoldan chiqish (o'yin ketayotgan bo'lsa o'rnimda bot qoladi).
