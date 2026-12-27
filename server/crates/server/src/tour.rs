@@ -21,12 +21,13 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::actor::MatchReport;
 use crate::auth::{clean_name, PlayerInfo};
-use crate::bank::{unix_now, Bank, BankError, Pot, COMMISSION_PERCENT};
+use crate::bank::{unix_now, Bank, BankError, Pot, COMMISSION_PERCENT, DAY, DAY_SHIFT};
+use crate::crier::game_name;
 use crate::hub::Hub;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSettings};
 use crate::registry::Registry;
 use crate::table::MatchRef;
-use crate::telegram::{Lang, Telegram};
+use crate::telegram::{plain_name, thousands, Lang, Telegram};
 
 pub const SIZES: [usize; 4] = [4, 8, 16, 32];
 pub const FEES: [i64; 5] = [0, 100, 500, 1_000, 5_000];
@@ -50,6 +51,9 @@ const DAILY_CREATOR: i64 = 0;
 const REMIND_BEFORE: i64 = 600;
 /// Boshlanishidan shuncha soniya oldin hamma chaqiriladi.
 const CALL_BEFORE: i64 = 60;
+/// Hammaga ochiq turnir guruhga ochilishi bilan va boshlanishiga shuncha soniya qolganda qayta aytiladi.
+/// Kunlik turnir 21:00 da: 9:00, 15:00, 18:00, 20:00, 20:30, 20:45, 20:55 va 20:59.
+const GROUP_MARKS: [i64; 8] = [60, 300, 900, 1_800, 3_600, 3 * 3_600, 6 * 3_600, 12 * 3_600];
 const ID_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ID_LEN: usize = 8;
 
@@ -128,6 +132,11 @@ pub struct Tour {
     /// Boshlanishidan sal oldin hamma chaqirilgan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub called: bool,
+    /// Guruhga oxirgi taklif qaysi bosqichda ketgan (`GROUP_MARKS`dan) va hozir turgan xabar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cried: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<(i64, i64)>,
 }
 
 /// Mijozga yuboriladigan ko'rinish.
@@ -145,7 +154,7 @@ impl Tour {
         TourView {
             pool: pool(self.fee, self.players.len()),
             starts_in_s: (self.starts_at - now).max(0),
-            tour: self.clone(),
+            tour: Tour { cried: None, post: None, ..self.clone() },
         }
     }
 
@@ -174,6 +183,55 @@ impl Tour {
     /// Boshlanishiga bir daqiqa qoldi: yozilganlar chaqiriladi.
     fn call_due(&self, now: i64) -> bool {
         !self.called && self.status == TourStatus::Registering && self.starts_at - now <= CALL_BEFORE
+    }
+
+    /// Guruhga hozir chiqadigan taklifning bosqichi. «Boshlash» bosilgandan keyin aytilmaydi: ulgurib bo'lmaydi.
+    fn cry_due(&self, now: i64) -> Option<i64> {
+        let left = self.starts_at - now;
+        if !self.recruiting() || left < 30 {
+            return None;
+        }
+        let mark = GROUP_MARKS.into_iter().find(|&m| left <= m)?;
+        self.cried.is_none_or(|c| mark < c).then_some(mark)
+    }
+
+    /// Hammaga ochiq, joyi bor va hali boshlanmagan.
+    fn recruiting(&self) -> bool {
+        self.official && self.status == TourStatus::Registering && self.players.len() < self.size
+    }
+
+    /// Guruhdagi taklif: sarlavha va matn.
+    fn group_text(&self, now: i64) -> (String, String) {
+        let min = ((self.starts_at - now) as f64 / 60.0).round().max(1.0) as i64;
+        let left = match (min / 60, min % 60) {
+            (0, m) => format!("{m} daqiqa"),
+            (h, 0) => format!("{h} soat"),
+            (h, m) => format!("{h} soat {m} daqiqa"),
+        };
+        let title = match min {
+            1 => "🔥 Turnir hozir boshlanadi!".to_string(),
+            2..=15 => format!("⏳ Turnir {min} daqiqadan keyin boshlanadi!"),
+            _ => "🏆 Turnirga taklif".to_string(),
+        };
+        let clock = (self.starts_at + DAY_SHIFT as i64).rem_euclid(DAY as i64) / 60;
+        let mut lines = vec![
+            format!("🃏 «{}» · {}", plain_name(&self.name, 40), game_name(self.game)),
+            format!("⏰ Soat {:02}:{:02} da boshlanadi ({left} qoldi)", clock / 60, clock % 60),
+        ];
+        let prize = self.bonus + pool(self.fee, self.players.len());
+        if prize > 0 {
+            let more = if self.fee > 0 { ", har yozilgan bilan oshadi" } else { "" };
+            lines.push(format!("🎁 Sovrin: {} tanga{more}", thousands(prize)));
+        }
+        lines.push(match self.fee {
+            0 => "🎟 Qatnashish bepul".into(),
+            fee => format!("🎟 Qatnashish: {} tanga", thousands(fee)),
+        });
+        lines.push(match self.players.len() {
+            0 => format!("🪑 {} ta joy bor — birinchi bo‘lib yoziling!", self.size),
+            n => format!("🪑 Yozilganlar: {n}/{} — tezroq kel!", self.size),
+        });
+        (title, format!("{}\n\n👇 Bos va turnirga yozil:", lines.join("\n")))
     }
 
     fn active(&self) -> bool {
@@ -543,7 +601,11 @@ struct Service {
     reports: mpsc::Sender<MatchReport>,
     daily: bool,
     waiting: HashMap<String, Waiting>,
+    posted: mpsc::Sender<Posted>,
 }
+
+/// Guruhga chiqqan taklif: turnir, guruh va xabar raqami.
+type Posted = (String, (i64, i64));
 
 async fn run(
     deps: Deps,
@@ -551,7 +613,9 @@ async fn run(
     rep_tx: mpsc::Sender<MatchReport>,
     mut rep_rx: mpsc::Receiver<MatchReport>,
 ) {
-    let mut svc = Service { deps, tours: HashMap::new(), reports: rep_tx, daily: false, waiting: HashMap::new() };
+    let (posted, mut post_rx) = mpsc::channel(16);
+    let mut svc =
+        Service { deps, tours: HashMap::new(), reports: rep_tx, daily: false, waiting: HashMap::new(), posted };
     svc.recover().await;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
@@ -561,6 +625,7 @@ async fn run(
                 None => break,
             },
             Some(r) = rep_rx.recv() => svc.report(r).await,
+            Some((id, post)) = post_rx.recv() => svc.posted(&id, post).await,
             _ = tick.tick() => svc.tick().await,
         }
     }
@@ -727,6 +792,8 @@ impl Service {
             finished_at: None,
             reminded: false,
             called: false,
+            cried: None,
+            post: None,
         };
         // Yopiq turnirni ochgan o'zi birinchi qatnashchi.
         if !req.official && t.fee > 0 {
@@ -1104,6 +1171,8 @@ impl Service {
             finished_at: None,
             reminded: false,
             called: false,
+            cried: None,
+            post: None,
         };
         self.tours.insert(id.clone(), t);
         self.save(&id).await;
@@ -1125,6 +1194,48 @@ impl Service {
             Lang::Ru => (format!("🏆 «{}» начнётся через {min} мин. Соперники уже собираются!", t.name), "🃏 Войти"),
             Lang::En => (format!("🏆 «{}» starts in {min} min. Your rivals are gathering!", t.name), "🃏 Enter"),
         });
+    }
+
+    /// Hammaga ochiq turnirlarni guruhga aytish: yangisi chiqqach eskisi o'chadi, boshlangach hech biri qolmaydi.
+    async fn cry(&mut self) {
+        let now = unix_now();
+        let on = self.deps.registry.announces() && self.deps.registry.crier().ready();
+        let mut changed = Vec::new();
+        for t in self.tours.values_mut() {
+            if !t.recruiting() {
+                if let Some(post) = t.post.take() {
+                    erase(&self.deps.registry, post);
+                    changed.push(t.id.clone());
+                }
+                continue;
+            }
+            let Some(mark) = t.cry_due(now).filter(|_| on) else { continue };
+            t.cried = Some(mark);
+            changed.push(t.id.clone());
+            let (registry, done, id) = (Arc::clone(&self.deps.registry), self.posted.clone(), t.id.clone());
+            let (title, text) = t.group_text(now);
+            tokio::spawn(async move {
+                let link = crate::friends::Start { tour: Some(id.clone()), ..Default::default() };
+                if let Some(post) = registry.crier().send(&title, &text, "🏆 Turnirni ochish", &link).await {
+                    tracing::info!(tour = %id, mark, "turnir guruhga aytildi");
+                    let _ = done.send((id, post)).await;
+                }
+            });
+        }
+        for id in changed {
+            self.save(&id).await;
+        }
+    }
+
+    async fn posted(&mut self, id: &str, post: (i64, i64)) {
+        let old = match self.tours.get_mut(id) {
+            Some(t) if t.recruiting() => t.post.replace(post),
+            _ => Some(post), // yuborilguncha turnir boshlanib ketdi
+        };
+        if let Some(old) = old {
+            erase(&self.deps.registry, old);
+        }
+        self.save(id).await;
     }
 
     async fn tick(&mut self) {
@@ -1159,7 +1270,13 @@ impl Service {
             }
         }
         self.gather();
+        self.cry().await;
     }
+}
+
+fn erase(registry: &Arc<Registry>, (chat, id): (i64, i64)) {
+    let registry = Arc::clone(registry);
+    tokio::spawn(async move { registry.crier().erase(chat, id).await });
 }
 
 /// Navbatdagi kunlik turnir: raqami, o'yini va boshlanish vaqti.
@@ -1255,6 +1372,38 @@ mod tests {
             play(&mut b, |a, b| a.max(b));
             assert_eq!(champion(&b), Some(k), "eng katta raqam yutadi: {k}");
         }
+    }
+
+    /// Kunlik turnir guruhga kun davomida aytib turiladi, tunda ochilganda emas.
+    #[test]
+    fn group_hears_about_a_tour_until_it_starts() {
+        let start = 20_812 * 86_400 + DAILY_AT;
+        let mut t: Tour = serde_json::from_value(serde_json::json!({
+            "id": "KUB23456", "name": "KartaXona kubogi", "game": "durak", "size": 32, "fee": 0, "bonus": 50_000,
+            "official": true, "creator": DAILY_CREATOR, "creator_name": "KartaXona", "created_at": start - 86_400,
+            "starts_at": start, "status": "registering", "players": [], "rounds": [], "champion": null,
+            "payouts": [], "finished_at": null
+        }))
+        .unwrap();
+        let mut heard = Vec::new();
+        for now in start - 86_400..=start {
+            if let Some(mark) = t.cry_due(now) {
+                t.cried = Some(mark);
+                heard.push((start - now) / 60);
+            }
+        }
+        assert_eq!(heard, [720, 360, 180, 60, 30, 15, 5, 1]);
+        let (title, text) = t.group_text(start - 3_600);
+        assert_eq!(title, "🏆 Turnirga taklif");
+        for part in ["«KartaXona kubogi» · Durak", "Soat 21:00 da boshlanadi (1 soat qoldi)", "50 000 tanga", "bepul"]
+        {
+            assert!(text.contains(part), "{text}");
+        }
+        assert_eq!(t.group_text(start - 300).0, "⏳ Turnir 5 daqiqadan keyin boshlanadi!");
+        t.cried = None;
+        assert_eq!(t.cry_due(start - 10), None, "«Boshlash» bosilgan");
+        t.official = false;
+        assert_eq!(t.cry_due(start - 3_600), None, "faqat havola bilan kiriladigan turnir");
     }
 
     /// Juftlikka hech kim kelmasa g'olib o'ylab topilmaydi.

@@ -1199,3 +1199,95 @@ async fn tournament_calls_those_who_left() {
         assert_eq!(state.bank.wallet(p, 0).await.unwrap().balance, 5_000, "badal qaytdi");
     }
 }
+
+/// Hammaga ochiq turnir guruhga ochilishi bilan aytiladi, yangi eslatma eskisining o'rniga chiqadi,
+/// boshlangach guruhda qolmaydi. Yopiq turnir aytilmaydi.
+#[tokio::test]
+async fn official_tours_are_announced_in_the_group() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let timing = Timing { tour_start: Duration::from_secs(1), ..Timing::default() };
+    let state = app::state(&tg_config(api, timing));
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let group = NewChannel {
+        chat_id: -100999,
+        kind: "supergroup".into(),
+        title: "Karta Xona".into(),
+        username: None,
+        link: "https://t.me/x".into(),
+        reward: 0,
+    };
+    state.bank.add_channel(&group, 900).await.unwrap();
+    let people = [PlayerInfo::new(611, "Ali"), PlayerInfo::new(612, "Vali")];
+    for p in &people {
+        state.bank.ensure_player(p, Some("uz"), 5_000).await.unwrap();
+    }
+    let req = |name: &str, official: bool| NewTour {
+        game: GameKind::Bura,
+        size: 8,
+        fee: 100,
+        delay_min: 5,
+        name: Some(name.into()),
+        official,
+        bonus: if official { 10_000 } else { 0 },
+    };
+    let sent = |method: &str| -> Vec<Value> {
+        calls.lock().unwrap().iter().filter(|(m, _)| m == method).map(|(_, b)| b.clone()).collect()
+    };
+    let wait = |method: &'static str, n: usize| async move {
+        for _ in 0..100 {
+            if sent(method).len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{method} {n} marta kelmadi");
+    };
+    state.tours.create(people[0].clone(), None, req("Yopiq", false)).await.unwrap();
+    let id = state.tours.create(people[0].clone(), None, req("Ochiq", true)).await.unwrap().tour.id;
+    wait("sendPhoto", 1).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let posts = sent("sendPhoto");
+    assert_eq!(posts.len(), 1, "yopiq turnir aytilmaydi, ochig'i bir marta");
+    let text = posts[0]["caption"].as_str().unwrap();
+    assert!(text.starts_with("⏳ Turnir 5 daqiqadan keyin boshlanadi!") && text.contains("«Ochiq» · Bura"), "{text}");
+    assert_eq!(posts[0]["chat_id"], -100999);
+    let button = &posts[0]["reply_markup"]["inline_keyboard"][0][0];
+    assert_eq!(button["url"], format!("https://t.me/KartaXonaTestBot/play?startapp=tour_{id}"));
+
+    if state.tours.get(id.clone()).await.unwrap().tour.players.len() < 2 {
+        for p in &people {
+            let _ = state.tours.join(p.clone(), None, id.clone()).await;
+        }
+    }
+    assert!(sent("deleteMessage").is_empty());
+    let view = state.tours.start_now(611, true, id.clone()).await.unwrap();
+    assert!(view.tour.post.is_none(), "guruh raqami ilovaga yuborilmaydi");
+    wait("deleteMessage", 1).await;
+    assert_eq!((sent("sendPhoto").len(), sent("deleteMessage")[0]["chat_id"].as_i64()), (1, Some(-100999)));
+
+    // Server qayta ishga tushdi: 15 daqiqalik taklif o'rniga 5 daqiqaligi chiqadi.
+    let mut t = view.tour.clone();
+    t.id = "ESK23456".into();
+    t.status = TourStatus::Registering;
+    t.rounds.clear();
+    t.starts_at = view.tour.created_at + 200;
+    (t.cried, t.post) = (Some(900), Some((-100999, 77)));
+    let calls2: Calls = Arc::default();
+    let config = tg_config(fake_telegram(calls2.clone()).await, Timing::default());
+    let bank = kartaxona_server::bank::Bank::memory();
+    bank.add_channel(&group, 900).await.unwrap();
+    bank.save_tour(&t).await.unwrap();
+    let again = app::state_with_bank(&config, bank);
+    again.telegram.clone().unwrap().setup().await.unwrap();
+    for _ in 0..100 {
+        if calls2.lock().unwrap().iter().any(|(m, _)| m == "deleteMessage") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let calls2 = calls2.lock().unwrap();
+    let old = calls2.iter().find(|(m, _)| m == "deleteMessage").expect("eskisi o'chdi");
+    assert_eq!(old.1["message_id"], 77);
+    assert_eq!(calls2.iter().filter(|(m, _)| m == "sendPhoto").count(), 1);
+}

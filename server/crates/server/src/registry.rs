@@ -143,6 +143,10 @@ impl Registry {
         self.ai_calls.store(on, Ordering::Relaxed);
     }
 
+    pub fn crier(&self) -> &crate::crier::Crier {
+        &self.social.crier
+    }
+
     pub fn announces(&self) -> bool {
         self.announces.load(Ordering::Relaxed)
     }

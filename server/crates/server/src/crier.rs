@@ -1,6 +1,8 @@
 //! Odam stol ochishi bilan KartaXona guruhiga do'stlarga boradigan rasmli taklif: kim, qaysi o'yin, tikish va
 //! «Stolga o'tirish» tugmasi. Faqat do'stlar uchun ochilgan stol aytilmaydi, qolganlarining hammasi aytiladi.
 //!
+//! Hammaga ochiq turnir takliflari ham shu yerdan yuboriladi (`tour.rs`, `cry`).
+//!
 //! Guruh to'lib ketmasin: har stolga bitta xabar, stol to'lsa yoki yopilsa o'chiriladi. Tunda ovozsiz.
 
 use std::collections::HashMap;
@@ -39,8 +41,6 @@ struct Post {
 struct Board {
     posts: HashMap<String, Post>,
     hosts: HashMap<i64, Instant>,
-    /// Taklif rasmining Telegram'dagi raqami.
-    photo: Option<String>,
 }
 
 pub struct Crier {
@@ -48,9 +48,11 @@ pub struct Crier {
     telegram: Option<Arc<Telegram>>,
     groups: Groups,
     board: Mutex<Board>,
+    /// Taklif rasmining Telegram'dagi raqami.
+    photo: std::sync::Mutex<Option<String>>,
 }
 
-fn game_name(game: GameKind) -> &'static str {
+pub fn game_name(game: GameKind) -> &'static str {
     match game {
         GameKind::Bura => "Bura",
         GameKind::Durak => "Durak",
@@ -84,7 +86,7 @@ fn invite(t: &TableSummary) -> (String, String) {
 
 impl Crier {
     pub fn new(bank: Bank, telegram: Option<Arc<Telegram>>) -> Crier {
-        Crier { bank, telegram, groups: Groups::default(), board: Mutex::default() }
+        Crier { bank, telegram, groups: Groups::default(), board: Mutex::default(), photo: Default::default() }
     }
 
     /// `tables`: odamlar ochgan hamma onlayn stollar. Qaytadi: raqib kutib qolganlari (ilovadagilar chaqirilsin).
@@ -113,29 +115,46 @@ impl Crier {
     }
 
     async fn post(&self, board: &mut Board, t: &TableSummary, host: i64) {
-        let Some(tg) = self.telegram.as_ref() else { return };
-        let (Some(bot), Some(chat)) = (tg.username(), self.groups.home(&self.bank).await) else { return };
-        let hour = (unix_secs() + DAY_SHIFT) % DAY / 3_600;
+        if !self.ready() {
+            return;
+        }
+        // Javob kelmasa ham qayta yuborilmaydi: guruhga ikki marta chiqib qolishi mumkin.
+        board.posts.get_mut(&t.code).expect("bor").tried = true;
         let link = Start { join: Some(t.code.clone()), ..Start::default() };
         let (title, text) = invite(t);
+        let Some((chat, id)) = self.send(&title, &text, "🃏 Stolga o‘tirish", &link).await else { return };
+        let p = board.posts.get_mut(&t.code).expect("bor");
+        (p.chat, p.id) = (chat, Some(id));
+        board.hosts.insert(host, Instant::now());
+        tracing::info!(table = %t.code, "stol guruhga aytildi");
+    }
+
+    /// Bot Telegram'ga ulangan (server ishga tushgan zahoti hali yo'q).
+    pub fn ready(&self) -> bool {
+        self.telegram.as_ref().is_some_and(|tg| tg.username().is_some())
+    }
+
+    /// Guruhga do'stlarga boradigandek rasmli taklif. Qaytadi: guruh va xabar raqami.
+    pub async fn send(&self, title: &str, text: &str, button: &str, link: &Start) -> Option<(i64, i64)> {
+        let tg = self.telegram.as_ref()?;
+        let (bot, chat) = (tg.username()?, self.groups.home(&self.bank).await?);
+        let hour = (unix_secs() + DAY_SHIFT) % DAY / 3_600;
         let message = format!("{title}\n\n{text}");
         let bold = json!([{"type": "bold", "offset": 0, "length": title.encode_utf16().count()}]);
+        let kept = self.photo.lock().expect("qulf").clone();
         let mut body = json!({
             "chat_id": chat,
-            "photo": board.photo.clone().unwrap_or_else(|| tg.share_pic("invite")),
+            "photo": kept.unwrap_or_else(|| tg.share_pic("invite")),
             "caption": message,
             "caption_entities": bold,
             "disable_notification": !LOUD.contains(&hour),
-            "reply_markup": {"inline_keyboard": [[{"text": "🃏 Stolga o‘tirish", "url": tg.link_url(&bot, &link)}]]},
+            "reply_markup": {"inline_keyboard": [[{"text": button, "url": tg.link_url(&bot, link)}]]},
         });
-        // Javob kelmasa ham qayta yuborilmaydi: guruhga ikki marta chiqib qolishi mumkin.
-        let p = board.posts.get_mut(&t.code).expect("bor");
-        p.tried = true;
         let mut sent = tg.try_call("sendPhoto", &body).await;
         if let Err(Fail::Refused(e)) = &sent {
             // Telegram rasmni ololmadi: o'sha taklif rasmsiz ketadi.
             tracing::warn!(error = %e, "rasmli e'lon chiqmadi, oddiysi yuboriladi");
-            board.photo = None;
+            *self.photo.lock().expect("qulf") = None;
             let o = body.as_object_mut().expect("obyekt");
             for k in ["photo", "caption", "caption_entities"] {
                 o.remove(k);
@@ -147,16 +166,16 @@ impl Crier {
         }
         match sent {
             Ok(m) => {
-                p.chat = chat;
-                p.id = m.get("message_id").and_then(Value::as_i64);
                 // Rasm Telegram'da qoldi: keyingi e'lon uni qayta yuklatmaydi.
                 if let Some(id) = m["photo"].as_array().and_then(|l| l.last()).and_then(|x| x["file_id"].as_str()) {
-                    board.photo = Some(id.to_string());
+                    *self.photo.lock().expect("qulf") = Some(id.to_string());
                 }
-                board.hosts.insert(host, Instant::now());
-                tracing::info!(table = %t.code, "stol guruhga aytildi");
+                m.get("message_id").and_then(Value::as_i64).map(|id| (chat, id))
             }
-            Err(e) => tracing::warn!(error = %e.text(), "stol guruhga aytilmadi"),
+            Err(e) => {
+                tracing::warn!(error = %e.text(), "guruhga e'lon chiqmadi");
+                None
+            }
         }
     }
 
@@ -176,7 +195,7 @@ impl Crier {
         }
     }
 
-    async fn erase(&self, chat: i64, id: i64) {
+    pub async fn erase(&self, chat: i64, id: i64) {
         let Some(tg) = self.telegram.as_ref() else { return };
         if let Err(e) = tg.call("deleteMessage", json!({"chat_id": chat, "message_id": id})).await {
             tracing::debug!(error = %e, "e'lon o'chmadi");
@@ -185,8 +204,9 @@ impl Crier {
 
     /// Server o'chyapti: osilib qoladigan e'lonlar olib tashlanadi.
     pub async fn clean_up(&self) {
-        let posts = std::mem::take(&mut self.board.lock().await.posts);
-        for p in posts.values() {
+        // Qulf oxirigacha ushlanadi: dastur e'lonlar o'chib bo'lguncha kutadi (`main`).
+        let mut board = self.board.lock().await;
+        for p in std::mem::take(&mut board.posts).values() {
             if let Some(id) = p.id {
                 self.erase(p.chat, id).await;
             }

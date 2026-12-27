@@ -131,6 +131,7 @@ async fn main() {
     if let Some(tg) = state.telegram.clone() {
         tokio::spawn(tg.setup_with_retry());
     }
+    let social = Arc::clone(&state.social);
     let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap_or_else(|e| {
         eprintln!("{} manzilini ochib bo'lmadi: {e}", config.addr);
@@ -145,4 +146,6 @@ async fn main() {
         })
         .await
         .expect("server");
+    // Eskirgan e'lon guruhda osilib qolmasin.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), social.crier.clean_up()).await;
 }

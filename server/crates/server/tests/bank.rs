@@ -666,6 +666,8 @@ async fn tour_flow(bank: Bank) {
         finished_at: None,
         reminded: false,
         called: false,
+        cried: Some(300),
+        post: Some((-100, 7)),
     };
     bank.save_tour(&t).await.unwrap();
     let mut t2 = t.clone();
