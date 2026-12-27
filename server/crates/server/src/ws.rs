@@ -799,7 +799,11 @@ async fn handle(
             });
             Ok(())
         }
-        ClientMsg::SetCalls { on } => Ok(app.bank.set_calls(pid, on).await?),
+        ClientMsg::SetCalls { on } => {
+            app.bank.set_calls(pid, on).await?;
+            app.social.inviter.allow(pid, on);
+            Ok(())
+        }
         ClientMsg::Card { code, seat } => {
             let tx = table(joined, &code)?;
             let (reply, wait) = oneshot::channel();

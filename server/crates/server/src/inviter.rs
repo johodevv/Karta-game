@@ -57,6 +57,8 @@ pub struct Inviter {
 struct Idle {
     since: Instant,
     called: Option<Instant>,
+    /// Chaqirishga ruxsati (bazadan bir marta o'qiladi): ilovasi ochiq qolgan odam uxlagan bazani har 10 daqiqada uyg'otmasin.
+    allowed: Option<bool>,
 }
 
 #[derive(Default)]
@@ -90,7 +92,8 @@ impl Inviter {
             idle.retain(|id, i| free.contains(id) || i.called.is_some_and(|t| t.elapsed() < CALL_EVERY));
             free.iter()
                 .filter(|&&id| {
-                    let i = idle.entry(id).or_insert_with(|| Idle { since: Instant::now(), called: None });
+                    let i =
+                        idle.entry(id).or_insert_with(|| Idle { since: Instant::now(), called: None, allowed: None });
                     i.since.elapsed() >= settle && i.called.is_none_or(|t| t.elapsed() >= every)
                 })
                 .copied()
@@ -113,11 +116,8 @@ impl Inviter {
         };
         let mut called = 0;
         for id in ready {
-            if let Some(i) = self.idle.lock().expect("qulf").get_mut(&id) {
-                i.called = Some(Instant::now());
-            }
             // Do'stlar chaqiruvini o'chirgan odamni AI ham chaqirmaydi.
-            if matches!(self.bank.contact(id).await, Ok(Some((_, true)))) && self.hub.send(id, &msg) {
+            if self.allowed(id).await && self.hub.send(id, &msg) {
                 self.rooms.lock().expect("qulf").insert(room.code.clone(), Instant::now());
                 called += 1;
                 if called == most {
@@ -126,6 +126,31 @@ impl Inviter {
             }
         }
         called > 0
+    }
+
+    /// Navbati kelgan odamni chaqirsa bo'ladimi. Bazadan faqat birinchi marta so'raladi.
+    async fn allowed(&self, id: i64) -> bool {
+        let known = self.idle.lock().expect("qulf").get_mut(&id).and_then(|i| {
+            i.called = Some(Instant::now());
+            i.allowed
+        });
+        if let Some(on) = known {
+            return on;
+        }
+        let Ok(found) = self.bank.contact(id).await else { return false };
+        let on = found.is_some_and(|(_, on)| on);
+        if let Some(i) = self.idle.lock().expect("qulf").get_mut(&id) {
+            // Shu orada odamning o'zi o'zgartirgan bo'lsa, uniki qoladi.
+            return *i.allowed.get_or_insert(on);
+        }
+        on
+    }
+
+    /// Odam do'stlar chaqiruvini yoqdi yoki o'chirdi.
+    pub fn allow(&self, id: i64, on: bool) {
+        if let Some(i) = self.idle.lock().expect("qulf").get_mut(&id) {
+            i.allowed = Some(on);
+        }
     }
 
     /// Navbatdagi bitta odamga bot xabari (har chaqirilganda ko'pi bilan bitta).
@@ -409,6 +434,22 @@ impl Bank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ilovasi ochiq qolgan odam har chaqirilganda baza uyg'onmasin: ruxsat bir marta o'qiladi.
+    #[tokio::test]
+    async fn permission_is_read_once() {
+        let bank = Bank::memory();
+        bank.enter(&crate::auth::PlayerInfo::new(7, "Ali"), None, None, 1_000).await.unwrap();
+        let inviter = Inviter::new(bank.clone(), Arc::default(), None);
+        let idle = Idle { since: Instant::now(), called: None, allowed: None };
+        inviter.idle.lock().unwrap().insert(7, idle);
+        assert!(inviter.allowed(7).await);
+        bank.set_calls(7, false).await.unwrap();
+        assert!(inviter.allowed(7).await, "bazadan qayta so'ralmaydi");
+        inviter.allow(7, false);
+        assert!(!inviter.allowed(7).await, "o'zi o'chirsa darhol to'xtaydi");
+        assert!(!inviter.allowed(8).await, "notanish odam");
+    }
 
     #[test]
     fn letters_never_pester() {
