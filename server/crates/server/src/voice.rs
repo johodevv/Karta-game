@@ -2,8 +2,8 @@
 //!
 //! Ovoz telefondan telefonga to'g'ridan-to'g'ri boradi (WebRTC), server uni eshitmaydi va saqlamaydi.
 //! Server faqat kim suhbatda ekanini aytadi va ulanish ma'lumotini (`voice_signal`) kerakli odamga
-//! uzatadi. Suhbatni stoldagi hamma eshitadi, shuning uchun yashirincha kelishib bo'lmaydi. Ochiq
-//! stolda faqat 2 kishi, do'stlar stolida 4 tagacha.
+//! uzatadi. Suhbatni stoldagi hamma eshitadi, shuning uchun yashirincha kelishib bo'lmaydi. Har
+//! qanday stolda 4 kishigacha.
 //!
 //! Shikoyat: suhbatdoshni bir haftada 3 xil odam yozsa, u bir kun gapira olmaydi (eshita oladi).
 

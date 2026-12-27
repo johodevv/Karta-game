@@ -838,7 +838,7 @@
     const msg = { type: "create_table", game, mode, players: s.players };
     if (game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
     else msg.passing = s.passing;
-    if (S.voiceNew && canVoice(mode, s.players)) msg.voice = true;
+    if (S.voiceNew && canVoice(mode)) msg.voice = true;
     // Onlayn stol tekin bo'lmaydi: ekranda ko'ringan tikish yuboriladi.
     if (mode !== "bot") {
       msg.stake = myStake();
@@ -853,7 +853,7 @@
   // ---------- ovozli stol ----------
   const V = window.KXVoice;
   // Bu ilovada va shu turdagi stolda gaplashib o'ynash mumkinmi (ochiq stol faqat ikki kishilik).
-  const canVoice = (mode, players) => !!V && V.canHear && (S.voiceMode === "all" ? mode === "friends" || (mode === "public" && players === 2) : S.voiceMode === "friends" && mode === "friends");
+  const canVoice = (mode) => !!V && V.canHear && (S.voiceMode === "all" ? mode !== "bot" : S.voiceMode === "friends" && mode === "friends");
   if (V) V.init({
     send: (msg) => { if (S.live && S.conn === "open") send(msg); },
     change: () => { if (S.table) render(); },
@@ -2060,7 +2060,7 @@
     const pay = prizes(S.game, s.players, S.game === "bura" && s.players === 4 && s.teams, stake || STAKES[0]);
     return `<div class="page">${head("", { back: S.priv ? "home" : "open-list", mid: `<div class="mid">${gameTabs(S.game, "game")}</div>`, extra: `<button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` })}
       <div class="cols create"><div class="panel col">${stakeSlider(stake)}${playerCards()}${limitRow()}</div>
-        <div class="panel col"><div class="opts">${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice("friends", s.players) ? toggle("voice", !!S.voiceNew && canVoice(S.priv ? "friends" : "public", s.players), t("vo_table"), t("vo_table_hint")) : ""}${gameOpts()}</div>
+        <div class="panel col"><div class="opts">${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice("friends") ? toggle("voice", !!S.voiceNew && canVoice(S.priv ? "friends" : "public"), t("vo_table"), t("vo_table_hint")) : ""}${gameOpts()}</div>
           <div class="col-foot"><div class="pays"><span>${esc(t("prizes_t"))}</span>${pay.map(([c, k], i) => `<span class="pay">${k > 1 ? `<b>${k}×</b>` : pay.length > 1 ? rankMark(i + 1) : ""}${coinShort(c)}</span>`).join("")}</div>
           ${stake ? `<button class="btn green big" data-act="create">${esc(t(S.priv ? "create_call" : "create"))} · <i class="coin"></i>${short(stake)}</button>` : `<button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button>`}</div></div></div></div>`;
   }
@@ -2279,7 +2279,7 @@
       ${tbl.friendly ? `<div class="muted small center">${esc(t("ai_free"))}</div>` : tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}
       ${counting && ai && tbl.you != null ? `<button class="btn ghost slim" data-act="no-ai">${I("friends")}${esc(t("wait_human"))}</button>` : ""}
       ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}
-      ${alone && canVoice(tbl.mode, tbl.players) ? toggle("voice", !!tbl.voice, t("vo_table"), t("vo_table_hint"), "voice-table") : tbl.voice ? `<div class="voline">${micButton(tbl)}<span>${esc(t(V && V.mic ? "vo_on" : "vo_tap"))}</span></div>` : ""}`;
+      ${alone && canVoice(tbl.mode) ? toggle("voice", !!tbl.voice, t("vo_table"), t("vo_table_hint"), "voice-table") : tbl.voice ? `<div class="voline">${micButton(tbl)}<span>${esc(t(V && V.mic ? "vo_on" : "vo_tap"))}</span></div>` : ""}`;
     const fr = tbl.tour || counting ? [] : friendList().slice().sort((a, b) => b.online - a.online || b.points - a.points).slice(0, 12);
     const side = tbl.tour ? `<i class="art-l">${ART.big("trophy")}</i><div class="center" data-tour-wait data-live>${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
       : `${fr.length ? `<div class="callrow">${fr.map((x) => { const how = S.called[x.id]; return `<button class="fcall ${how ? "sent" : ""}" data-key="c${x.id}" data-act="call" data-v="${x.id}">${face(x, "", "", x.online)}<span class="cut"${sized(nick(x.name, 8))}>${esc(nick(x.name, 8))}</span><em>${esc(how === "…" ? "…" : how && how !== "no" ? "✓" : t("call"))}</em></button>`; }).join("")}</div>` : `<i class="art-l">${ART.big("friends")}</i>`}
@@ -3155,8 +3155,8 @@
       const k = el.dataset.k;
       haptic("select");
       if (k === "priv") { S.priv = v === "1"; render(); return; }
-      // Ochiq stolda ovoz yo'q bo'lsa, tugma do'stlar stoliga o'tkazadi: aks holda u ko'rinmay qolardi.
-      if (k === "voice") { S.voiceNew = v === "1"; if (S.voiceNew && !canVoice(S.priv ? "friends" : "public", S.setup.players)) S.priv = true; render(); return; }
+      // Ovoz faqat do'stlarga ochiq bo'lsa (admin panel), tugma do'stlar stoliga o'tkazadi: aks holda u ko'rinmay qolardi.
+      if (k === "voice") { S.voiceNew = v === "1"; if (S.voiceNew && !canVoice(S.priv ? "friends" : "public")) S.priv = true; render(); return; }
       S.setup[k] = ["players", "penalty_limit", "stake"].includes(k) ? parseInt(v, 10) : v === "1";
       store.set("setup", S.setup);
       render();

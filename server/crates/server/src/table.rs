@@ -418,8 +418,8 @@ pub fn validate_settings(s: &TableSettings) -> Result<(), ApiError> {
     if s.stake != 0 && s.mode == TableMode::Bot {
         return Err(bad("bot bilan mashq tikishsiz".into()));
     }
-    if s.voice && (s.mode == TableMode::Bot || (s.mode == TableMode::Public && s.players != 2)) {
-        return Err(bad("ovozli stol: do'stlar bilan yoki 2 kishilik ochiq stol".into()));
+    if s.voice && s.mode == TableMode::Bot {
+        return Err(bad("bot bilan mashqda ovoz yo'q".into()));
     }
     if s.stake != 0 && !STAKES.contains(&s.stake) {
         return Err(bad("tikish ro'yxatdagi qiymatlardan biri bo'lishi kerak (100 dan 100 000 000 gacha)".into()));
@@ -3095,7 +3095,7 @@ mod tests {
         t
     }
 
-    /// Ovozli stol: do'stlar bilan yoki 2 kishilik ochiq stol, AI kelmaydi. Yolg'iz odam almashtira oladi.
+    /// Ovozli stol odamlar uchun: AI kelmaydi, mashqda bo'lmaydi. Yolg'iz odam almashtira oladi.
     #[test]
     fn voice_table_is_for_people_only() {
         let now = Instant::now();
@@ -3104,7 +3104,7 @@ mod tests {
             TableState::new("A".into(), set, &p(1, "Ali"), fast(), Some(7))
         };
         assert!(make(4, TableMode::Friends).is_ok() && make(2, TableMode::Public).is_ok());
-        assert!(make(3, TableMode::Public).is_err() && make(2, TableMode::Bot).is_err());
+        assert!(make(4, TableMode::Public).is_ok() && make(2, TableMode::Bot).is_err());
 
         let mut t = make(2, TableMode::Public).unwrap();
         t.join(&p(1, "Ali"), now).unwrap();
@@ -3118,9 +3118,10 @@ mod tests {
         t.join(&p(2, "Vali"), now).unwrap();
         assert!(t.set_voice(1, false, now).is_err(), "ikkinchi odam ovozli stolga kirgan");
 
-        // Uch kishilik ochiq stol ovozli bo'la olmaydi.
+        // Ko'p kishilik ochiq stol ham ovozli bo'la oladi.
         let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
-        assert!(t.set_voice(1, true, now).is_err() && !t.settings().voice);
+        t.set_voice(1, true, now).unwrap();
+        assert!(t.settings().voice && t.ai_at.is_none());
     }
 
     /// Viloyatlar jangi: AI yutqazgan o'yingina odamga ochko beradi (yutqazgan odam, durang va tashlab
