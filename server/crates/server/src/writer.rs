@@ -467,7 +467,7 @@ translation. Russian and English: natural too; write each language on its own, d
 Fields, for each of uz, ru, en:\n\
 - general: nine messages about playing. Do not mention gifts, coins, regions or battles in them.\n\
 - gift: today's free daily gift is waiting in the app and has not been taken yet; use the word sovg‘a / подарок / gift.\n\
-- battle: a friendly battle of regions is on, each win against a real player gives the player's region a point; use \
+- battle: a friendly battle of regions is on, each win gives the player's region a point; use \
 the word viloyat / область / region.\n\
 - coins: the player has {n} coins on the balance; the text must contain {n} exactly once, literally. No gifts here.";
 

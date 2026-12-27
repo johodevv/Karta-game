@@ -37,6 +37,8 @@ pub struct Finished {
     pub code: String,
     /// Stoldagi odamlar va yutganmi.
     pub outcome: Vec<(i64, bool)>,
+    /// Yutqazganlar orasida AI bor.
+    pub ai_lost: bool,
     /// O'yinni oxirigacha o'zi o'ynaganlar.
     pub played: Vec<i64>,
     /// Yopiq stol: birga o'ynaganlar do'stlar ro'yxatiga qo'shiladi.
@@ -362,8 +364,8 @@ impl Social {
                 Err(e) => tracing::warn!(error = ?e, "o'yinchi hisobi yozilmadi"),
             }
         }
-        if online {
-            self.battles.game_over(&g.outcome).await;
+        if online || g.ai_lost {
+            self.battles.game_over(&g.outcome, g.ai_lost).await;
         }
         for &pid in &g.played {
             let r = match self.bank.ref_game(pid).await {

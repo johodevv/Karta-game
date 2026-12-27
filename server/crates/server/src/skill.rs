@@ -19,9 +19,9 @@ fn first(xp: i64, rating: Option<i32>) -> i32 {
 }
 
 /// O'yindan keyingi kuch. `players`: stoldagilar soni; ko'pchilik stolda yutqazish tabiiyroq, shuning uchun
-/// kamroq pasaytiradi. O'yinchi ikki kishilik o'yinlarning taxminan 40% ini yutadigan joyda to'xtaydi.
+/// kamroq pasaytiradi. O'yinchi ikki kishilik o'yinlarning taxminan uchdan birini yutadigan joyda to'xtaydi.
 pub fn after(skill: i32, won: bool, players: usize) -> i32 {
-    let step = if won { 9 } else { -6 / (players.max(2) as i32 - 1) };
+    let step = if won { 10 } else { -5 / (players.max(2) as i32 - 1) };
     (skill + step).clamp(0, MAX)
 }
 
@@ -104,11 +104,11 @@ mod tests {
     fn skill_follows_the_player() {
         assert_eq!((first(0, None), first(0, Some(900))), (NEW, NEW));
         assert!(first(1_000, Some(1_100)) > first(300, None) && first(1_000_000, Some(3_000)) == FIRST_MAX);
-        assert_eq!((after(10, true, 2), after(10, false, 2), after(10, false, 4)), (19, 4, 8));
+        assert_eq!((after(10, true, 2), after(10, false, 2), after(10, false, 4)), (20, 5, 9));
         assert_eq!((after(98, true, 2), after(2, false, 2)), (100, 0));
         // Ketma-ket o'ynagan odam: teng yutib-yutqazsa ham AI asta-sekin kuchayadi.
         let s = (0..20).fold(NEW, |s, i| after(s, i % 2 == 0, 2));
-        assert!((35..=45).contains(&s), "{s}");
+        assert!((55..=65).contains(&s), "{s}");
         assert_eq!([500, 10_000, 100_000, 5_000_000].map(floor), [0, 40, 70, 100]);
     }
 }

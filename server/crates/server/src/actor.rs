@@ -266,6 +266,7 @@ impl Actor {
             .game_over(&Finished {
                 code: self.state.code().to_string(),
                 outcome: self.state.outcome(),
+                ai_lost: self.state.ai_lost(),
                 played: self.state.played_through(),
                 private: self.state.settings().mode == TableMode::Friends,
             })

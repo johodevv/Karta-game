@@ -480,6 +480,7 @@ async fn regions_battle_from_start_to_prizes() {
     let game = |a: (i64, bool), b: (i64, bool)| Finished {
         code: "AB23CD".into(),
         outcome: vec![a, b],
+        ai_lost: false,
         played: vec![],
         private: false,
     };
@@ -492,8 +493,14 @@ async fn regions_battle_from_start_to_prizes() {
         assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i.min(5)), Some(i <= 5)), "{w}");
     }
     // Bot bilan o'yin (yolg'iz odam) ochko bermaydi.
-    let alone = Finished { code: "AB23CD".into(), outcome: vec![(-1, true)], played: vec![], private: false };
-    app.social.game_over(&alone).await;
+    let alone = |ai_lost| Finished {
+        code: "AB23CD".into(),
+        outcome: vec![(-1, true)],
+        ai_lost,
+        played: vec![],
+        private: false,
+    };
+    app.social.game_over(&alone(false)).await;
     send(&mut ali, json!({"type": "battle_join", "region": "buxoro"})).await;
     let b = recv_until(&mut ali, "almashmaydi", battle).await["battle"].clone();
     assert_eq!(b["me"], json!({"region": "samarqand", "wins": 5, "place": 1}));
@@ -506,6 +513,15 @@ async fn regions_battle_from_start_to_prizes() {
     let w = recv_until(&mut guli, "welcome", |v| v["type"] == "welcome").await;
     assert_eq!((w["battle"].as_bool(), w["ref"]["from"]["name"].as_str()), (Some(true), Some("Ali")));
     recv_until(&mut guli, "bosh sahifadagi jang", battle).await;
+
+    // AI ustidan g'alaba ham ochko, lekin kuniga 5 tagacha. Yutqazgan odamga hech narsa.
+    let lost = Finished { outcome: vec![(-1, false)], ..alone(true) };
+    app.social.game_over(&lost).await;
+    for i in 6..=11 {
+        app.social.game_over(&alone(true)).await;
+        let w = recv_until(&mut ali, "ochko", win).await;
+        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i.min(10)), Some(i <= 10)), "{w}");
+    }
 
     // To'xtatilsa sovrin yo'q.
     let before = bank.wallet(-1, 0).await.unwrap().balance;

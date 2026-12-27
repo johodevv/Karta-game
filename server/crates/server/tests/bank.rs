@@ -1149,7 +1149,7 @@ async fn ai_flow(bank: Bank) {
     assert_eq!(bank.ai_skill(&[admin, a], Durak).await.unwrap(), [(admin, NEW), (a, NEW)]);
     bank.ai_met(Durak, 2, &[(a, true), (admin, false)]).await.unwrap();
     bank.ai_met(Durak, 2, &[(a, true)]).await.unwrap();
-    assert_eq!(bank.ai_skill(&[a, admin], Durak).await.unwrap(), [(a, NEW + 18), (admin, NEW - 6)]);
+    assert_eq!(bank.ai_skill(&[a, admin], Durak).await.unwrap(), [(a, NEW + 20), (admin, NEW - 5)]);
     assert_eq!(bank.ai_skill(&[a], Bura).await.unwrap(), [(a, NEW)]);
 
     // Odam yutdi.

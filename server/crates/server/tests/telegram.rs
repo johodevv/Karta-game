@@ -549,7 +549,8 @@ async fn friends_get_messages_from_the_bot() {
     drop(ali);
     tokio::time::sleep(Duration::from_millis(150)).await;
     let sent = calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").count();
-    let game = Finished { code: "AB23CD".into(), outcome: vec![(-2, true)], played: vec![-2], private: false };
+    let game =
+        Finished { code: "AB23CD".into(), outcome: vec![(-2, true)], ai_lost: false, played: vec![-2], private: false };
     for _ in 0..4 {
         state.social.game_over(&game).await;
     }
@@ -563,7 +564,8 @@ async fn friends_get_messages_from_the_bot() {
     let button = &msgs[0]["reply_markup"]["inline_keyboard"][0][0];
     assert_eq!(button["web_app"]["url"], "https://kartaxona.example/?go=friends");
     // Chiqib ketib yutqazgan o'yin taklif hisobiga qo'shilmaydi, lekin umumiy hisobga yoziladi.
-    let left = Finished { code: "AB23CD".into(), outcome: vec![(-2, false)], played: vec![], private: false };
+    let left =
+        Finished { code: "AB23CD".into(), outcome: vec![(-2, false)], ai_lost: false, played: vec![], private: false };
     state.social.game_over(&left).await;
     let card = state.bank.player_card(-2, -1, "bura", 1).await.unwrap().unwrap();
     assert_eq!((card.games, card.wins, card.best), (5, 4, 4));

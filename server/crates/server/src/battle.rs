@@ -1,11 +1,12 @@
-//! Viloyatlar jangi: o'yinchi viloyatini tanlaydi, odamlar bilan har g'alabasi viloyatiga bitta
+//! Viloyatlar jangi: o'yinchi viloyatini tanlaydi, stoldagi har g'alabasi viloyatiga bitta
 //! ochko beradi. Muddat tugaganda eng ko'p ochko yiqqan viloyat yutadi: uning eng zo'r `TOP_N`
 //! o'yinchisi katta sovrin, maxsus karta orqasi va uzoq oltin a'zolik, g'alabasi bor qolganlari
 //! kichikroq sovrin va qisqa oltin a'zolik oladi.
 //!
 //! - Jangni ega admin paneldan boshlaydi, bir vaqtda faqat bitta jang bo'ladi.
-//! - Bot bilan o'yin hisoblanmaydi. Bir juftlik kuniga ko'pi bilan `PAIR_DAILY` marta ochko beradi:
-//!   bir odam ikki hisob bilan viloyatini ko'tarib yubormaydi.
+//! - Bot bilan mashq hisoblanmaydi. Bir juftlik kuniga ko'pi bilan `PAIR_DAILY` marta ochko beradi:
+//!   bir odam ikki hisob bilan viloyatini ko'tarib yubormaydi. Hamma AI birgalikda bitta raqib (`AI`):
+//!   ulardan ham kuniga shuncha ochko olinadi.
 //! - Viloyat birinchi ochkogacha o'zgartiriladi, keyin jang oxirigacha o'sha.
 //! - Sovrinlar bir martalik kalit bilan yoziladi: server o'chib yonsa ham ikki marta berilmaydi.
 //!
@@ -28,6 +29,8 @@ pub const TOP_N: usize = 5;
 pub const MIN_WINS: i32 = 10;
 /// Bir juftlikning bir kunda hisobga olinadigan o'yinlari.
 pub const PAIR_DAILY: i32 = 5;
+/// `battle_pairs` da AI raqibning o'rni (Telegram raqami 0 bo'lmaydi).
+pub const AI: i64 = 0;
 /// Jang davomiyligi (kun).
 pub const DAYS: [i64; 4] = [3, 7, 15, 30];
 pub const MAX_PRIZE: i64 = 10_000_000;
@@ -832,9 +835,14 @@ impl Battles {
     }
 
     /// Odamlar o'rtasidagi o'yin tugadi (`outcome`: o'yinchi va yutganmi).
-    pub async fn game_over(&self, outcome: &[(i64, bool)]) {
+    /// `ai_lost`: yutqazganlar orasida AI bor.
+    pub async fn game_over(&self, outcome: &[(i64, bool)], ai_lost: bool) {
         let side = |won: bool| outcome.iter().filter(|o| o.1 == won).map(|o| o.0).collect::<Vec<i64>>();
-        let (winners, losers) = (side(true), side(false));
+        let (winners, mut losers) = (side(true), side(false));
+        // Odam ham yutqazgan bo'lsa chegara o'sha odam bilan hisoblanadi.
+        if losers.is_empty() && ai_lost {
+            losers.push(AI);
+        }
         if winners.is_empty() || losers.is_empty() {
             return;
         }
@@ -1029,9 +1037,9 @@ pub fn battle_text(lang: Lang, view: Option<&BattleView>) -> String {
         (Lang::Uz, Some(m)) => format!("\n👤 Siz: {}, {} ta g‘alaba", name(&m.region), m.wins),
         (Lang::Ru, Some(m)) => format!("\n👤 Вы: {}, побед: {}", name(&m.region), m.wins),
         (Lang::En, Some(m)) => format!("\n👤 You: {}, wins: {}", name(&m.region), m.wins),
-        (Lang::Uz, None) => "\n👤 Viloyatingizni tanlang: odamni yutsangiz, unga 1 ochko!".into(),
-        (Lang::Ru, None) => "\n👤 Выберите свою область: победа над человеком даёт ей 1 очко!".into(),
-        (Lang::En, None) => "\n👤 Pick your region: beat a real player and it gets 1 point!".into(),
+        (Lang::Uz, None) => "\n👤 Viloyatingizni tanlang: yutsangiz, unga 1 ochko!".into(),
+        (Lang::Ru, None) => "\n👤 Выберите свою область: победа даёт ей 1 очко!".into(),
+        (Lang::En, None) => "\n👤 Pick your region: win a game and it gets 1 point!".into(),
     });
     out
 }

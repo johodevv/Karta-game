@@ -49,17 +49,17 @@ pub struct Effort {
 }
 
 /// Ko'proq o'ylash foydasi shu yerdan keyin deyarli sezilmaydi.
-const FULL: f64 = 200.0;
+const FULL: f64 = 300.0;
 
 impl Effort {
-    /// `skill` 0-100. 20 gacha oddiy botdek, ba'zan beparvo; undan keyin tobora ko'proq o'ylaydi; 60 dan
-    /// chiqqan kartalarni eslab, oxirini to'liq hisoblaydi.
+    /// `skill` 0-100. 20 gacha oddiy botdek, ba'zan beparvo; undan keyin tobora ko'proq o'ylaydi (80 dan
+    /// to'liq kuchda); 40 dan chiqqan kartalarni eslab, oxirini to'liq hisoblaydi.
     pub fn of(skill: u32, until: Option<Instant>) -> Effort {
         let s = skill.min(100);
-        let worlds = if s < 20 { 0 } else { FULL.powf(f64::from(s - 20) / 80.0).round() as u32 };
+        let worlds = if s < 20 { 0 } else { FULL.powf((f64::from(s - 15) / 65.0).min(1.0)).round() as u32 };
         // O'rta kuchda ham ozgina kutilmagan yurish: ikki raqib bir xil yurishlarni cheksiz takrorlab qolmaydi.
-        let slip = if s < 60 { 20u32.saturating_sub(s).max(2) } else { 0 };
-        Effort { worlds, steps: if s < 60 { 0 } else { 20_000 }, slip, until }
+        let slip = if s < 40 { 20u32.saturating_sub(s).max(2) } else { 0 };
+        Effort { worlds, steps: if s < 40 { 0 } else { 20_000 }, slip, until }
     }
 }
 

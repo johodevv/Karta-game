@@ -341,17 +341,17 @@ pub fn reply_for(update: &Update, bot: Option<&str>, battle: BattleNow) -> Optio
             (None, None, _) if link.battle => {
                 let (general, pick, button) = match lang {
                     Lang::Uz => (
-                        "⚔️ Viloyatlar jangi!\n\nBura yoki Durakda odam bilan o‘ynab yutsangiz, viloyatingizga 1 ochko. G‘olib viloyat o‘yinchilari sovrin oladi.",
+                        "⚔️ Viloyatlar jangi!\n\nBura yoki Durakda onlayn yutsangiz, viloyatingizga 1 ochko. G‘olib viloyat o‘yinchilari sovrin oladi.",
                         "👇 Viloyatingizni tanlang",
                         "⚔️ Jangga kirish",
                     ),
                     Lang::Ru => (
-                        "⚔️ Битва областей!\n\nПобеда над человеком в Буре или Дураке даёт вашей области 1 очко. Игроки области-победителя получат призы.",
+                        "⚔️ Битва областей!\n\nПобеда онлайн в Буре или Дураке даёт вашей области 1 очко. Игроки области-победителя получат призы.",
                         "👇 Выберите свою область",
                         "⚔️ В бой",
                     ),
                     Lang::En => (
-                        "⚔️ Battle of regions!\n\nBeat a real player at Bura or Durak and your region gets 1 point. Players of the winning region get prizes.",
+                        "⚔️ Battle of regions!\n\nWin online at Bura or Durak and your region gets 1 point. Players of the winning region get prizes.",
                         "👇 Pick your region",
                         "⚔️ Join the battle",
                     ),
@@ -578,17 +578,17 @@ fn battle_lines(lang: Lang, battle: BattleNow) -> Option<String> {
     Some(match lang {
         Lang::Uz => format!(
             "⚔️ Viloyatlar jangi!\n\
-             Bura yoki Durakda odam bilan o‘ynab yutsangiz, viloyatingizga 1 ochko.\n\n{prizes}\n\
+             Bura yoki Durakda onlayn yutsangiz, viloyatingizga 1 ochko.\n\n{prizes}\n\
              ⏳ {days} kun qoldi. Tanga faqat o‘yin uchun."
         ),
         Lang::Ru => format!(
             "⚔️ Битва областей!\n\
-             Победа над человеком в Буре или Дураке даёт вашей области 1 очко.\n\n{prizes}\n\
+             Победа онлайн в Буре или Дураке даёт вашей области 1 очко.\n\n{prizes}\n\
              ⏳ Осталось дней: {days}. Монеты только для игры."
         ),
         Lang::En => format!(
             "⚔️ Battle of regions!\n\
-             Beat a real player at Bura or Durak and your region gets 1 point.\n\n{prizes}\n\
+             Win online at Bura or Durak and your region gets 1 point.\n\n{prizes}\n\
              ⏳ Days left: {days}. Coins are for the game only."
         ),
     })
