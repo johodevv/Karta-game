@@ -19,6 +19,8 @@ use crate::table::{Face, Settlement, TableState};
 
 /// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(600);
+/// O'yini tugagan stol tezroq: qayta kirib natijani ko'rishga yetadi, ro'yxatlarda esa osilib qolmaydi.
+const DONE_CLOSE: Duration = Duration::from_secs(60);
 
 /// Bitta WebSocket ulanishi.
 #[derive(Clone, Debug)]
@@ -673,6 +675,8 @@ pub async fn run(
         let before = actor.state.rev();
         let was_finished = actor.state.stage() == Stage::Finished;
         let wake = actor.state.next_wake().map(Instant::from_std);
+        let watched = !actor.conns.is_empty();
+        let close_at = idle_since + if was_finished { DONE_CLOSE.min(actor.state.wait_grace()) } else { IDLE_CLOSE };
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(TableCmd::Freeze { reply }) => {
@@ -705,7 +709,7 @@ pub async fn run(
                     }
                 }
             }
-            _ = sleep_until(idle_since + IDLE_CLOSE), if actor.conns.is_empty() && actor.waits_nothing() && !actor.state.keeps_room() => {
+            _ = sleep_until(close_at), if actor.conns.is_empty() && actor.waits_nothing() && !actor.state.keeps_room() => {
                 tracing::info!(table = %code, "stol bo'sh qoldi, yopilmoqda");
                 break;
             }
@@ -735,7 +739,8 @@ pub async fn run(
             // Hamma odam o'rtada chiqib ketdi: tikish AI'ga o'tdi, o'yin tarixda ham tursin.
             actor.record(money.0, money.1).await;
         }
-        if !actor.conns.is_empty() {
+        // Oxirgi odam endi uzildi yoki o'yin endi tugadi: muddat shu paytdan sanaladi.
+        if watched || finished || !actor.conns.is_empty() {
             idle_since = Instant::now();
         }
         let kept = actor.state.keeps_room() || actor.state.awaits_group();

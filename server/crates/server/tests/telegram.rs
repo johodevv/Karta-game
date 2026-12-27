@@ -1611,7 +1611,9 @@ async fn people_play_right_from_their_own_group() {
     let (a, v) = (listen(ali), listen(vali));
     let done = wait("editMessageText", "Yana o‘ynash", 1).await;
     let text = said(&done[0]);
-    assert!(text.contains("🏆 P") && text.contains(" yutdi, +450") && text.contains("Stolda: P1, P70"), "{text}");
+    // Kartalar tasodifiy: Durak ba'zan durang tugaydi.
+    let won = text.contains("🏆 P") && text.contains(" yutdi, +450");
+    assert!((won || text.contains("🤝 Durang")) && text.contains("Stolda: P1, P70"), "{text}");
     assert_eq!(done[0]["message_id"], 77);
     let again = done[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"].as_str().unwrap().to_string();
     assert_eq!(again, "gp:r:d2:500");

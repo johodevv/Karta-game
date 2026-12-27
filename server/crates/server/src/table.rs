@@ -1622,6 +1622,11 @@ impl TableState {
             && self.seats.iter().flatten().any(|s| !s.is_bot() && !s.left && s.ready && s.connected)
     }
 
+    /// Uzilgan odam qaytishi uchun beriladigan vaqt.
+    pub fn wait_grace(&self) -> Duration {
+        self.timing.wait_grace
+    }
+
     fn rematch_grace(&self) -> Duration {
         self.timing.wait_grace.min(REMATCH_GRACE)
     }

@@ -1766,6 +1766,49 @@ async fn ai_opens_a_table_when_nobody_does() {
     assert!(app.registry.open_tables(50).is_empty());
 }
 
+/// O'yin tugagach ilovasini yopgan odamning stoli osilib qolmaydi, qisqa uzilib qaytgan odamniki esa turadi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_table_does_not_linger() {
+    let bank = Bank::memory();
+    let (addr, app) = start_ai(Duration::from_millis(20), bank.clone(), Duration::from_millis(50)).await;
+    let (mut owner, _) = login_wallet(addr, 1, "Sardor").await;
+    send(&mut owner, json!({"type": "admin_ai_face", "on": true})).await;
+    recv_until(&mut owner, "panel", |v| v["type"] == "admin").await;
+    let new = json!({"type": "create_table", "game": "durak", "players": 2, "mode": "public", "stake": 100});
+    let stage = |s: &'static str| move |v: &Value| is_state(v) && v["table"]["stage"] == s;
+    let gone = |code: String| {
+        let app = Arc::clone(&app);
+        async move {
+            let until = tokio::time::Instant::now() + Duration::from_secs(20);
+            while app.registry.get(&code).is_some() {
+                assert!(tokio::time::Instant::now() < until, "stol ochiq qoldi");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    };
+
+    // Vali natijani uzoq ko'rib turdi: stol turadi. Aloqasi bir zumga uzilsa ham qaytib topadi.
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, new.clone()).await;
+    let t = recv_until(&mut vali, "natija", stage("finished")).await;
+    let code = t["table"]["code"].as_str().unwrap().to_string();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(app.registry.get(&code).is_some(), "odam ko'rib turibdi");
+    drop(vali);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(app.registry.get(&code).is_some(), "qaytishga ulguradi");
+    gone(code).await;
+
+    // O'yin o'rtasida butunlay ketdi: o'yin tugaydi, stol yopiladi, tangalar hisobi to'g'ri.
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, new).await;
+    let t = recv_until(&mut vali, "o'yin", stage("playing")).await;
+    drop(vali);
+    gone(t["table"]["code"].as_str().unwrap().to_string()).await;
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
 /// AI o'z stoliga ilovada bo'sh turganlarni chaqiradi, stolda o'tirgan yoki chaqiruvni o'chirganlarni emas.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ai_calls_only_free_players() {
