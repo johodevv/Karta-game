@@ -267,7 +267,9 @@
     history: null,
     admin: null,      // "owner" | "admin" | null
     panel: null,      // server yuborgan admin panel holati
-    adminTab: "stats",
+    adminTab: "live",
+    live_: null,      // admin: hozirgi stollar
+    insight: null,    // admin: kunlar va o'yinchilar hisobi
     found: null,      // admin qidiruv natijasi
     tasks: null,
     league: null,
@@ -512,6 +514,8 @@
   setInterval(() => {
     lobbyTick++;
     if (S.table || document.hidden || !S.live) return;
+    // Jonli stollar o'zi yangilanib turadi, unutib qoldirilsa besh daqiqadan keyin to'xtaydi.
+    if (S.screen === "admin" && S.adminTab === "live" && Date.now() - (S.adminAt || 0) < 300000) send({ type: "admin_live" });
     if (S.screen === "open" && S.lobbyTab === "people") { if (lobbyTick % 2 === 0) send({ type: "people" }); } else if ((S.screen === "open" && S.lobbyTab !== "tours") || (S.screen === "home" && lobbyTick % 4 === 0)) send({ type: "open_tables" });
     // Jang ekrani ochiq turganda ochkolar jonli yangilanadi, unutib qoldirilganda esa besh daqiqadan keyin to'xtaydi.
     // Muddat o'tgan bo'lsa natija so'raladi (server jangni yarim daqiqa ichida yopadi).
@@ -549,9 +553,11 @@
   }
 
   // Ochiq ekran ma'lumotini (qayta) so'rash.
+  const ADMIN_ASK = { live: { type: "admin_live" }, stats: { type: "admin_insight" }, ads: { type: "admin_sources" } };
   function refresh() {
+    S.adminAt = Date.now();
     const q = { open: [{ type: "open_tables" }, { type: "league", game: S.leagueGame }], tasks: [{ type: "tasks" }], league: [{ type: "league", game: S.leagueGame }],
-      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }].concat(S.adminTab === "ads" ? { type: "admin_sources" } : []), battle: [{ type: "battle" }] }[S.screen];
+      tours: [{ type: "tours" }], tour: S.tourId ? [{ type: "tour", id: S.tourId }] : [], shop: [{ type: "shop" }], friends: [{ type: "friends" }], admin: [{ type: "admin" }].concat(ADMIN_ASK[S.adminTab] || []), battle: [{ type: "battle" }] }[S.screen];
     (q || [{ type: "open_tables" }, { type: "friends" }].concat(S.battle ? [{ type: "battle" }] : [])).forEach(send);
   }
   function go(screen) {
@@ -614,6 +620,8 @@
         render();
         break;
       }
+      case "live": S.live_ = m; if (S.screen === "admin") render(); break;
+      case "insight": S.insight = m; if (S.screen === "admin") render(); break;
       case "people": S.people = m.list || []; render(); break;
       case "tours": S.tours = (m.tours || []).map((x) => Object.assign(x, { _at: Date.now() })); render(); break;
       case "tour": onTour(m.tour); break;
@@ -763,7 +771,7 @@
       case "friend_call": onFriendCall(m); break;
       case "called":
         S.called[m.player] = m.how;
-        if (m.how === "no") { toast(t("call_no")); handlers.invite(); } else toast(t({ online: "call_ok", busy: "call_busy", away: "call_away" }[m.how] || "call_tg"));
+        if (m.how === "no") { toast(t("call_no")); handlers.invite(); } else toast(t({ online: "call_ok", busy: "call_busy", away: "call_away", ai: "call_ai" }[m.how] || "call_tg"));
         if (m.how === "busy" || m.how === "away") delete S.called[m.player];
         render();
         break;
@@ -1398,6 +1406,10 @@
     const n = nick(name, KXV.w() < 700 ? 12 : max);
     return `<i${sized(n)}>${esc(n)}</i>`;
   };
+  // AI raqib ismidan keyin «AI» o'rnida kichik robot turadi (bosilsa «AI raqib» deb chiqadi).
+  const bare = (s, name) => s && s.ai ? String(name).replace(/ AI$/, "") : name;
+  const seatHtml = (s, name) => esc(bare(s, name)) + (s && s.ai ? `<i class="aim" title="${esc(t("ai_opp"))}">${ART.icon("bot")}</i>` : "");
+  const seatSized = (s, name) => sized(bare(s, name) + (s && s.ai ? " M" : ""));
   // Birinchi belgi: emoji bilan boshlangan ism ham buzilmaydi.
   const initial = (name) => esc(([...String(name || "").trim()][0] || "?").toUpperCase());
   const gameName = (g) => t(g === "durak" ? "durak" : "bura");
@@ -2046,16 +2058,44 @@
 
   function adminScreen() {
     const p = S.panel;
-    const mid = `<div class="mid"><div class="tabs" role="tablist">${["stats", "admins", "channels", "ads"].concat(p && p.role === "owner" ? "battle" : []).map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-key="${k}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
-    const body = !p ? spin() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : S.adminTab === "battle" ? adminBattle() : S.adminTab === "ads" ? adminAds() : adminChannels(p.channels);
+    const mid = `<div class="mid"><div class="tabs" role="tablist">${["live", "stats", "admins", "channels", "ads"].concat(p && p.role === "owner" ? "battle" : []).map((k) => `<button class="${S.adminTab === k ? "on" : ""}" data-key="${k}" data-act="admin-tab" data-v="${k}">${esc(t("adm_" + k))}</button>`).join("")}</div></div>`;
+    const body = !p ? spin() : S.adminTab === "live" ? adminLive() : S.adminTab === "stats" ? adminStats(p.stats) : S.adminTab === "admins" ? adminAdmins(p) : S.adminTab === "battle" ? adminBattle() : S.adminTab === "ads" ? adminAds() : adminChannels(p.channels);
     return `<div class="page adm">${head("", { mid, bal: false, extra: `<button class="rbtn" data-act="admin" aria-label="${esc(t("refresh"))}">${ART.icon("refresh")}</button>` })}
       <div class="cols"><div class="panel col"><div class="scroll">${body}</div></div></div></div>`;
   }
 
+  const tile = (v, k) => `<div class="tile"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`;
+  const kindName = (game, mode) => `${gameName(game)} · ${t("lv_" + mode)}`;
+
+  // Hozir kim qayerda o'ynayapti: avval o'yin ketayotgan stollar, keyin kutayotganlari, oxirida stolsiz turganlar.
+  function adminLive() {
+    const L = S.live_;
+    if (!L) return spin();
+    const seat = (s) => !s ? `<span class="lseat none">${esc(t("lv_free_seat"))}</span>`
+      : `<span class="lseat ${s.id == null ? "ai" : s.online && !s.left ? "on" : "off"}"${s.id == null ? "" : ` title="ID ${s.id}"`}><u></u>${s.ai ? seatHtml(s, s.name) : esc(s.id == null ? t("bot") : s.name)}</span>`;
+    const people = L.free.length + L.tables.reduce((n, x) => n + x.seats.filter((s) => s && s.id != null && s.online && !s.left).length, 0);
+    const rows = L.tables.map((x) => `<div class="row fw ltable" data-key="lt${x.code}"><div class="grow"><b>${esc(x.tour ? `${gameName(x.game)} · ${t("lv_tour")}` : kindName(x.game, x.mode))}</b><small>${esc(x.code)} · ${esc(t("lv_min", { n: Math.floor(x.open_s / 60) }))}</small></div>
+        ${x.stake ? coin(x.stake) : ""}<span class="badge ${x.stage === "playing" ? "green" : ""}">${esc(t("lv_" + x.stage))}</span>
+        <div class="lseats">${x.seats.map(seat).join("")}</div></div>`).join("") || `<div class="empty">${esc(t("lv_empty"))}</div>`;
+    const free = L.free.length ? `<div class="sec">${esc(t("lv_idle"))}</div><div class="lseats">${L.free.map((p) => seat({ ...p, online: true })).join("")}</div>` : "";
+    return `<div class="stats">${tile(fmt(people), t("st_online"))}${tile(fmt(L.tables.filter((x) => x.stage === "playing").length), t("lv_going"))}${tile(fmt(L.tables.filter((x) => x.stage === "waiting").length), t("lv_waits"))}</div>${rows}${free}`;
+  }
+
+  const dayName = (sec) => { const d = new Date((sec + 5 * 3600) * 1000); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
+  const hourName = (sec) => { const d = new Date((sec + 5 * 3600) * 1000); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+  const profit = (n) => `<span class="delta ${n >= 0 ? "up" : "down"}">${coin(n, "", true)}</span>`;
   function adminStats(s) {
-    const tile = (k, isCoin) => `<div class="tile"><div class="v">${isCoin ? coin(s[k]) : fmt(s[k] || 0)}</div><div class="k">${esc(t("st_" + k))}</div></div>`;
-    return `<div class="stats">${["online", "tables", "players", "players_new_24h", "active_24h", "active_7d", "invited", "invited_active", "games_24h", "games_total", "stake_games_24h", "tasks_24h", "tasks_total"].map((k) => tile(k)).join("")}
-      ${["commission_24h", "commission_total", "coins_wallets", "coins_held", "minted_total"].map((k) => tile(k, true)).join("")}</div>`;
+    const now = `<div class="stats">${["players", "players_new_24h", "active_24h", "active_7d", "invited", "invited_active", "games_24h", "games_total", "stake_games_24h", "tasks_24h", "tasks_total"].map((k) => tile(fmt(s[k] || 0), t("st_" + k))).join("")}
+      ${["commission_24h", "commission_total", "coins_wallets", "coins_held", "minted_total"].map((k) => tile(coin(s[k]), t("st_" + k))).join("")}</div>`;
+    const I = S.insight;
+    if (!I) return now + spin();
+    const cols = ["fresh", "played", "games", "staked", "with_ai"];
+    const days = `<div class="sec">${esc(t("in_days"))}</div><div class="dtable"><table><thead><tr><th></th>${cols.concat("commission", "ai_profit").map((k) => `<th>${esc(t("in_" + k))}</th>`).join("")}</tr></thead>
+      <tbody>${I.days.map((d, i) => `<tr><td>${esc(i ? dayName(d.day) : t("in_today"))}</td>${cols.map((k) => `<td>${fmt(d[k])}</td>`).join("")}<td>${coin(d.commission)}</td><td>${profit(d.ai_profit)}</td></tr>`).join("")}</tbody></table></div>`;
+    const kinds = I.kinds.length ? `<div class="sec">${esc(t("in_kinds"))}</div><div class="stats">${I.kinds.map((k) => tile(fmt(k.games), kindName(k.game, k.mode))).join("")}</div>` : "";
+    const top = I.top.length ? `<div class="sec">${esc(t("in_top"))}</div>${I.top.map((p, i) => `<div class="row" data-key="tp${p.id}"><span class="val">${i + 1}</span><div class="grow">${personLine(p)}</div><small>${esc(t("in_n_games", { n: fmt(p.games) }))}</small>${coin(p.balance)}</div>`).join("")}` : "";
+    const recent = I.recent.length ? `<div class="sec">${esc(t("in_recent"))}</div>${I.recent.map((g) => `<div class="row"><div class="grow"><b class="cut">${esc(g.who || "—")}</b><small>${esc(dayName(g.at))} ${esc(hourName(g.at))} · ${esc(kindName(g.game, g.mode))}${g.won ? ` · ${esc(t("in_won", { n: g.won }))}` : ""}</small></div>${g.stake ? coin(g.stake) : ""}</div>`).join("")}` : "";
+    return days + now + kinds + top + recent;
   }
 
   function personLine(x) {
@@ -2066,7 +2106,7 @@
     const owner = p.role === "owner";
     // Har bir admin faqat o'z ismi va rasmini AI raqibga beradi.
     const me = p.admins.find((a) => a.id === S.me.id);
-    const ai = me ? `<div class="row fw"><div class="grow"><b>${esc(t("adm_ai"))}</b><small>${esc(t("adm_ai_hint", { name: nick(S.me.name, 14) }))}</small></div>
+    const ai = me ? `<div class="row fw"><div class="grow"><b>${esc(t("adm_ai"))}</b><small>${esc(t("adm_ai_hint", { name: nick(S.me.name, 14) }))}</small>${me.coins != null && me.coins < 1000 ? `<small class="warn">${esc(t("adm_ai_low"))}</small>` : ""}</div>
       <button class="btn slim ${me.ai ? "green" : ""}" data-act="ai-face" data-v="${me.ai ? 0 : 1}">${esc(t(me.ai ? "ai_on" : "ai_off"))}</button></div>` : "";
     const plays = p.admins.some((a) => a.ai);
     const wait = !owner ? "" : ["ai_wait", "ai_idle"].map((k) => `<div class="box"><div class="lbl">${esc(t("adm_" + k))}</div>
@@ -2080,7 +2120,7 @@
         <button class="btn slim red" data-act="ai-key-del" data-v="${k.id}">${esc(t("remove"))}</button></div>`).join("")}
       ${p.ai_keys.length < 4 ? `<div class="inline">${input("ai_key", t("adm_key_ph"), "password")}<button class="btn slim gold" data-act="ai-key-add">${esc(t("adm_key_add"))}</button></div>` : ""}
       <div class="muted small">${esc(p.ai_texts ? t("adm_key_done", { n: p.ai_texts, s: p.ai_sample || "" }) : t("adm_key_hint"))}</div></div>`;
-    const list = wait + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
+    const list = wait + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -2140,7 +2180,7 @@
     const counting = tbl.start_in_ms != null;
     const canMove = tbl.teams && tbl.you != null && !counting && !tbl.tour;
     const called = (s, i) => i === tbl.you ? t("you") : nick(s.name, 10);
-    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, "pop-in")}<div class="nm"${sized(called(s, i))}>${esc(called(s, i))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
+    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, "pop-in")}<div class="nm"${seatSized(s, called(s, i))}>${seatHtml(s, called(s, i))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
       : canMove ? `<button class="wseat free move" data-key="m${i}" data-act="move-seat" data-v="${i}"><div class="ava none"><span class="fc">+</span></div><div class="nm">${esc(t("move_here"))}</div></button>`
         : `<div class="wseat free" data-key="e${i}"><div class="ava none"><span class="fc">?</span></div><div class="nm">…</div></div>`;
     const seats = tbl.teams
@@ -2220,7 +2260,7 @@
       + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
       + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + think;
     return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-key="s${i}" data-seat="${i}" data-n="${counts}" data-act="seat" data-v="${i}">${avatar(tbl, i, meta.out ? "gone" : "", marks)}
-      <div class="name"${sized(nick(s.name, 11))}>${esc(nick(s.name, 11))}</div></div>`;
+      <div class="name"${seatSized(s, nick(s.name, 11))}>${seatHtml(s, nick(s.name, 11))}</div></div>`;
   }
   // Kim hujumda, kim himoyada, kim o'yindan chiqdi — so'z emas, belgi.
   function roleMark(role) {
@@ -2910,7 +2950,7 @@
     const art = end === "win" ? CUP : end === "share" ? ART.big("coins") : v && end === "lose" ? ART.big("jester") : ART.big("swords");
     const rows = order.map(([i, place]) => {
       const s = tbl.seats[i], d = tbl.result && tbl.result[i], name = s && (i === you ? t("you") : nick(s.name, 14));
-      return s ? `<div class="st ${i === you ? "self" : ""}" data-key="r${i}">${v ? "" : rankMark(place)}${face(s, "xs")}<span class="grow cut fitc"><i${sized(name)}>${esc(name)}</i></span>
+      return s ? `<div class="st ${i === you ? "self" : ""}" data-key="r${i}">${v ? "" : rankMark(place)}${face(s, "xs")}<span class="grow cut fitc"><i${seatSized(s, name)}>${seatHtml(s, name)}</i></span>
         ${quit.includes(i) ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : g ? `<span class="badge ${g.penalties[i] >= tbl.penalty_limit ? "red" : ""}">${g.penalties[i]}/${tbl.penalty_limit}</span>` : place > 1 ? `<span class="badge red">${esc(t("durak"))}</span>` : `<span class="badge green">✓</span>`}
         ${d ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${short(Math.abs(d))}</span>` : ""}</div>` : "";
     }).join("");
@@ -3267,8 +3307,9 @@
     // ---------- admin ----------
     "admin-tab"(v) {
       S.adminTab = v;
+      S.adminAt = Date.now();
       if (v === "battle") send({ type: "battle" });
-      if (v === "ads") send({ type: "admin_sources" });
+      if (ADMIN_ASK[v]) send(ADMIN_ASK[v]);
       render();
     },
     "ad-add"() {

@@ -170,38 +170,38 @@ pub struct Pair {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Durak {
-    config: DurakConfig,
-    trump_card: Card,
-    hands: Vec<Vec<Card>>,
-    stock: VecDeque<Card>,
-    table: Vec<Pair>,
-    attacker: usize,
+    pub(crate) config: DurakConfig,
+    pub(crate) trump_card: Card,
+    pub(crate) hands: Vec<Vec<Card>>,
+    pub(crate) stock: VecDeque<Card>,
+    pub(crate) table: Vec<Pair>,
+    pub(crate) attacker: usize,
     /// Raundni boshlagan: o'tkazilsa ham dastadan birinchi bo'lib shu oladi.
     #[serde(default)]
-    opener: Option<usize>,
-    defender: usize,
-    limit: usize,
-    taking: bool,
-    done: Vec<bool>,
-    out: Vec<bool>,
-    first_round: bool,
-    discarded: usize,
-    finished: bool,
-    loser: Option<usize>,
+    pub(crate) opener: Option<usize>,
+    pub(crate) defender: usize,
+    pub(crate) limit: usize,
+    pub(crate) taking: bool,
+    pub(crate) done: Vec<bool>,
+    pub(crate) out: Vec<bool>,
+    pub(crate) first_round: bool,
+    pub(crate) discarded: usize,
+    pub(crate) finished: bool,
+    pub(crate) loser: Option<usize>,
     /// Tugagan raundlar soni va oxirgisining stoli: mijoz oxirgi kartani ham ko'rsatadi
     /// (himoyachi oxirgi kartani yopganda raund shu zahoti tugaydi va stol bo'shaydi).
     #[serde(default)]
-    rounds: u32,
+    pub(crate) rounds: u32,
     #[serde(default)]
-    last_table: Vec<Pair>,
+    pub(crate) last_table: Vec<Pair>,
     #[serde(default)]
-    last_taker: Option<usize>,
+    pub(crate) last_taker: Option<usize>,
     /// Raundni tugatgan harakatni kim qilgan.
     #[serde(default)]
-    last_by: Option<usize>,
+    pub(crate) last_by: Option<usize>,
     /// Stoldan ochiq olingan kartalar: qo'lda turganicha hamma kimda ekanini eslab qolishi mumkin.
     #[serde(default)]
-    open: Vec<Card>,
+    pub(crate) open: Vec<Card>,
 }
 
 impl Durak {

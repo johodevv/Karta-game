@@ -231,6 +231,10 @@ async fn scenarios(bank: Bank) {
         players: 2,
         humans: 2,
         commission: 10,
+        ai: 0,
+        ai_profit: 0,
+        who: "Ali, Vali".into(),
+        won: "Ali".into(),
     };
     bank.record_game(&g).await.unwrap();
     let after = bank.stats().await.unwrap();
@@ -1129,57 +1133,95 @@ async fn postgres_battle() {
     common::drop_schema(&url, &schema).await;
 }
 
-/// AI raqib bilan tikishga o'yin: yutsa server to'laydi, yutqazsa tanga o'yindan chiqadi.
+/// AI raqib admin hamyonidan o'ynaydi: yutsa garov adminga, yutqazsa odamga o'tadi. Tanga yaratilmaydi.
 async fn ai_flow(bank: Bank) {
-    let unix_secs = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
     let mut ids = Ids::new();
-    let a = fresh(&bank, &mut ids).await;
-    let before = bank.stats().await.unwrap();
-    let ai = Ai { seats: 1, stake: 1_000 };
+    let (a, admin) = (fresh(&bank, &mut ids).await, fresh(&bank, &mut ids).await);
+    let sum = async |bank: &Bank| (balance(bank, a).await, balance(bank, admin).await);
+    let ai = |seats: &[(i64, u32)]| Ai { stake: 1_000, seats: seats.to_vec() };
+    let start = WELCOME_BONUS;
+    let minted = bank.audit().await.unwrap().1;
 
+    // Odam yutdi.
     let p1 = pot("ai", 1);
     bank.hold(&p1, a, 1_000).await.unwrap();
-    let out = bank.settle_table(&p1, &[(a, 1)], ai).await.unwrap();
-    assert_eq!((out.deltas, out.commission), (vec![(a, 900)], 100));
-    assert_eq!(balance(&bank, a).await, WELCOME_BONUS + 900);
-    // Takroriy taqsimot hech narsa bermaydi.
-    let again = bank.settle_table(&p1, &[(a, 1)], ai).await.unwrap();
+    bank.hold_ai(&p1, admin, 1_000).await.unwrap();
+    bank.hold_ai(&p1, admin, 1_000).await.unwrap(); // takror yechilmaydi
+    assert_eq!(sum(&bank).await, (start - 1_000, start - 1_000));
+    let out = bank.settle_table(&p1, &[(a, 1)], ai(&[(admin, 0)])).await.unwrap();
+    assert_eq!((out.deltas, out.commission, out.ai), (vec![(a, 900)], 100, -1_000));
+    assert_eq!(sum(&bank).await, (start + 900, start - 1_000));
+    let again = bank.settle_table(&p1, &[(a, 1)], ai(&[(admin, 0)])).await.unwrap();
     assert!(again.deltas.is_empty() && again.balances.is_empty());
 
+    // AI yutdi: garov adminning hisobiga.
     let p2 = Pot { round: 2, ..p1.clone() };
     bank.hold(&p2, a, 1_000).await.unwrap();
-    let out = bank.settle_table(&p2, &[(HOUSE, 1)], ai).await.unwrap();
-    assert_eq!(out.deltas, vec![(a, -1_000)]);
-    assert_eq!(balance(&bank, a).await, WELCOME_BONUS - 100);
+    bank.hold_ai(&p2, admin, 1_000).await.unwrap();
+    let out = bank.settle_table(&p2, &[(HOUSE, 1)], ai(&[(admin, 1)])).await.unwrap();
+    assert_eq!((out.deltas, out.ai), (vec![(a, -1_000)], 900));
+    assert_eq!(out.balances, vec![(admin, start - 100)]);
+    assert_eq!(sum(&bank).await, (start - 100, start - 100));
 
-    // Uch kishi: odam ikkinchi o'rinda, birinchi o'rin AI'niki.
+    // Admin o'z stolida o'zi ham o'ynayapti, uning nomidan ikki AI: tikishlar aralashmaydi.
     let p3 = Pot { round: 3, ..p1.clone() };
-    bank.hold(&p3, a, 1_000).await.unwrap();
-    let ai2 = Ai { seats: 2, stake: 1_000 };
-    let out = bank.settle_table(&p3, &[(HOUSE, 6), (a, 4)], ai2).await.unwrap();
-    assert_eq!(out.deltas.len(), 1);
-    assert!(out.deltas[0].1 > 0, "{:?}", out.deltas);
-    let third = 1_000 + out.deltas[0].1;
+    bank.hold(&p3, admin, 1_000).await.unwrap();
+    bank.hold_ai(&p3, admin, 2_000).await.unwrap();
+    let out = bank.settle_table(&p3, &[(HOUSE, 6), (admin, 4)], ai(&[(admin, 6), (admin, 0)])).await.unwrap();
+    assert_eq!((out.deltas, out.commission), (vec![(admin, 140)], 150));
+    assert_eq!(sum(&bank).await, (start - 100, start - 100 - 150));
 
-    // Durang: tikish to'liq qaytadi.
-    let p4 = Pot { round: 4, ..p1.clone() };
-    let had = balance(&bank, a).await;
-    bank.hold(&p4, a, 1_000).await.unwrap();
-    bank.settle_table(&p4, &[], ai).await.unwrap();
-    assert_eq!(balance(&bank, a).await, had);
+    // Durang va yopilgan stol: hammasi egasiga qaytadi.
+    let had = sum(&bank).await;
+    for round in [4, 5] {
+        let p = Pot { round, ..p1.clone() };
+        bank.hold(&p, a, 1_000).await.unwrap();
+        bank.hold_ai(&p, admin, 1_000).await.unwrap();
+        if round == 4 {
+            bank.settle_table(&p, &[], ai(&[(admin, 0)])).await.unwrap();
+        } else {
+            bank.refund_table(&p.table_uid).await.unwrap();
+        }
+        assert_eq!(sum(&bank).await, had);
+    }
+    // Admin puli yetmasa tikish olinmaydi.
+    let p6 = Pot { round: 6, ..p1.clone() };
+    assert!(matches!(bank.hold_ai(&p6, admin, 1_000_000).await, Err(BankError::Funds)));
+    let (inside, now) = bank.audit().await.unwrap();
+    assert_eq!((inside, now), (minted, minted), "AI o'yinlari tanga yaratmaydi");
 
-    // Kunlik hisob faqat AI'dan yutilganlarni sanaydi.
-    let b = fresh(&bank, &mut ids).await;
-    let p5 = pot("odam", 1);
-    bank.hold(&p5, a, 100).await.unwrap();
-    bank.hold(&p5, b, 100).await.unwrap();
-    bank.settle(&p5, &[a]).await.unwrap();
-    assert_eq!(bank.ai_won_today(a, unix_secs()).await.unwrap(), 1_900 + third);
-    assert_eq!(bank.ai_won_today(a, unix_secs() + 2 * DAY).await.unwrap(), 0);
-    assert_eq!(bank.ai_won_today(b, unix_secs()).await.unwrap(), 0);
-    assert!(bank.stats().await.unwrap().commission_total > before.commission_total);
+    // Eski nusxada boshlangan o'yin: AI tikishi muzlatilmagan, server hisob-kitob qiladi.
+    let p7 = Pot { round: 7, ..p1.clone() };
+    bank.hold(&p7, a, 1_000).await.unwrap();
+    let out = bank.settle_table(&p7, &[(a, 1)], ai(&[(HOUSE, 0)])).await.unwrap();
+    assert_eq!(out.deltas, vec![(a, 900)]);
+    assert_eq!(balance(&bank, admin).await, had.1);
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
+
+    // Batafsil hisob: bugungi kun, eng faol o'yinchi va oxirgi o'yin.
+    let game = kartaxona_server::admin::GameRecord {
+        code: "AAAAAA".into(),
+        game: "durak".into(),
+        mode: "public".into(),
+        stake: 1_000,
+        players: 2,
+        humans: 1,
+        commission: 100,
+        ai: 1,
+        ai_profit: -1_000,
+        who: "Ali, Sardor AI".into(),
+        won: "Ali".into(),
+    };
+    bank.record_game(&game).await.unwrap();
+    let i = bank.insight().await.unwrap();
+    assert_eq!(i.days.len(), 7);
+    assert!(i.days.windows(2).all(|w| w[0].day - w[1].day == 86_400));
+    let d = &i.days[0];
+    assert_eq!((d.fresh, d.played, d.games, d.staked, d.with_ai, d.commission), (2, 2, 1, 1, 1, 100));
+    assert_eq!((d.ai_profit, i.top[0].id, i.top[0].games), (-1_000, a, 5));
+    assert_eq!((i.recent[0].who.as_str(), i.recent[0].won.as_str()), ("Ali, Sardor AI", "Ali"));
+    assert_eq!((i.kinds.len(), i.kinds[0].games), (1, 1));
 
     bank.set_ai_wait(45).await.unwrap();
     bank.set_ai_wait(60).await.unwrap();
@@ -1197,13 +1239,13 @@ async fn ai_flow(bank: Bank) {
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
 
     // Ism va rasm: har bir admin o'zi yoqadi, adminlikdan chiqsa o'chadi.
-    bank.add_admin(b, a).await.unwrap();
-    bank.set_ai_face(b, true).await.unwrap();
-    bank.set_ai_face(b, true).await.unwrap();
-    assert_eq!(bank.ai_faces().await.unwrap().iter().filter(|f| f.id == b).count(), 1);
-    assert!(bank.admins(&[a]).await.unwrap().iter().any(|r| r.id == b && r.ai));
-    bank.remove_admin(b).await.unwrap();
-    assert!(bank.ai_faces().await.unwrap().iter().all(|f| f.id != b));
+    bank.add_admin(admin, a).await.unwrap();
+    bank.set_ai_face(admin, true).await.unwrap();
+    bank.set_ai_face(admin, true).await.unwrap();
+    assert_eq!(bank.ai_faces().await.unwrap().iter().filter(|f| f.id == admin).count(), 1);
+    assert!(bank.admins(&[a]).await.unwrap().iter().any(|r| r.id == admin && r.ai));
+    bank.remove_admin(admin).await.unwrap();
+    assert!(bank.ai_faces().await.unwrap().iter().all(|f| f.id != admin));
 }
 
 #[tokio::test]
@@ -1213,9 +1255,10 @@ async fn memory_ai() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn postgres_ai() {
-    let Some(url) = pg_url() else { return };
+    let Some((url, schema)) = common::pg_schema().await else { return };
     Bank::migrate(&url).await.unwrap();
     ai_flow(Bank::postgres(&url).unwrap()).await;
+    common::drop_schema(&url, &schema).await;
 }
 
 /// AI kaliti bazada ochiq turmaydi, qayta yongan server uni o'qiy oladi.

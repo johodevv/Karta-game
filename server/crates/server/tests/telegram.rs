@@ -1231,6 +1231,8 @@ async fn open_tables_are_announced_in_the_group() {
             hosted: false,
             alone: false,
             people: vec![host],
+            who: Vec::new(),
+            tour: false,
         };
         (code.to_string(), t)
     };

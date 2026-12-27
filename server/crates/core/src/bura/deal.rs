@@ -56,19 +56,19 @@ impl Combination {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Play {
-    seat: usize,
-    cards: Vec<Card>,
+pub(crate) struct Play {
+    pub(crate) seat: usize,
+    pub(crate) cards: Vec<Card>,
     /// O'ynalgan paytda shu to'plam eng kuchli bo'lganmi.
     winning: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Trick {
-    leader: usize,
+pub(crate) struct Trick {
+    pub(crate) leader: usize,
     combination: Option<Combination>,
-    plays: Vec<Play>,
-    best: usize,
+    pub(crate) plays: Vec<Play>,
+    pub(crate) best: usize,
 }
 
 /// Yurishdan keyin nima bo'lgani. Server bundan animatsiya va xabarlar yasaydi.
@@ -84,18 +84,18 @@ pub enum Event {
 /// Bitta tarqatish holati.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Deal {
-    config: BuraConfig,
-    trump_card: Card,
-    hands: Vec<Vec<Card>>,
-    stock: VecDeque<Card>,
-    taken: Vec<Vec<Card>>,
-    trick: Option<Trick>,
+    pub(crate) config: BuraConfig,
+    pub(crate) trump_card: Card,
+    pub(crate) hands: Vec<Vec<Card>>,
+    pub(crate) stock: VecDeque<Card>,
+    pub(crate) taken: Vec<Vec<Card>>,
+    pub(crate) trick: Option<Trick>,
     /// Oxirgi olingan yurish: mijoz javob kartalarini ko'rib ulgurishi uchun.
     #[serde(default)]
-    last_trick: Option<Trick>,
-    turn: usize,
-    last_trick_winner: Option<usize>,
-    finished: bool,
+    pub(crate) last_trick: Option<Trick>,
+    pub(crate) turn: usize,
+    pub(crate) last_trick_winner: Option<usize>,
+    pub(crate) finished: bool,
 }
 
 impl Deal {

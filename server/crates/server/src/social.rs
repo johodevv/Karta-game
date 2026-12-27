@@ -44,7 +44,7 @@ pub struct Finished {
 
 pub struct Social {
     bank: Bank,
-    hub: Arc<Hub>,
+    pub hub: Arc<Hub>,
     telegram: Option<Arc<Telegram>>,
     calls: Mutex<HashMap<(i64, i64), Instant>>,
     called: Mutex<HashMap<i64, Instant>>,

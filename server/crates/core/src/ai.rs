@@ -5,12 +5,14 @@
 //! o'zi ko'rgan narsalarga bog'liq. U faqat odam ham eslab qolishi mumkin bo'lganini biladi: chiqib ketgan
 //! kartalar, ochiq olingan kartalar va dastaning tagidagi kozir.
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::bot;
 use crate::bura::{penalty_for, Combination, Deal};
 use crate::card::Card;
 use crate::durak::{Durak, DurakAction};
+use crate::quick::{b_mask, Budget, QuickBura, QuickDurak, Step};
 
 /// Kichik tasodifiy sonlar manbasi (splitmix64): crate tashqi kutubxonasiz qoladi.
 pub struct Dice(u64);
@@ -38,6 +40,8 @@ impl Dice {
 pub struct Effort {
     /// Xayoliy taqsimotlar soni (har birida hamma variant sinaladi).
     pub worlds: u32,
+    /// Durakning oxirgi pallasini to'liq hisoblashda ko'riladigan holatlar soni.
+    pub steps: u32,
     /// Server band bo'lsa ham shu paytdan keyin to'xtaydi va eng yaxshi topilganini yuradi.
     pub until: Option<Instant>,
 }
@@ -113,27 +117,23 @@ pub fn bura_move(deal: &Deal, seat: usize, effort: Effort, dice: &mut Dice) -> O
     let usual = moves.iter().find(|m| same(m, &usual)).cloned().unwrap_or(usual);
     let n = deal.config().players;
     let teams = deal.config().teams;
-    let world = || {
-        // Bu yerda hech kim kombinatsiya bilan chiqmagan: bunday taqsimot bo'lishi mumkin emas.
-        (0..12).map(|_| deal.imagine(seat, dice)).find(|d| d.can_act(seat))
-    };
-    let mine = |d: &Deal| -> u32 {
-        let p = d.points();
-        p[seat] + if teams { p[(seat + 2) % 4] } else { 0 }
-    };
+    let mine = |q: &QuickBura| q.points[seat] + if teams { q.points[(seat + 2) % 4] } else { 0 };
     // Raqibning yopiq to'plagan ochkosi ma'lum emas: o'z ochkomiz ko'rinishdan, qolgani xayoldan.
     let partner = if teams && !deal.config().closed_discards { deal.points()[(seat + 2) % 4] } else { 0 };
     let so_far = view.my_points + partner;
-    best(moves, &usual, effort, world, |d, cards| {
-        let mut d = d.clone();
-        let before = mine(&d);
-        d.play(seat, cards).ok()?;
-        while !d.is_finished() {
-            let who = d.combination_lead().map_or(d.turn(), |c| c.seat);
-            let cards = bot::bura_move(&d.view(who))?;
-            d.play(who, &cards).ok()?;
-        }
-        let p = (so_far + mine(&d) - before).min(120);
+    // Dasta tugagan ikki kishilik ochiq o'yinda raqib qo'li aniq: bitta to'liq hisob yetadi.
+    let known = n == 2 && deal.stock_len() == 0 && !deal.config().closed_discards;
+    let effort = if known { Effort { worlds: 1, ..effort } } else { effort };
+    let world = || {
+        // Bu yerda hech kim kombinatsiya bilan chiqmagan: bunday taqsimot bo'lishi mumkin emas.
+        let d = (0..12).map(|_| deal.imagine(seat, dice)).find(|d| d.can_act(seat))?;
+        Some(QuickBura::of(&d))
+    };
+    best(moves, &usual, effort, world, |q, cards| {
+        let before = mine(q);
+        let mut q = q.clone();
+        q.play(seat, b_mask(cards));
+        let p = (so_far + q.finish(seat) - before).min(120);
         let small = f64::from(p) / 120.0;
         Some(if n == 2 || teams {
             let (me, they) = if p == 60 { (0, 0) } else { (penalty_for(p, 2), penalty_for(120 - p, 2)) };
@@ -176,32 +176,52 @@ pub fn durak_move(game: &Durak, seat: usize, effort: Effort, dice: &mut Dice) ->
     if !moves.contains(&usual) {
         moves.push(usual.clone());
     }
-    let n = game.config().players;
+    if moves.len() > 1 {
+        if let Some(sure) = durak_endgame(game, seat, &moves, effort, dice) {
+            return Some(sure);
+        }
+    }
+    let steps = moves.iter().map(Step::of).collect::<Vec<_>>();
+    let pick = |a: &DurakAction| steps[moves.iter().position(|m| m == a).expect("ro'yxatdan")];
     best(
-        moves,
+        moves.clone(),
         &usual,
         effort,
-        || Some(game.imagine(seat, dice)),
-        |g, action| {
-            let mut g = g.clone();
-            g.act(seat, action.clone()).ok()?;
-            for _ in 0..400 {
-                if g.is_finished() {
-                    return Some(match g.loser() {
-                        Some(l) if l == seat => 0.0,
-                        Some(_) => 1.0,
-                        None => 0.5,
-                    });
-                }
-                let waits = g.awaiting();
-                let (who, a) = waits
-                    .iter()
-                    .copied()
-                    .chain((0..n).filter(|s| !waits.contains(s)))
-                    .find_map(|s| Some((s, bot::durak_move(&g.view(s))?)))?;
-                g.act(who, a).ok()?;
-            }
-            Some(0.5)
+        || Some(QuickDurak::of(&game.imagine(seat, dice))),
+        |q, action| {
+            let mut q = q.clone();
+            q.play(seat, pick(action));
+            Some(q.finish(seat))
         },
     )
+}
+
+/// Dasta tugab ikki kishi qolganda chiqqan kartalarni sanagan odam raqib qo'lini biladi: o'yin oxirigacha
+/// hisoblanadi. Yutadigan (bo'lmasa durang qiladigan) yurish bo'lsa shu, aks holda `None`.
+fn durak_endgame(
+    game: &Durak,
+    seat: usize,
+    moves: &[DurakAction],
+    effort: Effort,
+    dice: &mut Dice,
+) -> Option<DurakAction> {
+    let q = QuickDurak::of(&game.imagine(seat, dice));
+    if !q.duel() || q.mover() != seat {
+        return None;
+    }
+    // Ulgurmasa xayoliy o'yinlarga ham vaqt qolsin: ko'pi bilan yarmi.
+    let now = Instant::now();
+    let until = effort.until.map(|t| now + t.saturating_duration_since(now) / 2);
+    let mut budget = Budget { left: effort.steps, depth: 90, until };
+    let mut seen = HashMap::new();
+    for want in [2, 1] {
+        for m in moves {
+            let mut next = q.clone();
+            next.play(seat, Step::of(m));
+            if next.reaches(seat, want, &mut budget, &mut seen)? {
+                return Some(m.clone());
+            }
+        }
+    }
+    None
 }

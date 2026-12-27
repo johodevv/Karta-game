@@ -35,16 +35,17 @@ pub const COMMISSION_PERCENT: i64 = 5;
 /// Tanga yaratadigan yozuvlar: bonuslar va obuna vazifalari.
 /// `gift`: ega admin paneldan bergan tanga. `friend`: do'st taklif qilish mukofoti.
 /// `icon`: o'yin belgisini telefon ekraniga qo'ygani uchun. `battle`: viloyatlar jangi sovrini.
-/// `visit`: Instagram sahifasini ochgani uchun. `house`: AI raqibning tikishi minus uning yutug'i
-/// (odam yutsa server to'laydi, AI yutsa tanga o'yindan chiqadi va yozuv manfiy).
+/// `visit`: Instagram sahifasini ochgani uchun. `house`: v=44 gacha AI raqib server hisobidan o'ynagan
+/// (tikishi minus yutug'i). Endi AI admin hamyonidan o'ynaydi: `ai_stake`, `ai_gain`, ular tanga yaratmaydi.
 pub const MINTED: [&str; 13] = [
     "welcome", "daily", "task", "season", "prize", "level", "quest", "gift", "friend", "icon", "battle", "visit",
     "house",
 ];
 /// Taqsimotda AI raqiblar shu raqam bilan yuradi: haqiqiy o'yinchi emas, hamyoni yo'q.
 pub const HOUSE: i64 = 0;
-/// Bir kunda AI'dan yutib olish mumkin bo'lgan tanga. Shundan keyin AI bilan o'yin tikishsiz.
-pub const AI_DAY_LIMIT: i64 = 10_000;
+/// AI tikishi `escrows`da shu bit qo'shilgan o'yin raqami bilan turadi: AI ortidagi admin o'sha stolda
+/// o'zi ham o'ynashi mumkin, bitta odamga esa bitta o'yinda bitta tikish yoziladi.
+const AI_ROUND: u32 = 1 << 30;
 /// Ega bir martada beradigan eng ko'p tanga.
 pub const MAX_GIFT: i64 = 1_000_000_000;
 pub const STAKES: [u32; 13] = [
@@ -138,11 +139,17 @@ pub struct Pot {
     pub code: String,
 }
 
-/// Stoldagi AI raqiblar: nechta va har biri qancha tikkan.
-#[derive(Clone, Copy, Debug, Default)]
+impl Pot {
+    fn ai(&self) -> Pot {
+        Pot { round: self.round | AI_ROUND, ..self.clone() }
+    }
+}
+
+/// Stoldagi AI raqiblar: har biri qancha tikkan, kimning hamyonidan o'ynaydi va bankdagi ulushi (0: yutqazgan).
+#[derive(Clone, Debug, Default)]
 pub struct Ai {
-    pub seats: u32,
     pub stake: i64,
+    pub seats: Vec<(i64, u32)>,
 }
 
 /// Daftar qatori: tur, miqdor, keyingi balans, stol kodi, vaqt.
@@ -156,6 +163,8 @@ pub struct Payout {
     /// Pul tushgan o'yinchilarning yangi balansi.
     pub balances: Vec<(i64, i64)>,
     pub commission: i64,
+    /// AI raqiblarning sof natijasi (yutgan bo'lsa musbat).
+    pub ai: i64,
 }
 
 /// Bankni g'oliblar orasida bo'lish. Komissiya pastga yaxlitlanadi, teng
@@ -496,11 +505,20 @@ impl Bank {
         if self.closing.load(Ordering::SeqCst) {
             return Err(BankError::Unavailable("server qayta ishga tushmoqda".into()));
         }
+        self.freeze(pot, player, amount, "stake").await
+    }
+
+    /// AI tikishi: o'yin boshlanganda AI kimning nomidan o'ynasa o'shaning hamyonidan muzlatiladi.
+    pub async fn hold_ai(&self, pot: &Pot, payer: i64, amount: i64) -> Result<i64, BankError> {
+        self.freeze(&pot.ai(), payer, amount, "ai_stake").await
+    }
+
+    async fn freeze(&self, pot: &Pot, player: i64, amount: i64, kind: &str) -> Result<i64, BankError> {
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let inst = self.instance.to_string();
-                m.hold(pot, player, amount, &inst)
+                m.hold(pot, player, amount, &inst, kind)
             }
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
@@ -520,7 +538,7 @@ impl Bank {
                 .await?;
                 let balance = match id {
                     Some(id) => {
-                        pg_credit(&mut tx, &format!("stake:{id}"), "stake", Some(player), -amount, Some(&pot.code))
+                        pg_credit(&mut tx, &format!("stake:{id}"), kind, Some(player), -amount, Some(&pot.code))
                             .await?
                             .expect("yangi kalit")
                     }
@@ -617,31 +635,12 @@ impl Bank {
         self.settle_table(pot, winners, Ai::default()).await
     }
 
-    /// Shu odam bugun (Toshkent kuni) AI'dan yutib olgan tangalar.
-    pub async fn ai_won_today(&self, player: i64, now: u64) -> Result<i64, BankError> {
-        let since = day_of(now) * DAY as i64 - DAY_SHIFT as i64;
-        match &self.store {
-            Store::Memory(m) => {
-                let m = m.lock().expect("qulf");
-                let mine = m.ledger.iter().filter(|(p, e)| *p == Some(player) && e.kind == "ai_win" && e.at >= since);
-                Ok(mine.map(|(_, e)| e.amount).sum())
-            }
-            Store::Pg(pool) => Ok(sqlx::query_scalar(
-                "select coalesce(sum(amount), 0)::bigint from ledger
-                 where player_id = $1 and kind = 'ai_win' and created_at >= to_timestamp($2)",
-            )
-            .bind(player)
-            .bind(since as f64)
-            .fetch_one(pool)
-            .await?),
-        }
-    }
-
-    /// O'rinli taqsimot, stolda AI raqiblar ham bo'lishi mumkin: ularning tikishini server qo'yadi,
-    /// yutug'i o'yindan chiqadi. G'oliblar ro'yxatida AI `HOUSE` bilan yoziladi.
+    /// O'rinli taqsimot, stolda AI raqiblar ham bo'lishi mumkin (g'oliblar ro'yxatida AI `HOUSE` bilan
+    /// yoziladi). AI ulushi u kimning nomidan o'ynagan bo'lsa o'shaning hamyoniga tushadi. Tikishi
+    /// muzlatilmagan AI uchun (eski nusxada boshlangan o'yin) server hisob-kitob qiladi.
     pub async fn settle_table(&self, pot: &Pot, winners: &[(i64, u32)], ai: Ai) -> Result<Payout, BankError> {
         match &self.store {
-            Store::Memory(m) => m.lock().expect("qulf").settle(pot, winners, ai),
+            Store::Memory(m) => m.lock().expect("qulf").settle(pot, winners, &ai),
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
                 let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
@@ -653,17 +652,30 @@ impl Bank {
                 .bind(pot.round as i32)
                 .fetch_all(&mut *tx)
                 .await?;
-                let plan = plan_settlement(rows.iter().map(|r| (r.1, r.2)), winners, ai);
+                let backed: Vec<(i64, i64, i64, String)> = if ai.seats.is_empty() {
+                    Vec::new()
+                } else {
+                    sqlx::query_as(
+                        "select id, player_id, amount, table_code from escrows
+                         where table_uid = $1 and round = $2 and status = 'held'
+                         order by id for update",
+                    )
+                    .bind(&pot.table_uid)
+                    .bind(pot.ai().round as i32)
+                    .fetch_all(&mut *tx)
+                    .await?
+                };
+                let plan = plan_settlement(rows.iter().map(|r| (r.1, r.2)), winners, &ai);
+                let ids: Vec<i64> = rows.iter().chain(&backed).map(|r| r.0).collect();
                 let payout = if plan.refund {
-                    let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
                     sqlx::query("update escrows set status = 'refunded', closed_at = now() where id = any($1)")
                         .bind(&ids)
                         .execute(&mut *tx)
                         .await?;
-                    let balances = pg_refund_rows(&mut tx, &rows).await?;
-                    Payout { deltas: plan.deltas, balances, commission: 0 }
+                    let mut balances = pg_refund_rows(&mut tx, &rows).await?;
+                    balances.extend(pg_refund_rows(&mut tx, &backed).await?);
+                    Payout { deltas: plan.deltas, balances, ..Payout::default() }
                 } else {
-                    let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
                     sqlx::query("update escrows set status = 'settled', closed_at = now() where id = any($1)")
                         .bind(&ids)
                         .execute(&mut *tx)
@@ -677,15 +689,23 @@ impl Bank {
                             balances.push((w, b));
                         }
                     }
-                    if plan.house != 0 {
+                    let held: Vec<(i64, i64)> = backed.iter().map(|r| (r.1, r.2)).collect();
+                    let (gains, house) = ai.gains(plan.ai_won, &held);
+                    for (p, gain) in gains {
+                        let key = format!("ai:{}:{}:{p}", pot.table_uid, pot.round);
+                        if let Some(b) = pg_credit(&mut tx, &key, "ai_gain", Some(p), gain, Some(&pot.code)).await? {
+                            balances.push((p, b));
+                        }
+                    }
+                    if house != 0 {
                         let key = format!("house:{}:{}", pot.table_uid, pot.round);
-                        pg_credit(&mut tx, &key, "house", None, plan.house, Some(&pot.code)).await?;
+                        pg_credit(&mut tx, &key, "house", None, house, Some(&pot.code)).await?;
                     }
                     if plan.commission > 0 {
                         let key = format!("fee:{}:{}", pot.table_uid, pot.round);
                         pg_credit(&mut tx, &key, "fee", None, plan.commission, Some(&pot.code)).await?;
                     }
-                    Payout { deltas: plan.deltas, balances, commission: plan.commission }
+                    Payout { deltas: plan.deltas, balances, commission: plan.commission, ai: plan.ai_won - ai.staked() }
                 };
                 tx.commit().await?;
                 Ok(payout)
@@ -828,24 +848,51 @@ struct Plan {
     winners: Vec<(i64, i64)>,
     commission: i64,
     deltas: Vec<(i64, i64)>,
-    /// Server AI uchun qo'shgan tanga: AI tikishi minus AI yutug'i.
-    house: i64,
+    /// Hamma AI'ga birgalikda tushadigan summa.
+    ai_won: i64,
 }
 
 impl Ai {
-    /// AI'dan yutilgan tanga daftarda alohida turadi: kunlik chegara shundan sanaladi.
-    fn win_kind(self) -> &'static str {
-        if self.seats > 0 {
-            "ai_win"
-        } else {
+    /// AI'dan yutilgan tanga daftarda alohida turadi: haftalik reytinglar faqat odamlarni yutganlarniki.
+    fn win_kind(&self) -> &'static str {
+        if self.seats.is_empty() {
             "win"
+        } else {
+            "ai_win"
         }
+    }
+
+    fn staked(&self) -> i64 {
+        self.seats.len() as i64 * self.stake
+    }
+
+    /// AI'larga tushgan `won` tangani ularning egalariga bo'lish. `held`: egalarning shu o'yindagi muzlatilgan
+    /// tikishi. Qaytadi: (egasi, summa) va server hisobi (tikishi muzlatilmagan AI'lar tikishi minus yutug'i).
+    fn gains(&self, won: i64, held: &[(i64, i64)]) -> (Vec<(i64, i64)>, i64) {
+        let total: i64 = self.seats.iter().map(|s| i64::from(s.1)).sum();
+        let mut left = won;
+        let mut house = self.staked() - held.iter().map(|h| h.1).sum::<i64>();
+        let mut out: Vec<(i64, i64)> = Vec::new();
+        let mut winners = self.seats.iter().filter(|s| s.1 > 0).peekable();
+        while let Some(&(payer, weight)) = winners.next() {
+            // Bo'linmagan qoldiq oxirgisiga.
+            let share = if winners.peek().is_none() { left } else { won * i64::from(weight) / total };
+            left -= share;
+            if !held.iter().any(|h| h.0 == payer) {
+                house -= share;
+            } else if let Some(x) = out.iter_mut().find(|x| x.0 == payer) {
+                x.1 += share;
+            } else {
+                out.push((payer, share));
+            }
+        }
+        (out, house)
     }
 }
 
-fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u32)], ai: Ai) -> Plan {
+fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u32)], ai: &Ai) -> Plan {
     let mut stakes: Vec<(i64, i64)> = stakes.collect();
-    let house_stake = if stakes.is_empty() { 0 } else { i64::from(ai.seats) * ai.stake };
+    let house_stake = if stakes.is_empty() { 0 } else { ai.staked() };
     let house_weight: u32 = winners.iter().filter(|w| w.0 == HOUSE).map(|w| w.1).sum();
     let mut winners: Vec<(i64, u32)> = winners.iter().copied().filter(|w| w.0 != HOUSE).collect();
     if house_stake > 0 {
@@ -865,17 +912,17 @@ fn plan_settlement(stakes: impl Iterator<Item = (i64, i64)>, winners: &[(i64, u3
             winners: Vec::new(),
             commission: 0,
             deltas: stakes.iter().filter(|s| s.0 != HOUSE).map(|s| (s.0, 0)).collect(),
-            house: 0,
+            ai_won: 0,
         };
     }
     let weights: Vec<u32> = eligible.iter().map(|e| e.1).collect();
     let (shares, commission) = split_weighted(total, &weights);
     let mut won: Vec<(i64, i64)> = eligible.iter().zip(shares).map(|(e, s)| (e.0, s)).collect();
-    let house = house_stake - won.iter().find(|w| w.0 == HOUSE).map_or(0, |w| w.1);
+    let ai_won = won.iter().find(|w| w.0 == HOUSE).map_or(0, |w| w.1);
     won.retain(|w| w.0 != HOUSE);
     stakes.retain(|s| s.0 != HOUSE);
     let deltas = stakes.iter().map(|&(p, amt)| (p, won.iter().find(|w| w.0 == p).map_or(0, |w| w.1) - amt)).collect();
-    Plan { refund: false, winners: won, commission, deltas, house }
+    Plan { refund: false, winners: won, commission, deltas, ai_won }
 }
 
 async fn pg_wallet(conn: &mut PgConnection, player: i64, now: u64) -> Result<Wallet, BankError> {
@@ -1096,7 +1143,7 @@ impl Memory {
         Ok(Some(balance.unwrap_or(0)))
     }
 
-    fn hold(&mut self, pot: &Pot, player: i64, amount: i64, instance: &str) -> Result<i64, BankError> {
+    fn hold(&mut self, pot: &Pot, player: i64, amount: i64, instance: &str, kind: &str) -> Result<i64, BankError> {
         let exists = self.escrows.iter().any(|e| {
             e.status == Status::Held && e.table_uid == pot.table_uid && e.round == pot.round && e.player == player
         });
@@ -1105,7 +1152,7 @@ impl Memory {
         }
         let id = self.escrows.len() as i64 + 1;
         let balance =
-            self.credit(&format!("stake:{id}"), "stake", Some(player), -amount, Some(&pot.code))?.expect("yangi");
+            self.credit(&format!("stake:{id}"), kind, Some(player), -amount, Some(&pot.code))?.expect("yangi");
         self.escrows.push(MemEscrow {
             id,
             table_uid: pot.table_uid.clone(),
@@ -1175,18 +1222,19 @@ impl Memory {
         Ok(balances)
     }
 
-    fn settle(&mut self, pot: &Pot, winners: &[(i64, u32)], ai: Ai) -> Result<Payout, BankError> {
+    fn settle(&mut self, pot: &Pot, winners: &[(i64, u32)], ai: &Ai) -> Result<Payout, BankError> {
         let ids = self.held(|e| e.table_uid == pot.table_uid && e.round == pot.round);
+        let backed = self.held(|e| e.table_uid == pot.table_uid && e.round == pot.ai().round);
         let stakes: Vec<(i64, i64)> = ids
             .iter()
             .map(|&id| (self.escrows[(id - 1) as usize].player, self.escrows[(id - 1) as usize].amount))
             .collect();
         let plan = plan_settlement(stakes.into_iter(), winners, ai);
         if plan.refund {
-            let balances = self.refund(&ids)?;
-            return Ok(Payout { deltas: plan.deltas, balances, commission: 0 });
+            let balances = self.refund(&[ids, backed].concat())?;
+            return Ok(Payout { deltas: plan.deltas, balances, ..Payout::default() });
         }
-        for &id in &ids {
+        for &id in ids.iter().chain(&backed) {
             self.escrows[(id - 1) as usize].status = Status::Settled;
         }
         let mut balances = Vec::new();
@@ -1196,9 +1244,20 @@ impl Memory {
                 balances.push((w, b));
             }
         }
-        if plan.house != 0 {
+        let held: Vec<(i64, i64)> = backed
+            .iter()
+            .map(|&id| (self.escrows[(id - 1) as usize].player, self.escrows[(id - 1) as usize].amount))
+            .collect();
+        let (gains, house) = ai.gains(plan.ai_won, &held);
+        for (p, gain) in gains {
+            let key = format!("ai:{}:{}:{p}", pot.table_uid, pot.round);
+            if let Some(b) = self.credit(&key, "ai_gain", Some(p), gain, Some(&pot.code))? {
+                balances.push((p, b));
+            }
+        }
+        if house != 0 {
             let key = format!("house:{}:{}", pot.table_uid, pot.round);
-            self.credit(&key, "house", None, plan.house, Some(&pot.code))?;
+            self.credit(&key, "house", None, house, Some(&pot.code))?;
         }
         if plan.commission > 0 {
             self.credit(
@@ -1209,7 +1268,7 @@ impl Memory {
                 Some(&pot.code),
             )?;
         }
-        Ok(Payout { deltas: plan.deltas, balances, commission: plan.commission })
+        Ok(Payout { deltas: plan.deltas, balances, commission: plan.commission, ai: plan.ai_won - ai.staked() })
     }
 }
 

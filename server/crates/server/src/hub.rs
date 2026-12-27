@@ -10,10 +10,12 @@ use crate::protocol::ServerMsg;
 #[derive(Default)]
 pub struct Hub {
     conns: Mutex<HashMap<i64, Vec<Conn>>>,
+    names: Mutex<HashMap<i64, String>>,
 }
 
 impl Hub {
-    pub fn add(&self, conn: &Conn) {
+    pub fn add(&self, conn: &Conn, name: &str) {
+        self.names.lock().expect("qulf").insert(conn.player_id, name.to_string());
         self.conns.lock().expect("qulf").entry(conn.player_id).or_default().push(conn.clone());
     }
 
@@ -23,6 +25,7 @@ impl Hub {
             list.retain(|c| c.id != conn.id);
             if list.is_empty() {
                 map.remove(&conn.player_id);
+                self.names.lock().expect("qulf").remove(&conn.player_id);
             }
         }
     }
@@ -34,6 +37,13 @@ impl Hub {
     /// Hozir ilovada turgan odamlar.
     pub fn ids(&self) -> Vec<i64> {
         self.conns.lock().expect("qulf").keys().copied().collect()
+    }
+
+    /// Hozir ilovada turganlar ismi bilan.
+    pub fn people(&self) -> Vec<(i64, String)> {
+        let mut list: Vec<_> = self.names.lock().expect("qulf").iter().map(|(id, n)| (*id, n.clone())).collect();
+        list.sort_by(|a, b| a.1.cmp(&b.1));
+        list
     }
 
     /// Hozir ilovada nechta odam bor.

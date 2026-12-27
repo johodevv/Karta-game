@@ -10,5 +10,6 @@ pub mod bot;
 pub mod bura;
 pub mod card;
 pub mod durak;
+mod quick;
 
 pub use card::{Card, CardParseError, Rank, Suit};

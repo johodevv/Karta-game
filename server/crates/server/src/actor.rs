@@ -10,12 +10,12 @@ use tokio::time::{sleep, sleep_until, Instant};
 
 use crate::admin::GameRecord;
 use crate::auth::PlayerInfo;
-use crate::bank::{unix_secs, Ai, Bank, BankError, Pot, AI_DAY_LIMIT};
+use crate::bank::{unix_secs, Ai, Bank, BankError, Pot};
 use crate::handover::SavedTable;
 use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableMode, TableSummary};
 use crate::registry::Registry;
 use crate::social::{Finished, Social};
-use crate::table::{Settlement, TableState};
+use crate::table::{Face, Settlement, TableState};
 
 /// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(600);
@@ -73,6 +73,10 @@ pub enum TableCmd {
         conn_id: u64,
         player_id: i64,
         on: bool,
+    },
+    /// Chaqirilgan admin kelmadi: o'rniga uning nomidan AI o'tiradi.
+    StandIn {
+        face: Face,
     },
     /// AI ochgan stol kerak emas: hali hech kim kirmagan bo'lsa yopiladi.
     CloseRoom,
@@ -167,7 +171,8 @@ impl Actor {
     }
 
     /// Tugagan o'yinni statistikaga yozish.
-    async fn record(&self, commission: i64) {
+    async fn record(&self, commission: i64, ai_profit: i64) {
+        let (who, won) = self.state.names();
         let s = self.state.settings();
         let name = |v: serde_json::Value| v.as_str().unwrap_or("?").to_string();
         let g = GameRecord {
@@ -178,6 +183,10 @@ impl Actor {
             players: s.players as i32,
             humans: self.state.humans() as i32,
             commission,
+            ai: self.state.ai_seats(),
+            ai_profit,
+            who,
+            won,
         };
         if let Err(e) = self.bank.record_game(&g).await {
             tracing::warn!(error = ?e, "o'yin statistikasi yozilmadi");
@@ -233,8 +242,8 @@ impl Actor {
 
     /// O'yin tugadi: statistika, tajriba, kundalik vazifalar, do'stlar hisobi va taklif mukofoti.
     /// O'yinchilar natijani bungacha ko'rib bo'lgan: baza sekinlashsa ham ekran kutmaydi.
-    async fn after_game(&self, commission: i64) {
-        self.record(commission).await;
+    async fn after_game(&self, (commission, ai_profit): (i64, i64)) {
+        self.record(commission, ai_profit).await;
         self.give_xp().await;
         self.count_quests().await;
         self.social
@@ -268,14 +277,14 @@ impl Actor {
         }
     }
 
-    /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish. Qaytadi: komissiya.
-    async fn settle(&mut self, s: Settlement) -> i64 {
+    /// O'yin tugadi: bankni taqsimlab, natijani stolga yozish. Qaytadi: komissiya va AI natijasi.
+    async fn settle(&mut self, s: Settlement) -> (i64, i64) {
         if self.state.tour().is_some() {
             self.report(&s).await;
-            return 0;
+            return (0, 0);
         }
         if self.stake() == 0 {
-            return 0;
+            return (0, 0);
         }
         let pot = self.pot(s.round);
         let bank = self.bank.clone();
@@ -285,24 +294,27 @@ impl Actor {
             s.winners.iter().map(|&w| (w, 1)).collect()
         };
         let ai = Ai { seats: s.ai, stake: self.stake() };
-        let Some(payout) = retry("settle", || bank.settle_table(&pot, &shares, ai)).await else {
+        let with_ai = !ai.seats.is_empty();
+        let Some(payout) = retry("settle", || bank.settle_table(&pot, &shares, ai.clone())).await else {
             // Tikishlar muzlagancha qoladi va stol yopilganda qaytariladi.
             tracing::error!(table = %pot.code, round = pot.round, "bankni taqsimlab bo'lmadi");
-            return 0;
+            return (0, 0);
         };
         tracing::info!(
             table = %pot.code,
             round = pot.round,
             winners = ?s.winners,
             commission = payout.commission,
+            ai = payout.ai,
             "bank taqsimlandi"
         );
         self.state.set_result(s.round, &payout.deltas, std::time::Instant::now());
         for &(pid, balance) in &payout.balances {
-            self.send_balance(pid, balance);
+            // AI egasi bu stolda bo'lmasligi mumkin: balansi qayerda bo'lsa ham yangilanadi.
+            self.social.hub.send(pid, &ServerMsg::Balance { balance });
         }
-        if s.ai > 0 {
-            return payout.commission; // AI bilan o'yin reytingni o'zgartirmaydi
+        if with_ai {
+            return (payout.commission, payout.ai); // AI bilan o'yin reytingni o'zgartirmaydi
         }
         // Liga reytingi: foyda ko'rganlar (masalan 2-o'rin ham) tikkan boshqa o'yinchilarga qarshi.
         let winners: Vec<i64> =
@@ -322,17 +334,30 @@ impl Actor {
                 Err(e) => tracing::warn!(error = ?e, "reyting yozilmadi"),
             }
         }
-        payout.commission
+        (payout.commission, payout.ai)
     }
 
-    /// AI bilan tikishga o'ynash mumkinmi: shu odamlardan birortasi bugungi chegarasiga yetgan bo'lsa yo'q.
-    async fn ai_pays(&self, players: &[i64]) -> bool {
-        for &p in players {
-            match self.bank.ai_won_today(p, unix_secs()).await {
-                Ok(won) if won < AI_DAY_LIMIT => {}
-                Ok(_) => return false,
+    /// AI'larning egalari tikishni ko'tara oladimi. Baza javob bermasa o'yin tikishsiz.
+    async fn ai_pays(&self) -> bool {
+        match self.bank.ai_faces().await {
+            Ok(faces) => self.state.ai_covered(&faces),
+            Err(e) => {
+                tracing::warn!(error = ?e, "AI egalarining tangasi tekshirilmadi, o'yin tikishsiz");
+                false
+            }
+        }
+    }
+
+    /// AI tikishini egalaridan muzlatish. `false`: kimningdir tangasi yetmadi yoki baza javob bermadi.
+    async fn hold_for_ai(&self) -> bool {
+        let pot = self.pot(self.state.round());
+        for (payer, amount) in self.state.ai_bills() {
+            match self.bank.hold_ai(&pot, payer, amount).await {
+                Ok(balance) => {
+                    self.social.hub.send(payer, &ServerMsg::Balance { balance });
+                }
                 Err(e) => {
-                    tracing::warn!(error = ?e, "AI chegarasi tekshirilmadi, o'yin tikishsiz");
+                    tracing::warn!(table = %pot.code, error = ?e, "AI tikishi olinmadi, o'yin do'stona bo'ladi");
                     return false;
                 }
             }
@@ -340,17 +365,20 @@ impl Actor {
         true
     }
 
-    /// AI bilan o'yin: chegara tugagan bo'lsa do'stona, do'stonaga aylangan bo'lsa tikish qaytadi.
+    /// AI ishlari: bo'sh o'ringa o'tqazish, tikishini muzlatish, do'stonaga aylangan o'yinda tikishni qaytarish.
     async fn ai_chores(&mut self) {
         self.state.set_ai_wait(self.registry.ai_comes());
-        if let Some(players) = self.state.take_ai_due() {
+        if self.state.take_ai_due() {
             let faces = self.bank.ai_faces().await.unwrap_or_else(|e| {
                 tracing::warn!(error = ?e, "AI ismlari o'qilmadi");
                 Vec::new()
             });
-            let pays = self.stake() == 0 || self.ai_pays(&players).await;
-            self.state.seat_ai(&faces, pays, std::time::Instant::now());
-            tracing::info!(table = %self.state.code(), pays, names = faces.len(), "bo'sh o'rinlarga AI chaqirildi");
+            self.state.seat_ai(&faces, std::time::Instant::now());
+            let friendly = self.state.friendly();
+            tracing::info!(table = %self.state.code(), friendly, names = faces.len(), "bo'sh o'rinlarga AI chaqirildi");
+        }
+        if self.state.take_ai_hold() && !self.hold_for_ai().await {
+            self.state.make_friendly(std::time::Instant::now());
         }
         if self.state.take_refund() {
             self.refund_all().await;
@@ -367,7 +395,7 @@ impl Actor {
         match retry("refund_table", || bank.refund_table(&uid)).await {
             Some(list) => {
                 for (pid, balance) in list {
-                    self.send_balance(pid, balance);
+                    self.social.hub.send(pid, &ServerMsg::Balance { balance });
                 }
             }
             // Server keyingi ishga tushganda qaytaradi.
@@ -461,7 +489,7 @@ impl Actor {
                     && self.state.seat_of(player.id).is_none()
                     && self.state.can_join(&player).is_ok()
                 {
-                    let pays = self.ai_pays(&[player.id]).await;
+                    let pays = self.ai_pays().await;
                     // AI o'tirib bo'lgan stolda do'stona o'yin do'stona bo'lib qoladi.
                     let friendly = !pays || (!self.state.hosted() && self.state.friendly());
                     self.state.set_friendly(friendly);
@@ -514,10 +542,7 @@ impl Actor {
                 }
             }
             TableCmd::Ready { conn_id, player_id } => {
-                if self.state.stage() == Stage::Finished
-                    && self.state.stakes_with_ai()
-                    && !self.ai_pays(&[player_id]).await
-                {
+                if self.state.stage() == Stage::Finished && self.state.stakes_with_ai() && !self.ai_pays().await {
                     self.state.make_friendly(now());
                 }
                 // «Yana o'ynaymiz»: keyingi o'yinning tikishi shu yerda muzlatiladi.
@@ -572,6 +597,11 @@ impl Actor {
             TableCmd::AllowAi { conn_id, player_id, on } => {
                 if let Err(e) = self.state.allow_ai(player_id, on, now()) {
                     self.reply_error(conn_id, None, &e);
+                }
+            }
+            TableCmd::StandIn { face } => {
+                if self.state.stand_in(&face, now()) {
+                    tracing::info!(table = %self.state.code(), "chaqirilgan admin o'rniga AI o'tirdi");
                 }
             }
             TableCmd::CloseRoom => {} // asosiy aylanishda bajariladi
@@ -669,15 +699,20 @@ pub async fn run(
             actor.broadcast();
             sent = actor.state.rev();
         }
-        let commission = match actor.state.take_settlement() {
+        let settlement = actor.state.take_settlement();
+        let settled = settlement.is_some();
+        let money = match settlement {
             Some(settlement) => actor.settle(settlement).await,
-            None => 0,
+            None => (0, 0),
         };
         if actor.state.rev() != sent {
             actor.broadcast();
         }
         if finished {
-            actor.after_game(commission).await;
+            actor.after_game(money).await;
+        } else if settled {
+            // Hamma odam o'rtada chiqib ketdi: tikish AI'ga o'tdi, o'yin tarixda ham tursin.
+            actor.record(money.0, money.1).await;
         }
         if !actor.conns.is_empty() {
             idle_since = Instant::now();

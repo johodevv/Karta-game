@@ -48,6 +48,14 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 
 Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil ikkalasi bo‘lganda yoqiladi.
 
+### AI raqib kimning tangasiga o‘ynaydi
+
+AI faqat «AI mening nomimdan o‘ynasin»ni yoqqan adminlar nomi, rasmi va **hamyoni** bilan o‘ynaydi («Ism AI», `Seat.ai_payer`). Stolda «AI» so‘zi o‘rnida ismdan keyin kichik robot belgisi turadi, bosilsa «AI raqib» chiqadi: tanga tikkan odam kim bilan o‘ynayotganini biladi. O‘yin boshlanganda tikish adminning hisobidan muzlaydi (`ai_stake`), AI yutsa garov adminga tushadi (`ai_gain`), yutqazsa odamga o‘tadi. Tikish chegarasi yo‘q. Hech bir adminning tangasi yetmasa o‘yin tikishsiz bo‘ladi. Shunday admin chaqirilsa (`call_friend`) va kelmasa, o‘rniga AI o‘tiradi (`stand_in`): ilovada bo‘lsa 10, bo‘lmasa 2 soniyada, do‘stlar stolida ham; admin keyin kirsa o‘z joyini oladi. v=44 gacha boshlangan o‘yinlarda AI tikishini server hisoblab beradi (`house`).
+
+### Admin panel: «Jonli» va «Statistika»
+
+`admin_live` ochiq stollar va ilovadagi odamlarni xotiradan qaytaradi (bazaga so‘rov yo‘q, kartalar ko‘rinmaydi); panel ochiq turganda 4 soniyada yangilanadi. `admin_insight` (`insight.rs`) oxirgi 7 kun, o‘yin turlari, eng faol 10 o‘yinchi va oxirgi 30 o‘yinni bazadan o‘qiydi. Ikkalasi ham faqat adminlarga.
+
 ### Xabar yozadigan AI
 
 Egasi admin panelda («Adminlar» → «Xabar yozadigan AI kalitlari») 4 tagacha Google AI Studio kaliti qo‘shadi (`admin_ai_key_add`, `admin_ai_key_remove`). Kalit avval Google’dan tekshiriladi, keyin `ai_keys` jadvalida bot tokeni bilan shifrlangan holda turadi (AES-256-GCM); ilovaga faqat oxirgi 4 belgisi qaytadi. Bot tokeni almashsa kalitlar qaytadan qo‘shiladi. `writer.rs` kuniga bir marta 12 xil taklif matnini uch tilda yozdiradi, o‘yinchi ma’lumoti yuborilmaydi. Raqam, havola, pul yoki sovrin va’dasi bor matn olinmaydi. Kalit rad etilsa keyingisi olinadi, hech biri ishlamasa tayyor matnlar ketadi. Limit loyihaga beriladi: bitta loyihaning bir necha kaliti limitni ko‘paytirmaydi.

@@ -36,6 +36,8 @@ pub struct AdminRow {
     pub owner: bool,
     /// AI raqibga o'z ismi va rasmini bergan.
     pub ai: bool,
+    /// AI shu admin nomidan o'ynasa: hamyonidagi tanga (AI tikishi shundan).
+    pub coins: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -134,6 +136,12 @@ pub struct GameRecord {
     pub players: i32,
     pub humans: i32,
     pub commission: i64,
+    /// Nechta AI o'tirgan va ularning sof natijasi.
+    pub ai: i32,
+    pub ai_profit: i64,
+    /// O'ynaganlar va yutganlar ismi, vergul bilan.
+    pub who: String,
+    pub won: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -196,6 +204,12 @@ pub(crate) struct MemAdmin {
     ai: AiSettings,
     channels: Vec<Channel>,
     games: Vec<(GameRecord, i64)>,
+}
+
+impl MemAdmin {
+    pub(crate) fn games(&self) -> &[(GameRecord, i64)] {
+        &self.games
+    }
 }
 
 fn task_key(channel: i64, player: i64) -> String {
@@ -288,6 +302,7 @@ impl Bank {
                 username,
                 owner: owners.contains(&id),
                 ai: faces.iter().any(|f| f.id == id),
+                coins: faces.iter().find(|f| f.id == id).map(|f| f.balance),
             })
             .collect();
         out.sort_by_key(|a| (!a.owner, a.id));
@@ -332,17 +347,18 @@ impl Bank {
                 let m = m.lock().expect("qulf");
                 let face = |id: &i64| {
                     let p = m.players.get(id)?;
-                    Some(Face { id: *id, name: p.name.clone(), photo: p.photo.clone() })
+                    Some(Face { id: *id, name: p.name.clone(), photo: p.photo.clone(), balance: m.balances_of(*id) })
                 };
                 Ok(m.admin.faces.iter().filter_map(face).collect())
             }
             Store::Pg(pool) => {
-                let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(
-                    "select p.id, p.name, p.photo from ai_faces f join players p on p.id = f.player_id order by p.id",
+                let rows: Vec<(i64, String, Option<String>, i64)> = sqlx::query_as(
+                    "select p.id, p.name, p.photo, coalesce(w.balance, 0) from ai_faces f
+                     join players p on p.id = f.player_id left join wallets w on w.player_id = p.id order by p.id",
                 )
                 .fetch_all(pool)
                 .await?;
-                Ok(rows.into_iter().map(|(id, name, photo)| Face { id, name, photo }).collect())
+                Ok(rows.into_iter().map(|(id, name, photo, balance)| Face { id, name, photo, balance }).collect())
             }
         }
     }
@@ -701,8 +717,8 @@ impl Bank {
             }
             Store::Pg(pool) => {
                 sqlx::query(
-                    "insert into games (table_code, game, mode, stake, players, humans, commission)
-                     values ($1, $2, $3, $4, $5, $6, $7)",
+                    "insert into games (table_code, game, mode, stake, players, humans, commission, ai, ai_profit, who, won)
+                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
                 )
                 .bind(&g.code)
                 .bind(&g.game)
@@ -711,6 +727,10 @@ impl Bank {
                 .bind(g.players)
                 .bind(g.humans)
                 .bind(g.commission)
+                .bind(g.ai)
+                .bind(g.ai_profit)
+                .bind(&g.who)
+                .bind(&g.won)
                 .execute(pool)
                 .await?;
                 Ok(())

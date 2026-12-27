@@ -211,6 +211,10 @@ pub enum ClientMsg {
     AdminAiWait {
         seconds: u64,
     },
+    /// Hozir ochiq stollar va ilovadagilar.
+    AdminLive,
+    /// Kunlar, o'yin turlari, faol o'yinchilar va oxirgi o'yinlar.
+    AdminInsight,
     /// Faqat ega: xabar yozadigan AI uchun API kalit (bazada shifrlangan holda turadi).
     AdminAiKeyAdd {
         key: String,
@@ -388,12 +392,23 @@ pub enum ServerMsg {
         players: usize,
         stake: u32,
     },
+    /// `AdminLive` javobi. `free`: ilovada, lekin stolda emas.
+    Live {
+        tables: Vec<crate::insight::LiveTable>,
+        free: Vec<crate::insight::LivePerson>,
+    },
+    /// `AdminInsight` javobi.
+    Insight {
+        #[serde(flatten)]
+        insight: crate::insight::Insight,
+    },
     /// `People` javobi.
     People {
         list: Vec<OnlinePerson>,
     },
     /// `CallFriend` javobi: `online` (ilovada ko'rdi), `telegram` (bot xabar yubordi), `busy`
     /// (tikishli o'yin o'ynayapti), `away` (begona odam, ilovadan chiqib ketgan)
+    /// `ai` (admin ilovada yo'q yoki band, o'rniga AI o'tiradi)
     /// yoki `no` (xabar yetkazib bo'lmadi: havola yuborish kerak).
     Called {
         player: i64,
@@ -672,6 +687,11 @@ pub struct TableSummary {
     /// Stolda o'tirgan, ulangan odamlar (botlarsiz).
     #[serde(skip)]
     pub people: Vec<i64>,
+    /// Hamma o'rinlar (faqat admin panel uchun).
+    #[serde(skip)]
+    pub who: Vec<Option<crate::insight::LiveSeat>>,
+    #[serde(skip)]
+    pub tour: bool,
 }
 
 impl TableSummary {

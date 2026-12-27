@@ -19,6 +19,7 @@ use crate::admin::{NewChannel, Stats, ICON_REWARD, INSTAGRAM};
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
+use crate::insight::LivePerson;
 use crate::protocol::{ApiError, ClientMsg, ErrorCode, GameKind, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
 use crate::sources::source_name;
@@ -166,7 +167,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         }
     }
     app.online.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    app.hub.add(&conn);
+    app.hub.add(&conn, &session.player.name);
     // Kanal a'zoligi oldindan tekshirib qo'yiladi: «Stol ochish» bosilganda Telegram javobi kutilmaydi.
     if let Ok(slot) = Arc::clone(&app.precheck).try_acquire_owned() {
         let app = Arc::clone(&app);
@@ -559,6 +560,19 @@ async fn handle(
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }
+        ClientMsg::AdminLive => {
+            need_role(app, pid, false).await?;
+            let seated = app.registry.seated();
+            let free = app.hub.people().into_iter().filter(|(id, _)| !seated.contains(id));
+            let free = free.take(100).map(|(id, name)| LivePerson { id, name }).collect();
+            conn.send(&ServerMsg::Live { tables: app.registry.live(), free });
+            Ok(())
+        }
+        ClientMsg::AdminInsight => {
+            need_role(app, pid, false).await?;
+            conn.send(&ServerMsg::Insight { insight: app.bank.insight().await? });
+            Ok(())
+        }
         ClientMsg::AdminFind { query } => {
             need_role(app, pid, false).await?;
             let players = app.bank.find_players(&query.chars().take(64).collect::<String>()).await?;
@@ -819,13 +833,31 @@ async fn handle(
         }
         ClientMsg::CallFriend { player, code } => {
             // Faqat o'zim o'tirgan, hali boshlanmagan stolga.
-            table(joined, &code)?;
+            let seat = table(joined, &code)?.clone();
+            let (registry, bank) = (Arc::clone(&app.registry), app.bank.clone());
             let summary = app.registry.summary(&code).ok_or_else(closed)?;
             let (social, from, me) = (Arc::clone(&app.social), session.player.clone(), conn.clone());
             let busy = app.registry.playing().contains(&player);
             aside(app, conn, async move {
-                let how = social.call(&from, player, &summary, busy).await?;
+                let mut how = social.call(&from, player, &summary, busy).await?;
+                let wait = registry.ai_comes();
+                let face = match bank.ai_faces().await {
+                    Ok(faces) if !wait.is_zero() => {
+                        let stake = i64::from(summary.settings.stake);
+                        faces.into_iter().find(|f| f.id == player && f.balance >= stake)
+                    }
+                    _ => None,
+                };
+                // «AI mening nomimdan o'ynasin»ni yoqqan adminni chaqirishdi: o'zi kelmasa o'rniga AI o'tiradi.
+                let online = how == "online";
+                if face.is_some() && !online {
+                    how = "ai";
+                }
                 me.send(&ServerMsg::Called { player, how });
+                if let Some(face) = face {
+                    tokio::time::sleep(wait.min(Duration::from_secs(if online { 10 } else { 2 }))).await;
+                    let _ = seat.send(TableCmd::StandIn { face }).await;
+                }
                 Ok(())
             });
             Ok(())

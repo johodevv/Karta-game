@@ -311,6 +311,7 @@ html.tgtop .home { padding-top: calc(3px + var(--sys-t)); }
 .wseat { --room: 84px; display: flex; flex-direction: column; align-items: center; gap: 5px; width: var(--room); text-align: center; }
 .wseat .ava { width: 58px; height: 58px; font-size: 25px; }
 .wseat .nm { --fs: 12.5px; max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aim { display: inline-block; width: 1.05em; height: 1.05em; margin-left: .28em; vertical-align: -.16em; color: #ffffffb0; } .aim svg { display: block; width: 100%; height: 100%; }
 .wseat.free .nm { color: var(--muted); }
 .wseat.free .ava .fc { animation: seatWait 1.8s ease-in-out infinite; }
 @keyframes seatWait { 50% { opacity: .45; } }
@@ -418,6 +419,17 @@ button.wseat.move .ava .fc { box-shadow: inset 0 0 0 2px #7ef0a4; color: #7ef0a4
 .tile .v { font: 700 18px/1.2 var(--mono); color: var(--gold); } .tile .k { font-size: 11px; color: var(--muted); line-height: 1.25; }
 .box { display: flex; flex-direction: column; gap: 7px; padding: 10px; border-radius: 13px; background: #00000038; border: 1px solid var(--line2); flex: none; }
 .box > .lbl { font-size: 13px; font-weight: 700; color: #ffe39a; }
+
+.ltable .lseats { width: 100%; }
+.lseats { display: flex; flex-wrap: wrap; gap: 5px; flex: none; }
+.lseat { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 9px; border-radius: 999px; background: #00000047; border: 1px solid var(--line2); font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.lseat u { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #9c8a74; } .lseat.on u { background: #4ade80; } .lseat.off u { background: #f43f5e; }
+.lseat.none { color: var(--muted); border-style: dashed; font-weight: 400; }
+.dtable { flex: none; overflow-x: auto; border-radius: 13px; background: var(--cell); border: 1px solid var(--line2); }
+.dtable table { width: 100%; border-collapse: collapse; font-size: 12.5px; white-space: nowrap; }
+.dtable th { padding: 7px 9px 4px; font-size: 10.5px; font-weight: 600; color: var(--muted); text-align: right; } .dtable td { padding: 5px 9px; text-align: right; border-top: 1px solid var(--line2); }
+.dtable td:first-child { text-align: left; font-weight: 700; color: #ffe39a; }
+.row small.warn { color: #fda4af; }
 
 /* ---------- kartalar ---------- */
 .card { --w: var(--cw); position: relative; display: block; flex: none; width: var(--cw); height: var(--ch); border-radius: calc(var(--cw) * .07); background: #faf5e9; overflow: hidden; }

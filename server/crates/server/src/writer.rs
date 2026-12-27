@@ -68,12 +68,14 @@ pub(crate) struct SealedKey {
 struct Fail {
     /// Google kalitni tanimadi: boshqa kalit bilan urinib ko'rsa bo'ladi.
     refused: bool,
+    /// So'rov Google'ga yetib bormadi yoki javobi yo'lda uzildi.
+    lost: bool,
     text: String,
 }
 
 impl Fail {
     fn new(text: impl Into<String>) -> Fail {
-        Fail { refused: false, text: text.into() }
+        Fail { refused: false, lost: false, text: text.into() }
     }
 }
 
@@ -236,7 +238,12 @@ impl Writer {
         let body = request(now);
         'keys: for (id, key) in keys.iter().filter_map(|k| Some((k.id, self.open(k)?))) {
             for model in MODELS {
-                match self.ask(&key, model, &body).await {
+                let mut got = self.ask(&key, model, &body).await;
+                if got.as_ref().is_err_and(|e| e.lost) {
+                    tokio::time::sleep(Duration::from_secs(1)).await; // aloqa uzildi: bir marta qayta so'raladi
+                    got = self.ask(&key, model, &body).await;
+                }
+                match got {
                     Ok(t) if t.count() > 0 => {
                         tracing::info!(model, texts = t.count(), "AI bugungi taklif matnlarini yozdi");
                         self.state.lock().expect("qulf").bad.remove(&id);
@@ -260,7 +267,7 @@ impl Writer {
     async fn ask(&self, key: &str, model: &str, body: &Value) -> Result<Texts, Fail> {
         let url = format!("{}/v1beta/models/{model}:generateContent", self.base);
         let send = self.http.post(url).header("x-goog-api-key", key).json(body).send();
-        let res = send.await.map_err(|e| Fail::new(e.without_url().to_string()))?;
+        let res = send.await.map_err(|e| Fail { lost: !e.is_timeout(), ..Fail::new(e.without_url().to_string()) })?;
         let status = res.status();
         let answer: Value = res.json().await.map_err(|e| Fail::new(format!("{status}: {}", e.without_url())))?;
         if !status.is_success() {
@@ -268,6 +275,7 @@ impl Writer {
             let about_key = error["message"].as_str().is_some_and(|m| m.contains("API key"));
             return Err(Fail {
                 refused: matches!(status.as_u16(), 401 | 403) || (status.as_u16() == 400 && about_key),
+                lost: false,
                 // Faqat qisqa holat nomi: xato matni jurnalga to'liq yozilmaydi.
                 text: format!("{status} {}", error["status"].as_str().unwrap_or_default()),
             });

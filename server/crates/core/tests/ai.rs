@@ -21,7 +21,7 @@ impl Lcg {
 }
 
 fn effort(worlds: u32) -> Effort {
-    Effort { worlds, until: None }
+    Effort { worlds, steps: 20_000, until: None }
 }
 
 /// Bitta o'yin: `smart` o'rinda AI, qolganlari oddiy bot. Qaytadi: AI yutqazdimi (durang `None`).

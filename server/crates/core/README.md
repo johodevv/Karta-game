@@ -74,7 +74,7 @@ Bu boshlang‘ich daraja. Keyin «oson» va «qiyin» bot qo‘shiladi.
 
 ## AI raqib
 
-Modul: `ai` (`bura_move`, `durak_move`). Oddiy botdan kuchliroq, onlayn stolda odam o‘rniga o‘ynaydi. U ham faqat o‘z ko‘rinishini oladi: ko‘rinmagan kartalarni bir necha xil tasodifiy taqsimlab (`imagine`), har bir yurishni shu taxminiy qo‘llarda oxirigacha o‘ynab ko‘radi va o‘rtacha eng yaxshisini tanlaydi. `Effort` nechta taqsimlash va qancha vaqt sarflashni cheklaydi. Ikki kishilik o‘yinda oddiy botni Durakda taxminan 85%, Burada 90% yutadi (`tests/ai.rs`).
+Modul: `ai` (`bura_move`, `durak_move`). Oddiy botdan kuchliroq, onlayn stolda odam o‘rniga o‘ynaydi. U ham faqat o‘z ko‘rinishini oladi: ko‘rinmagan kartalarni bir necha xil tasodifiy taqsimlab (`imagine`), har bir yurishni shu taxminiy qo‘llarda oxirigacha o‘ynab ko‘radi va o‘rtacha eng yaxshisini tanlaydi. `Effort` nechta taqsimlash, qancha qadam va qancha vaqt sarflashni cheklaydi. Taxminiy o‘yinlar `quick.rs` dagi bitli tez nusxada o‘ynaladi (qoidalari haqiqiy dvigatel bilan solishtirib tekshiriladi). Tashlangan kartalarni eslaydi: Durakda dasta tugab ikki kishi qolsa yoki Burada tarqatish oxirida yurishni to‘liq hisoblaydi. 200 ta taqsimlash bilan ikki kishilik o‘yinda oddiy botni Durakda taxminan 88%, Burada 97%, oldingi AI’ni 71% va 84% yutadi; bitta yurish o‘rtacha 0,4–5 ms (`tests/ai.rs`).
 
 ## Hali yo‘q
 

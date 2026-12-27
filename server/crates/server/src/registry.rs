@@ -13,6 +13,7 @@ use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
 use crate::bank::{Bank, BankError};
 use crate::handover::{SavedTable, TakenTable, WATCH};
+use crate::insight::LiveTable;
 use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use crate::social::Social;
 use crate::table::{MatchRef, TableState, Timing};
@@ -26,12 +27,16 @@ const FREEZE_TIME: Duration = Duration::from_secs(8);
 struct Entry {
     tx: mpsc::Sender<TableCmd>,
     summary: watch::Receiver<TableSummary>,
+    opened: Instant,
 }
 
 /// AI stollari shu oraliqda ko'zdan kechiriladi.
 const ROOMS_EVERY: Duration = Duration::from_secs(2);
 /// AI ochadigan stolning tikishi: yangi kelgan odam ham kira oladigan kichik summalar.
 const ROOM_STAKES: [u32; 4] = [100, 100, 500, 1_000];
+
+/// Admin panelda bir vaqtda ko'rsatiladigan stollar.
+const LIVE_LIMIT: usize = 60;
 
 pub struct Registry {
     tables: Mutex<HashMap<String, Entry>>,
@@ -263,7 +268,11 @@ impl Registry {
         }
         let (stake, face) = {
             let mut rng = rand::rng();
-            (ROOM_STAKES[rng.random_range(0..ROOM_STAKES.len())], &faces[rng.random_range(0..faces.len())])
+            let stake = ROOM_STAKES[rng.random_range(0..ROOM_STAKES.len())];
+            // Tangasi yetadigan adminlar nomidan; hech kimniki yetmasa o'yin do'stona bo'ladi.
+            let able: Vec<_> = faces.iter().filter(|f| f.balance >= i64::from(stake)).collect();
+            let from = if able.is_empty() { faces.iter().collect() } else { able };
+            (stake, from[rng.random_range(0..from.len())])
         };
         let settings = TableSettings {
             game,
@@ -343,7 +352,7 @@ impl Registry {
     ) -> mpsc::Sender<TableCmd> {
         let (summary_tx, summary) = watch::channel(state.summary());
         let (tx, rx) = mpsc::channel(256);
-        tables.insert(state.code().to_string(), Entry { tx: tx.clone(), summary });
+        tables.insert(state.code().to_string(), Entry { tx: tx.clone(), summary, opened: Instant::now() });
         let deps = actor::Deps {
             registry: Arc::clone(self),
             bank: self.bank.clone(),
@@ -465,6 +474,20 @@ impl Registry {
 
     pub fn remove(&self, code: &str) {
         self.tables.lock().expect("qulf").remove(code);
+    }
+
+    /// Admin panel uchun hamma stollar: avval o'yin ketayotganlari.
+    pub fn live(&self) -> Vec<LiveTable> {
+        let tables = self.tables.lock().expect("qulf");
+        let live = |e: &Entry| {
+            let s = e.summary.borrow().clone();
+            let open_s = e.opened.elapsed().as_secs();
+            LiveTable { code: s.code, settings: s.settings, stage: s.stage, open_s, tour: s.tour, seats: s.who }
+        };
+        let mut list: Vec<LiveTable> = tables.values().map(live).collect();
+        list.sort_by_key(|t| (t.stage != Stage::Playing, t.settings.mode == TableMode::Bot, t.open_s));
+        list.truncate(LIVE_LIMIT);
+        list
     }
 
     /// O'yinchi kutayotgan ochiq stollar.

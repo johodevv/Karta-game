@@ -1565,6 +1565,9 @@ async fn ai_fills_every_empty_table() {
     let panel = recv_until(&mut owner, "panel", |v| v["type"] == "admin").await;
     assert_eq!(panel["admins"][0]["ai"], true);
 
+    send(&mut owner, json!({"type": "admin_gift", "player": -1, "amount": 10_000, "nonce": "ddddddddd1"})).await;
+    recv_until(&mut owner, "tanga", |v| v["type"] == "balance").await;
+
     // Uchta stolda bir vaqtda o'sha bitta admin nomidan.
     let (mut soli, _) = login_wallet(addr, 3, "Soli").await;
     let (mut guli, _) = login_wallet(addr, 4, "Guli").await;
@@ -1576,8 +1579,26 @@ async fn ai_fills_every_empty_table() {
         let t = recv_until(ws, "AI bilan o'yin", playing).await["table"].clone();
         assert_eq!((t["seats"][1]["name"].as_str(), t["seats"][1]["ai"].as_bool()), (Some("Sardor AI"), Some(true)));
     }
-    // Katta tikish egasiga qaytdi, o'yin tikishsiz.
-    assert_eq!(bank.wallet(-4, 0).await.unwrap().balance, 5_000);
+    // Katta tikish ham haqiqiy: odamniki o'zidan, AI'niki admin hisobidan muzlaydi.
+    assert_eq!(bank.wallet(-4, 0).await.unwrap().balance, 0);
+    assert!(bank.wallet(-1, 0).await.unwrap().balance <= 10_100);
+    // Adminga hamma ochiq stollar ko'rinadi, boshqalarga yo'q.
+    send(&mut guli, json!({"type": "admin_live"})).await;
+    assert_eq!(recv_until(&mut guli, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    send(&mut guli, json!({"type": "admin_insight"})).await;
+    assert_eq!(recv_until(&mut guli, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    send(&mut owner, json!({"type": "admin_live"})).await;
+    let live = recv_until(&mut owner, "jonli", |v| v["type"] == "live").await;
+    let tables = live["tables"].as_array().unwrap();
+    let big = tables.iter().find(|t| t["stake"] == 5_000).unwrap_or_else(|| panic!("{live}"));
+    assert_eq!((big["seats"][0]["name"].as_str(), big["seats"][0]["id"].as_i64()), (Some("Guli"), Some(-4)));
+    assert_eq!((big["seats"][1]["ai"].as_bool(), big["seats"][1]["id"].is_null()), (Some(true), true));
+    assert_eq!(big["stage"], "playing");
+    assert!(live["free"].as_array().unwrap().iter().any(|p| p["id"] == -1), "{live}");
+    assert!(!live.to_string().contains("hand"), "kartalar ko'rinmaydi");
+    send(&mut owner, json!({"type": "admin_insight"})).await;
+    let i = recv_until(&mut owner, "hisob", |v| v["type"] == "insight").await;
+    assert_eq!((i["days"].as_array().unwrap().len(), i["days"][0]["fresh"].as_i64()), (7, Some(4)), "{i}");
 
     let t = recv_until(&mut vali, "stol", is_state).await["table"].clone();
     let code = t["code"].as_str().unwrap().to_string();
@@ -1588,6 +1609,37 @@ async fn ai_fills_every_empty_table() {
     assert!([start - 100, start + 90, start].contains(&now), "{start} -> {now}");
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
+}
+
+/// Adminni o'yinga chaqirishsa, o'zi kelmasa o'rniga AI o'ynaydi, tikish uning hisobidan.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_invited_admin_is_played_by_the_ai() {
+    let bank = Bank::memory();
+    let (addr, _) = start_ai(Duration::from_secs(10), bank.clone(), Duration::from_secs(60)).await;
+    let (mut owner, before) = login_wallet(addr, 1, "Sardor").await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    let new = json!({"type": "create_table", "game": "bura", "players": 2, "mode": "public", "stake": 100});
+    send(&mut vali, new).await;
+    let code = recv_until(&mut vali, "stol", is_state).await["table"]["code"].clone();
+    let call = json!({"type": "call_friend", "player": -1, "code": code});
+    let called = |v: &Value| v["type"] == "called";
+    // Ilovadagi admin chaqiruvni oddiy odamdek ko'radi.
+    send(&mut vali, call.clone()).await;
+    assert_eq!(recv_until(&mut vali, "javob", called).await["how"], "online");
+    recv_until(&mut owner, "chaqiruv", |v| v["type"] == "friend_call").await;
+    send(&mut owner, json!({"type": "admin_ai_face", "on": true})).await;
+    recv_until(&mut owner, "panel", |v| v["type"] == "admin").await;
+    drop(owner);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Ilovada yo'q: AI bir daqiqalik kutishsiz, uning nomidan va hisobidan o'ynaydi.
+    send(&mut vali, call).await;
+    assert_eq!(recv_until(&mut vali, "javob", called).await["how"], "ai");
+    let playing = |v: &Value| is_state(v) && v["table"]["stage"] == "playing";
+    let t = recv_until(&mut vali, "AI bilan o'yin", playing).await["table"].clone();
+    assert_eq!((t["seats"][1]["name"].as_str(), t["seats"][1]["ai"].as_bool()), (Some("Sardor AI"), Some(true)));
+    assert_eq!((t["friendly"].is_null(), t["stake"].as_i64()), (true, Some(100)), "tikishli o'yin");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(Some(bank.wallet(-1, 0).await.unwrap().balance), before["balance"].as_i64().map(|b| b - 100));
 }
 
 /// Ega AI kirish vaqtini admin paneldan o'zgartiradi: yangi stollarga darhol ta'sir qiladi va saqlanadi.
