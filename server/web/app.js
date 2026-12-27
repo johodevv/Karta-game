@@ -2060,7 +2060,7 @@
     const pay = prizes(S.game, s.players, S.game === "bura" && s.players === 4 && s.teams, stake || STAKES[0]);
     return `<div class="page">${head("", { back: S.priv ? "home" : "open-list", mid: `<div class="mid">${gameTabs(S.game, "game")}</div>`, extra: `<button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` })}
       <div class="cols create"><div class="panel col">${stakeSlider(stake)}${playerCards()}${limitRow()}</div>
-        <div class="panel col"><div class="opts">${gameOpts()}${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice(S.priv ? "friends" : "public", s.players) ? toggle("voice", !!S.voiceNew, t("vo_table"), t("vo_table_hint")) : ""}</div>
+        <div class="panel col"><div class="opts">${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice("friends", s.players) ? toggle("voice", !!S.voiceNew && canVoice(S.priv ? "friends" : "public", s.players), t("vo_table"), t("vo_table_hint")) : ""}${gameOpts()}</div>
           <div class="col-foot"><div class="pays"><span>${esc(t("prizes_t"))}</span>${pay.map(([c, k], i) => `<span class="pay">${k > 1 ? `<b>${k}×</b>` : pay.length > 1 ? rankMark(i + 1) : ""}${coinShort(c)}</span>`).join("")}</div>
           ${stake ? `<button class="btn green big" data-act="create">${esc(t(S.priv ? "create_call" : "create"))} · <i class="coin"></i>${short(stake)}</button>` : `<button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button>`}</div></div></div></div>`;
   }
@@ -3155,7 +3155,8 @@
       const k = el.dataset.k;
       haptic("select");
       if (k === "priv") { S.priv = v === "1"; render(); return; }
-      if (k === "voice") { S.voiceNew = v === "1"; render(); return; }
+      // Ochiq stolda ovoz yo'q bo'lsa, tugma do'stlar stoliga o'tkazadi: aks holda u ko'rinmay qolardi.
+      if (k === "voice") { S.voiceNew = v === "1"; if (S.voiceNew && !canVoice(S.priv ? "friends" : "public", S.setup.players)) S.priv = true; render(); return; }
       S.setup[k] = ["players", "penalty_limit", "stake"].includes(k) ? parseInt(v, 10) : v === "1";
       store.set("setup", S.setup);
       render();
