@@ -12,6 +12,7 @@ use tokio::time::{sleep, timeout_at, Instant};
 use crate::actor::{self, MatchReport, TableCmd};
 use crate::auth::PlayerInfo;
 use crate::bank::{Bank, BankError};
+use crate::grouptable::{GroupLink, MAX_OPEN};
 use crate::handover::{SavedTable, TakenTable, WATCH};
 use crate::insight::LiveTable;
 use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
@@ -58,6 +59,18 @@ pub struct Registry {
     born: Instant,
 }
 
+/// Guruhda stol ochilmasligining sababi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupRefusal {
+    /// Guruhda stollar ko'p.
+    Many,
+    /// Shu odamning stoli kutib turibdi.
+    Own,
+    /// Xuddi shunday stol kutib turibdi.
+    Same,
+    Busy,
+}
+
 impl Registry {
     pub fn new(timing: Timing, max_tables: usize, bank: Bank, social: Arc<Social>) -> Arc<Registry> {
         Arc::new(Registry {
@@ -101,6 +114,73 @@ impl Registry {
         let code = Self::fresh_code(&tables);
         let state = TableState::new(code.clone(), settings, host, self.timing(), None)?;
         Ok((code, self.open(&mut tables, state, false, None)))
+    }
+
+    /// Guruhda yana stol ochsa bo'ladimi. Bitta odam va bir xil shart uchun bittadan kutayotgan stol yetadi.
+    pub fn group_room(&self, chat: i64, host: i64, settings: &TableSettings) -> Result<(), GroupRefusal> {
+        Self::room_in(&self.tables.lock().expect("qulf"), chat, host, settings)
+    }
+
+    fn room_in(
+        tables: &HashMap<String, Entry>,
+        chat: i64,
+        host: i64,
+        settings: &TableSettings,
+    ) -> Result<(), GroupRefusal> {
+        let mut open = 0;
+        for e in tables.values() {
+            let s = e.summary.borrow();
+            let Some(g) = s.group.as_ref().filter(|g| g.link.chat == chat && s.stage != Stage::Finished) else {
+                continue;
+            };
+            open += 1;
+            if s.stage == Stage::Waiting && s.seated < s.settings.players {
+                if g.link.host == host {
+                    return Err(GroupRefusal::Own);
+                }
+                if s.settings == *settings {
+                    return Err(GroupRefusal::Same);
+                }
+            }
+        }
+        if open >= MAX_OPEN {
+            return Err(GroupRefusal::Many);
+        }
+        Ok(())
+    }
+
+    /// Guruhda `/oyna` bilan stol ochish. Ochgan odam ham o'sha xabardagi tugma bilan kiradi.
+    pub fn create_in_group(
+        self: &Arc<Self>,
+        settings: TableSettings,
+        host: &PlayerInfo,
+        link: GroupLink,
+    ) -> Result<String, GroupRefusal> {
+        let mut tables = self.tables.lock().expect("qulf");
+        Self::room_in(&tables, link.chat, link.host, &settings)?;
+        if tables.len() >= self.max_tables || self.bank.is_closing() {
+            return Err(GroupRefusal::Busy);
+        }
+        let code = Self::fresh_code(&tables);
+        let mut state = TableState::new(code.clone(), settings, host, self.timing(), None).map_err(|e| {
+            tracing::error!(error = ?e, "guruh stoli ochilmadi");
+            GroupRefusal::Busy
+        })?;
+        state.set_group(link, std::time::Instant::now());
+        self.open(&mut tables, state, false, None);
+        Ok(code)
+    }
+
+    /// Server yangi nusxasiz to'xtayapti: davom etmaydigan guruh stollarining xabari yopiladi.
+    pub async fn close_group_posts(&self) {
+        let list: Vec<_> = {
+            let tables = self.tables.lock().expect("qulf");
+            let all =
+                tables.values().map(|e| e.summary.borrow().clone()).filter(|s| !s.frozen && s.stage != Stage::Finished);
+            all.filter_map(|s| Some((s.group?.link, s.settings))).collect()
+        };
+        let posts = &self.social.group_tables;
+        futures_util::future::join_all(list.iter().map(|(link, s)| posts.give_up(link, s))).await;
     }
 
     pub fn ai_wait(&self) -> Duration {
@@ -174,7 +254,7 @@ impl Registry {
         let tables: HashMap<String, TableSummary> = {
             let tables = self.tables.lock().expect("qulf");
             let all = tables.iter().map(|(code, e)| (code.clone(), e.summary.borrow().clone()));
-            all.filter(|(_, s)| s.settings.mode == TableMode::Public && !s.hosted).collect()
+            all.filter(|(_, s)| s.settings.mode == TableMode::Public && !s.hosted && !s.private()).collect()
         };
         let waiting = self.social.crier.tend(&tables, self.announces(), settle).await;
         if waiting.is_empty() {
@@ -351,6 +431,7 @@ impl Registry {
         reports: Option<mpsc::Sender<MatchReport>>,
     ) -> mpsc::Sender<TableCmd> {
         let (summary_tx, summary) = watch::channel(state.summary());
+        self.social.group_tables.follow(&summary);
         let (tx, rx) = mpsc::channel(256);
         tables.insert(state.code().to_string(), Entry { tx: tx.clone(), summary, opened: Instant::now() });
         let deps = actor::Deps {
@@ -402,6 +483,9 @@ impl Registry {
                     if let Err(e) = self.bank.refund_table(&t.table.uid).await {
                         tracing::error!(table = %t.table.code, error = ?e, "tikishlarni qaytarib bo'lmadi");
                     }
+                    if let Some((link, settings)) = crate::table::saved_group(&t.table.state) {
+                        self.social.group_tables.give_up(&link, &settings).await;
+                    }
                 }
             }
         }
@@ -412,7 +496,8 @@ impl Registry {
             return Err(format!("{} soniya oldin qoldirilgan", t.age_s));
         }
         let state = TableState::restore(&t.table.state, self.timing(), std::time::Instant::now())?;
-        if state.settings().stake > 0 && state.stage() != Stage::Finished && !t.held {
+        // Guruhda ochilgan, hali hech kim o'tirmagan stolda tikish ham yo'q.
+        if state.settings().stake > 0 && state.stage() != Stage::Finished && !t.held && !state.awaits_group() {
             return Err("tikishlari allaqachon qaytarilgan".into());
         }
         let mut tables = self.tables.lock().expect("qulf");

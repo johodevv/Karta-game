@@ -11,6 +11,7 @@ pub mod config;
 pub mod crier;
 pub mod friends;
 pub mod group;
+pub mod grouptable;
 pub mod handover;
 pub mod hub;
 pub mod insight;

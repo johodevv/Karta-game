@@ -631,6 +631,8 @@ pub enum ErrorCode {
     Forbidden,
     /// Kanal yoki guruhga obuna topilmadi.
     NotMember,
+    /// Stol hozircha faqat ochilgan guruhining a'zolariga.
+    GroupOnly,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -695,6 +697,12 @@ pub struct TableSummary {
     pub who: Vec<Option<crate::insight::LiveSeat>>,
     #[serde(skip)]
     pub tour: bool,
+    /// Guruhda `/oyna` bilan ochilgan stol.
+    #[serde(skip)]
+    pub group: Option<crate::grouptable::GroupView>,
+    /// Stol yangi server nusxasiga topshirildi: bu nusxa u haqda endi hech narsa yozmaydi.
+    #[serde(skip)]
+    pub frozen: bool,
 }
 
 impl TableSummary {
@@ -704,6 +712,12 @@ impl TableSummary {
             && self.stage == Stage::Waiting
             && self.seated < self.settings.players
             && self.present > 0
+            && !self.private()
+    }
+
+    /// Hozircha faqat ochilgan guruhining a'zolariga.
+    pub fn private(&self) -> bool {
+        self.group.as_ref().is_some_and(|g| g.link.private())
     }
 }
 

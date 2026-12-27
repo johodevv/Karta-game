@@ -48,6 +48,8 @@ async fn scenarios(bank: Bank) {
     // Kirish bonusi faqat bir marta.
     let p = ids.player();
     assert_eq!(bank.ensure_player(&p, None, NOW).await.unwrap().balance, WELCOME_BONUS);
+    assert_eq!(bank.coins(p.id).await.unwrap(), Some(WELCOME_BONUS));
+    assert_eq!(bank.coins(-987_654_321_000).await.unwrap(), None, "hali kirmagan odam");
     assert_eq!(bank.ensure_player(&p, Some("ru"), NOW + 5).await.unwrap().balance, WELCOME_BONUS);
     let h = bank.history(p.id, 10).await.unwrap();
     assert_eq!(h.len(), 1);

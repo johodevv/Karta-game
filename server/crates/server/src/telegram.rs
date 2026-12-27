@@ -40,7 +40,7 @@ impl std::fmt::Debug for TelegramConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub enum Lang {
     Uz,
     Ru,
@@ -902,6 +902,23 @@ impl Telegram {
             }
             self.call("setMyCommands", body).await?;
         }
+        // Guruhlarda birinchi o'rinda stol ochish turadi.
+        for (lang, open, top, battle, help) in [
+            (None, "Stol ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
+            (Some("ru"), "Открыть стол", "Лучшие за неделю", "Битва областей", "Как играть"),
+            (Some("en"), "Open a table", "Best of the week", "Battle of regions", "How to play"),
+        ] {
+            let mut body = json!({"scope": {"type": "all_group_chats"}, "commands": [
+                {"command": "oyna", "description": open},
+                {"command": "top", "description": top},
+                {"command": "viloyat", "description": battle},
+                {"command": "help", "description": help},
+            ]});
+            if let Some(l) = lang {
+                body["language_code"] = json!(l);
+            }
+            self.call("setMyCommands", body).await?;
+        }
         self.call(
             "setChatMenuButton",
             json!({"menu_button": {"type": "web_app", "text": "KartaXona", "web_app": {"url": self.app_url(&Start::default())}}}),
@@ -942,6 +959,12 @@ impl Telegram {
             let link = self.link_url(bot, &Start { inviter: Some(ask.from), ..Start::default() });
             let url = format!("https://t.me/share/url?url={}&text={}", enc(&link), enc(call));
             rows.push(json!([{"text": invite, "url": url}]));
+            let add = match ask.lang {
+                Lang::Uz => "➕ Guruhga qo‘shish",
+                Lang::Ru => "➕ Добавить в группу",
+                Lang::En => "➕ Add to a group",
+            };
+            rows.push(json!([{"text": add, "url": format!("https://t.me/{bot}?startgroup=oyna")}]));
         }
         let body = json!({
             "chat_id": reply.chat_id,

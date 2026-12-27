@@ -434,6 +434,19 @@ impl Bank {
         }
     }
 
+    /// Tangasi; o'yinga hali kirmagan odamda `None`.
+    pub async fn coins(&self, player: i64) -> Result<Option<i64>, BankError> {
+        Ok(match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").wallets.get(&player).map(|w| w.balance),
+            Store::Pg(pool) => {
+                sqlx::query_scalar("select balance from wallets where player_id = $1")
+                    .bind(player)
+                    .fetch_optional(pool)
+                    .await?
+            }
+        })
+    }
+
     /// Kunlik sovg'a: Toshkent kuni boshiga bir marta. Qaytadi: hamyon va berilgan
     /// miqdor (bugun allaqachon olingan bo'lsa `None`).
     pub async fn claim_daily(&self, player: i64, now: u64) -> Result<(Wallet, Option<i64>), BankError> {

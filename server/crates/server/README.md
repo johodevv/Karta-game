@@ -81,12 +81,23 @@ Server ishga tushganda (token va ochiq manzil bo‘lsa) Bot API’ga o‘zi sozl
 
 1. `getMe`: bot nomi (`/api/config` uchun).
 2. `setWebhook`: `<PUBLIC_URL>/telegram/webhook`, maxfiy kalit tokendan hosil qilinadi (`sha256("kartaxona-webhook:" + token)` ning boshi), tokenning o‘zi yuborilmaydi.
-3. `setMyCommands`: `/start`, `/top`, `/help`, o‘zbek (standart), rus va ingliz tillarida.
+3. `setMyCommands`: `/start`, `/top`, `/help`, o‘zbek (standart), rus va ingliz tillarida. Guruhlar uchun alohida ro‘yxat (`all_group_chats`): birinchisi `/oyna`.
 4. `setChatMenuButton`: chat pastidagi «KartaXona» tugmasi Mini App’ni ochadi.
 
 Shaxsiy chatda bot har xabarga javob beradi. Guruhda (bot qo‘shilgan bo‘lsa) faqat unga qaratilgan xabarga: `/start`, `/play`, `/help` (boshqa botga atalmagan), `@bot` deb chaqirish yoki matnda «kartaxona» so‘zi («start kartaxona bot»). Guruhdagi javob o‘sha xabarga bog‘lanadi, tugma esa havola: `t.me/<bot>/<MINI_APP>` (guruhda `web_app` tugmasi ishlamaydi). Botga guruhdagi oddiy xabarlar kelishi uchun u guruhda admin bo‘lishi yoki BotFather’da Privacy o‘chiq bo‘lishi kerak; buyruq va `@bot` chaqiruvi har holda keladi.
 
 Guruhga yangi odam qo‘shilsa (`new_chat_members`, botlar hisobga olinmaydi) bot uni kutib oladi: o‘yin haqida qisqa tanishtiruv, boshlang‘ich sovg‘a (`WELCOME_BONUS`) va kundalik bonus, ikki tugma: «🃏 O‘ynash» (`t.me/<bot>/<MINI_APP>`) va «📜 Qoidalar» (`t.me/<bot>?start=help`, shaxsiy chatda to‘liq qoidalar). Har yangi kelgan odamga ismi bilan alohida xabar (bir xabarda ko‘pi bilan 10 ta), o‘z `language_code` i tilida. Kutib olish xabari 10 daqiqa turadi: keyingi odam kelganda eskirganlari o‘chiriladi, guruh to‘lib ketmaydi. «X qo‘shildi» va «X chiqib ketdi» xizmat yozuvlari ham o‘chiriladi (ikkalasi ham bot admin bo‘lib, xabar o‘chirish huquqi bo‘lsa).
+
+Kutib olish va xizmat yozuvlarini o‘chirish faqat o‘z guruhimizda (admin panelga birinchi qo‘shilgan guruh). Begona guruhda bot faqat chaqirilganda gapiradi.
+
+#### Guruhda o‘ynash (`grouptable.rs`)
+
+- `/start` javobidagi «➕ Guruhga qo‘shish» (`t.me/<bot>?startgroup=oyna`) botni istalgan guruhga qo‘shadi, bot u yerga bitta salom yozadi.
+- Guruhda `/oyna`: o‘yin va odamlar soni (Durak/Bura · 2, 3, 4), keyin tikish (100 dan 50 000 gacha) tugma bilan tanlanadi. Faqat yozgan odam tanlaydi (yashirin admin yozsa istalgan kishi). Ikki daqiqada tanlanmasa so‘rov o‘chadi.
+- Tanlov xabarining o‘zi stolga aylanadi va shu bitta xabar yangilanib turadi: kim o‘tirgani, o‘yin ketayotgani, natija («🏆 Ali yutdi, +50 000») va «🔄 Yana o‘ynash». Yangi stol yangi xabar bilan ochiladi, natija joyida qoladi.
+- Birinchi 60 soniya faqat shu guruh a’zolari o‘tiradi (`getChatMember`; xato `group_only`). Telegram aniq javob bermasa (bot admin emas) havolani bosgan odam kiritiladi. Keyin stol oddiy onlayn stol: zalda ko‘rinadi, o‘z guruhimizga e’lon chiqadi, AI kelishi mumkin.
+- Chegaralar: guruhda bir vaqtda 3 ta stol, bir odamdan bitta kutayotgan stol, bir xil shartli ikkinchi stol ochilmaydi. Tangasi yetmagan odamga bosgan zahoti aytiladi.
+- Hali hech kim o‘tirmagan stol 10 daqiqa turadi. Server yangilansa stol xabari bilan birga yangi nusxaga o‘tadi (`GroupLink`, stol yozuvida).
 
 Shaxsiy chatdagi javoblar:
 
@@ -97,6 +108,7 @@ Shaxsiy chatdagi javoblar:
 | `/start ref_15`, `/start join_AB23CD_15` | Do‘st havolasi: sovg‘alar aytiladi, tugma manzilida `ref=15` ketadi |
 | `/top` (guruhda ham) | Haftaning eng kuchli o‘yinchilari va so‘ragan odamning o‘rni. Guruhda ketma-ket so‘ralsa bir marta javob beradi |
 | `/chaqir [matn]` (faqat o‘z guruhimizda: admin panelga birinchi qo‘shilgan guruh) | Ega yoki admin yozsa bot guruhdagilarni beshtadan belgilab chaqiradi, hisobini chaqirganning shaxsiy chatiga yozadi. A’zolar: guruhda ko‘ringanlar, guruh adminlari va o‘yinni ochganlardan guruhda borlari (Telegram botga to‘liq ro‘yxat bermaydi). Bot guruhda admin bo‘lishi kerak |
+| `/oyna` (faqat guruhda) | O‘yin va tikishni tanlab stol ochish (yuqorida) |
 | `/help` | Qisqa yordam va tugma |
 | `/rules`, `/start help` | Bura va Durakning to‘liq qoidalari (Mini App’dagi matn) |
 | Boshqa matn | «Tugmani bosing» degan eslatma |

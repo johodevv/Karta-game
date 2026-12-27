@@ -1058,7 +1058,7 @@
       if (m.code === "bad_request") { toast(lang === "uz" && m.message ? m.message.charAt(0).toUpperCase() + m.message.slice(1) : t("adm_key_no"), true); return; }
     }
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
-    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
+    if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member", "group_only"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
       if (S.table && S.table.code === S.pendingJoin.code) clearTable();
       if (silent || S.pendingJoin.code === store.get("table")) store.del("table");
@@ -1072,7 +1072,7 @@
       return;
     }
     // Kutib turgan stol yopilib qolgan: bot o'yini davom etadi.
-    if (S.holdWait && !S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
+    if (S.holdWait && !S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "limit", "funds", "unavailable", "not_member", "group_only"].includes(m.code)) {
       const shown = S.table && S.table.code === S.holdWait;
       S.holdWait = S.hold = null;
       store.del("hold");

@@ -135,14 +135,31 @@ async fn setup_webhook_and_start_reply() {
         let methods: Vec<&str> = calls.iter().map(|(m, _)| m.as_str()).collect();
         assert_eq!(
             methods,
-            ["getMe", "setWebhook", "setMyCommands", "setMyCommands", "setMyCommands", "setChatMenuButton"]
+            [
+                "getMe",
+                "setWebhook",
+                "setMyCommands",
+                "setMyCommands",
+                "setMyCommands",
+                "setMyCommands",
+                "setMyCommands",
+                "setMyCommands",
+                "setChatMenuButton"
+            ]
         );
         let hook = &calls[1].1;
         assert_eq!(hook["url"], "https://kartaxona.example/telegram/webhook");
         assert_eq!(hook["secret_token"], webhook_secret("123:TEST"));
         assert_eq!(hook["allowed_updates"], json!(["message", "chat_member", "callback_query"]));
         assert_eq!(calls[3].1["language_code"], "ru");
-        assert_eq!(calls[5].1["menu_button"]["web_app"]["url"], "https://kartaxona.example/");
+        // Guruhlarda birinchi buyruq stol ochadi.
+        for c in &calls[5..8] {
+            assert_eq!(
+                (&c.1["scope"]["type"], &c.1["commands"][0]["command"]),
+                (&json!("all_group_chats"), &json!("oyna"))
+            );
+        }
+        assert_eq!(calls[8].1["menu_button"]["web_app"]["url"], "https://kartaxona.example/");
     }
 
     let router = app::router(state, &config);
@@ -577,7 +594,11 @@ async fn regions_battle_in_the_bot() {
     state.telegram.clone().unwrap().setup().await.unwrap();
     let commands: Vec<Value> = {
         let calls = calls.lock().unwrap();
-        calls.iter().filter(|(m, _)| m == "setMyCommands").map(|(_, b)| b["commands"].clone()).collect()
+        calls
+            .iter()
+            .filter(|(m, b)| m == "setMyCommands" && b["scope"].is_null())
+            .map(|(_, b)| b["commands"].clone())
+            .collect()
     };
     assert!(commands.len() == 3 && commands.iter().all(|c| c[2]["command"] == "viloyat"), "{commands:?}");
     let router = app::router(state.clone(), &config);
@@ -664,6 +685,7 @@ async fn regions_battle_in_the_bot() {
     let url = keys[1][0]["url"].as_str().unwrap();
     let link = "https://t.me/share/url?url=https%3A%2F%2Ft.me%2FKartaXonaTestBot%2Fplay%3Fstartapp%3Dref_9&text=";
     assert!(url.starts_with(link) && !url.contains(' '), "{url}");
+    assert_eq!(keys[2][0]["url"], "https://t.me/KartaXonaTestBot?startgroup=oyna");
     // Besh do'st shartni bajardi: hisob noldan, a'zolik kuni ko'rinadi.
     let (host, _) = login(addr, 1).await;
     drop(host);
@@ -1234,6 +1256,8 @@ async fn open_tables_are_announced_in_the_group() {
             ai: false,
             who: Vec::new(),
             tour: false,
+            group: None,
+            frozen: false,
         };
         (code.to_string(), t)
     };
@@ -1429,4 +1453,177 @@ async fn official_tours_are_announced_in_the_group() {
     let old = calls2.iter().find(|(m, _)| m == "deleteMessage").expect("eskisi o'chdi");
     assert_eq!(old.1["message_id"], 77);
     assert_eq!(calls2.iter().filter(|(m, _)| m == "sendPhoto").count(), 1);
+}
+
+/// Begona guruhda `/oyna`: tanlov, stol, natija va «Yana o'ynash» bitta-bitta xabarda.
+#[tokio::test]
+async fn people_play_right_from_their_own_group() {
+    use ws_helpers::*;
+    const CHAT: i64 = -100_4242;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let timing = Timing {
+        bot_delay: Duration::from_millis(5),
+        turn_timeout: Duration::from_millis(400),
+        next_deal_pause: Duration::from_millis(10),
+        trick_pause: Duration::from_millis(5),
+        round_pause: Duration::from_millis(2),
+        deal_card: Duration::ZERO,
+        claim_window: Duration::from_millis(5),
+        start_countdown: Duration::ZERO,
+        wait_grace: Duration::from_millis(300),
+        ..Timing::default()
+    };
+    let config = tg_config(api, timing);
+    let bank = kartaxona_server::bank::Bank::memory();
+    let state = app::state_with_bank(&config, bank.clone());
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let home = NewChannel {
+        chat_id: -100999,
+        kind: "supergroup".into(),
+        title: "Karta Xona".into(),
+        username: None,
+        link: "https://t.me/x".into(),
+        reward: 0,
+    };
+    bank.add_channel(&home, 900).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app::router(state.clone(), &config);
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+    let post = |update: Value| {
+        let header = header.clone();
+        async move {
+            assert!(http(addr, "POST", "/telegram/webhook", &header, &update.to_string()).await.contains("200 OK"));
+        }
+    };
+    let chat = json!({"id": CHAT, "type": "supergroup"});
+    let from = |id: i64| json!({"id": id, "first_name": format!("Odam{id}"), "language_code": "uz"});
+    let write =
+        |id: i64, text: &str| post(json!({"message": {"message_id": 5, "chat": chat, "from": from(id), "text": text}}));
+    let press = |id: i64, msg: i64, data: &str| {
+        let message = json!({"message_id": msg, "chat": chat});
+        post(json!({"callback_query": {"id": format!("c{id}"), "from": from(id), "message": message, "data": data}}))
+    };
+    let sent = |method: &str| -> Vec<Value> {
+        let calls = calls.lock().unwrap();
+        calls.iter().filter(|(m, b)| m == method && b["chat_id"] != -100999).map(|(_, b)| b.clone()).collect()
+    };
+    // Shu shartga mos xabar chiqquncha kutadi.
+    let (log, sent) = (&calls, &sent);
+    let wait = move |method: &'static str, what: &'static str, n: usize| async move {
+        for _ in 0..300 {
+            let hits: Vec<Value> = sent(method).into_iter().filter(|b| b.to_string().contains(what)).collect();
+            if hits.len() >= n {
+                return hits;
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+        panic!("{method}: «{what}» {n} marta chiqmadi: {:#?}", log.lock().unwrap());
+    };
+    let said = |b: &Value| b["text"].as_str().unwrap_or_default().to_string();
+
+    // Bot qo'shildi: bitta salom. Begona guruhda kelgan-ketganlarga aralashmaydi.
+    let bot = json!({"id": 123, "is_bot": true, "first_name": "Bot"});
+    post(json!({"message": {"message_id": 1, "chat": chat, "from": from(301), "new_chat_members": [bot]}})).await;
+    write(301, "/start@KartaXonaTestBot oyna").await;
+    post(json!({"message": {"message_id": 2, "chat": chat, "from": from(9), "new_chat_members": [from(9)]}})).await;
+    let hello = wait("sendMessage", "/oyna deb yozing", 1).await;
+    assert_eq!(hello[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"], "gp:o");
+
+    // Tanlov: faqat so'ragan odam bosadi, hammasi bitta xabarda.
+    write(301, "/oyna").await;
+    let ask = wait("sendMessage", "Nima o‘ynaymiz", 1).await;
+    assert_eq!((sent("sendMessage").len(), sent("deleteMessage").len()), (2, 0), "ortiqcha xabar yo'q");
+    assert_eq!((ask[0]["chat_id"].as_i64(), &ask[0]["reply_parameters"]["message_id"]), (Some(CHAT), &json!(5)));
+    assert_eq!(ask[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"], "gp:s:301:d2");
+    press(302, 77, "gp:s:301:d2").await;
+    wait("answerCallbackQuery", "Siz ham /oyna", 1).await;
+    press(301, 77, "gp:s:301:d2").await;
+    let stakes = wait("editMessageText", "gp:t:301:d2:500", 1).await;
+    assert_eq!(stakes[0]["message_id"], 77);
+    press(301, 77, "gp:t:301:d2:50000").await;
+    wait("answerCallbackQuery", "Tangangiz yetmaydi: sizda 5 000", 1).await;
+    assert_eq!(state.registry.len(), 0);
+    press(301, 77, "gp:t:301:d2:500").await;
+    let open = wait("editMessageText", "startapp=join_", 1).await;
+    assert_eq!(
+        said(&open[0]),
+        "🃏 Durak · 2 kishi · tikish 500\n\nOdam301 o‘yinga chaqiryapti!\n▫️ bo‘sh joy\n▫️ bo‘sh joy"
+    );
+    let url = open[0]["reply_markup"]["inline_keyboard"][0][0]["url"].as_str().unwrap();
+    let code = url.strip_prefix("https://t.me/KartaXonaTestBot/play?startapp=join_").unwrap().to_string();
+    // Bir xil yoki o'sha odamning ikkinchi stoli ochilmaydi.
+    press(302, 78, "gp:t:302:d2:500").await;
+    wait("answerCallbackQuery", "Bunday stol ochiq", 1).await;
+    press(301, 78, "gp:t:301:b2:100").await;
+    wait("answerCallbackQuery", "Sizning stolingiz ochiq", 1).await;
+    assert_eq!(state.registry.len(), 1);
+
+    // Birinchi daqiqa: begona kira olmaydi, stol zalda va o'z guruhimizda ko'rinmaydi. A'zo kiradi.
+    let join = json!({"type": "join_table", "code": code});
+    let (mut stranger, _) = login(addr, 50).await;
+    send(&mut stranger, join.clone()).await;
+    assert_eq!(recv(&mut stranger, "state").await["code"], "group_only");
+    let (mut ali, _) = login(addr, 1).await;
+    send(&mut ali, join.clone()).await;
+    assert_eq!(recv(&mut ali, "state").await["table"]["stage"], "waiting");
+    let seated = wait("editMessageText", "✅ P1", 1).await;
+    assert!(said(&seated[0]).ends_with("✅ P1\n▫️ bo‘sh joy"));
+    state.registry.announce(Duration::ZERO).await;
+    assert!(state.registry.open_tables(9).is_empty() && !calls.lock().unwrap().iter().any(|(m, _)| m == "sendPhoto"));
+
+    // Kirgan odam ilovani yopdi: o'rni bo'shaydi, stol esa guruhda qoladi va yana kirsa bo'ladi.
+    drop(ali);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let t = state.registry.summary(&code).expect("stol yopilmaydi");
+    assert_eq!((t.seated, t.stage), (0, Stage::Waiting));
+
+    // Server yangilandi: bo'sh stol ham yangi nusxada davom etadi, xabarini endi o'sha yangilaydi.
+    let heir = bank.peer();
+    let next = app::state_with_bank(&config, heir.clone());
+    next.telegram.clone().unwrap().setup().await.unwrap();
+    heir.announce().await.unwrap();
+    kartaxona_server::handover::hand_over(&state.registry, &bank).await;
+    next.registry.revive(None).await;
+    let link = next.registry.summary(&code).expect("stol o'tdi").group.unwrap().link;
+    assert_eq!((link.chat, link.msg, link.host, link.private()), (CHAT, 77, 301, true));
+    assert!(!sent("editMessageText").iter().any(|b| said(b).contains("yopildi")));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app::router(next.clone(), &config);
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    // Ikkinchi odam ham guruhdan (a'zoligi faqat -1 va -70 da bor). O'yin, keyin natija o'sha xabarda.
+    let (mut ali, _) = login(addr, 1).await;
+    send(&mut ali, join.clone()).await;
+    assert_eq!(recv(&mut ali, "state").await["type"], "state");
+    let (mut vali, _) = login(addr, 70).await;
+    send(&mut vali, join.clone()).await;
+    assert_eq!(recv(&mut vali, "state").await["type"], "state");
+    let listen = |mut ws: Ws| {
+        tokio::spawn(async move {
+            use futures_util::StreamExt;
+            while let Some(Ok(_)) = ws.next().await {}
+        })
+    };
+    let (a, v) = (listen(ali), listen(vali));
+    let done = wait("editMessageText", "Yana o‘ynash", 1).await;
+    let text = said(&done[0]);
+    assert!(text.contains("🏆 P") && text.contains(" yutdi, +450") && text.contains("Stolda: P1, P70"), "{text}");
+    assert_eq!(done[0]["message_id"], 77);
+    let again = done[0]["reply_markup"]["inline_keyboard"][0][0]["callback_data"].as_str().unwrap().to_string();
+    assert_eq!(again, "gp:r:d2:500");
+    a.abort();
+    v.abort();
+
+    // «Yana o'ynash»: natija joyida qoladi, yangi stolga bitta yangi xabar.
+    let before = sent("sendMessage").len();
+    let message = json!({"message_id": 77, "chat": chat});
+    let cb = json!({"callback_query": {"id": "z", "from": from(303), "message": message, "data": again}});
+    assert!(http(addr, "POST", "/telegram/webhook", &header, &cb.to_string()).await.contains("200 OK"));
+    let new = wait("editMessageText", "Odam303 o‘yinga chaqiryapti", 1).await;
+    assert_eq!(sent("sendMessage").len(), before + 1);
+    assert_ne!(new[0]["message_id"], 77);
 }

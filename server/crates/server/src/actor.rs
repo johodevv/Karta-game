@@ -680,6 +680,7 @@ pub async fn run(
                     let stop = saved.is_some();
                     // Javob o'qilmagan bo'lsa stol yozilmagan: odatdagidek ishlayveradi.
                     if reply.send(saved).is_ok() && stop {
+                        actor.summary.send_modify(|s| s.frozen = true);
                         return;
                     }
                 }
@@ -737,7 +738,8 @@ pub async fn run(
         if !actor.conns.is_empty() {
             idle_since = Instant::now();
         }
-        if actor.state.humans_present() == 0 && actor.waits_nothing() && !actor.state.keeps_room() {
+        let kept = actor.state.keeps_room() || actor.state.awaits_group();
+        if actor.state.humans_present() == 0 && actor.waits_nothing() && !kept {
             tracing::info!(table = %code, "stolda odam qolmadi, yopilmoqda");
             break;
         }

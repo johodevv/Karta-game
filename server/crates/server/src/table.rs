@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::PlayerInfo;
 use crate::bank::{HOUSE, STAKES};
+use crate::grouptable::{GroupLink, GroupView, Win};
 use crate::handover::SavedTable;
 use crate::insight::LiveSeat;
 use crate::protocol::{
@@ -340,6 +341,9 @@ pub struct TableState {
     ai_meet: bool,
     /// Shu o'yinda AI qanchalik kuchli (0-100).
     ai_skill: i32,
+    /// Guruhda ochilgan stol va u hammaga ochiladigan payt.
+    group: Option<GroupLink>,
+    open_at: Option<Instant>,
 }
 
 /// Saqlangan stol ko'rinishi. Yangi maydon `#[serde(default)]` bilan qo'shiladi; eski maydonning ma'nosi
@@ -373,6 +377,14 @@ struct Saved {
     unstaked: bool,
     #[serde(default)]
     ai_skill: Option<i32>,
+    #[serde(default)]
+    group: Option<GroupLink>,
+}
+
+/// Davom ettirilmagan stol guruhda ochilgan bo'lsa: xabarini yopish uchun.
+pub fn saved_group(state: &str) -> Option<(GroupLink, TableSettings)> {
+    let s: Saved = serde_json::from_str(state).ok()?;
+    Some((s.group?, s.settings))
 }
 
 fn illegal(e: impl std::fmt::Display) -> ApiError {
@@ -469,6 +481,8 @@ impl TableState {
             ai_hold: false,
             ai_meet: false,
             ai_skill: AI_SKILL,
+            group: None,
+            open_at: None,
         })
     }
 
@@ -511,6 +525,7 @@ impl TableState {
             friendly: self.friendly,
             unstaked: self.unstaked,
             ai_skill: Some(self.ai_skill),
+            group: self.group,
         };
         let state = serde_json::to_string(&saved).ok()?;
         Some(SavedTable { uid: saved.uid, code: saved.code, state })
@@ -558,7 +573,12 @@ impl TableState {
             ai_hold: false,
             ai_meet: false,
             ai_skill: s.ai_skill.unwrap_or(AI_SKILL),
+            group: None,
+            open_at: None,
         };
+        if let Some(link) = s.group {
+            t.set_group(link, now);
+        }
         if t.stage == Stage::Waiting {
             for seat in t.seats.iter_mut().flatten().filter(|s| !s.connected) {
                 seat.away_since = Some(now);
@@ -687,7 +707,37 @@ impl TableState {
                 .collect(),
             who: self.seats.iter().map(|s| s.as_ref().map(Seat::live)).collect(),
             tour: self.tour.is_some(),
+            group: self.group.map(|link| self.group_view(link)),
+            frozen: false,
         }
+    }
+
+    /// Guruhda ochilgan stol: birinchi daqiqada faqat guruh a'zolariniki, AI ham shundan keyin keladi.
+    pub fn set_group(&mut self, link: GroupLink, now: Instant) {
+        self.open_at = u64::try_from(link.left()).ok().map(|s| now + Duration::from_secs(s));
+        self.group = Some(link);
+    }
+
+    /// Guruhda ochilgan stol hali bo'sh: ochgan odam ham guruhdan kiradi, shuning uchun darhol yopilmaydi.
+    pub fn awaits_group(&self) -> bool {
+        self.group.is_some() && self.stage == Stage::Waiting && self.humans() == 0
+    }
+
+    fn group_view(&self, link: GroupLink) -> GroupView {
+        let mut wins = Vec::new();
+        if self.stage == Stage::Finished {
+            let gain = |i: usize| self.result.as_ref().and_then(|r| r.get(i).copied().flatten());
+            let top = self.ranked(|s| (s.ai || !s.is_bot()) && !forfeited(s)).into_iter().next().unwrap_or_default();
+            // Uch-to'rt kishilik Burada ikkinchi o'rin ham foyda ko'radi.
+            let mut rest: Vec<usize> =
+                (0..self.seats.len()).filter(|i| !top.contains(i) && gain(*i).is_some_and(|n| n > 0)).collect();
+            rest.sort_by_key(|&i| std::cmp::Reverse(gain(i)));
+            let win =
+                |i: usize| self.seats[i].as_ref().map(|s| Win { name: s.name().to_string(), ai: s.ai, gain: gain(i) });
+            wins = top.into_iter().chain(rest).filter_map(win).collect();
+        }
+        let settled = self.settings.stake == 0 || self.friendly || self.result.is_some();
+        GroupView { link, host: self.host.clone(), wins, settled }
     }
 
     /// Yangi o'yinchi o'tira oladimi (tikish yechishdan oldin tekshiriladi).
@@ -1403,7 +1453,9 @@ impl TableState {
             self.combo_at = None;
             self.deadline = None;
             self.deadline_for.clear();
-            self.ai_at = self.wants_ai().then(|| self.ai_at.unwrap_or(now + self.timing.ai_wait));
+            self.ai_at = self
+                .wants_ai()
+                .then(|| self.ai_at.unwrap_or(self.open_at.map_or(now, |t| t.max(now)) + self.timing.ai_wait));
             return;
         }
         let pending = self.pending();
@@ -2934,6 +2986,37 @@ mod tests {
         // Odam sanoq paytida ketsa AI ham ketadi.
         t.leave(1, late).unwrap();
         assert!(!t.has_ai());
+    }
+
+    /// Guruhda ochilgan stol: bir daqiqa faqat guruhniki, AI undan keyin keladi, bo'sh stol ham saqlanadi.
+    #[test]
+    fn group_table_opens_to_everyone_after_a_minute() {
+        use crate::telegram::Lang;
+        let now = Instant::now();
+        let unix = crate::bank::unix_secs() as i64;
+        let link = |open_at: i64| GroupLink { chat: -5, msg: 7, host: 1, open_at, lang: Lang::Uz };
+        let set = TableSettings { stake: 100, ..settings(GameKind::Durak, 2, TableMode::Public) };
+        let mut t = TableState::new("A".into(), set, &p(1, "Ali"), fast(), Some(7)).unwrap();
+        assert!(!t.awaits_group());
+        t.set_group(link(unix + 60), now);
+        assert!(t.awaits_group() && t.next_wake().is_none());
+        let back = TableState::restore(&t.save().expect("bo'sh stol ham").state, fast(), now).unwrap();
+        assert!(back.awaits_group() && back.group == t.group && back.open_at > Some(now + Duration::from_secs(50)));
+        assert_eq!(saved_group(&t.save().unwrap().state), Some((link(unix + 60), set)));
+
+        t.join(&p(1, "Ali"), now).unwrap();
+        assert!(!t.awaits_group() && t.summary().private() && !t.summary().open(), "zalda hali ko'rinmaydi");
+        let ai_at = t.ai_at.expect("AI kutiladi");
+        assert!(ai_at > now + Duration::from_secs(85) && ai_at <= now + Duration::from_secs(90), "daqiqadan keyin");
+        t.group = Some(link(unix - 1));
+        assert!(t.summary().open(), "endi hammaga ochiq");
+        // Hamma chiqib ketsa ham stol guruhda turadi; o'yin boshlangach oddiy stol.
+        t.leave(1, now).unwrap();
+        assert!(t.awaits_group());
+        t.join(&p(1, "Ali"), now).unwrap();
+        t.join(&p(2, "Vali"), now).unwrap();
+        t.start(now, None);
+        assert!(!t.awaits_group() && t.summary().group.unwrap().wins.is_empty());
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::crier::Crier;
 use crate::friends::{
     gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
 };
+use crate::grouptable::GroupTables;
 use crate::hub::Hub;
 use crate::inviter::Inviter;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSummary};
@@ -55,6 +56,8 @@ pub struct Social {
     pub inviter: Inviter,
     /// Odam ochgan stollarni guruhga va ilovadagilarga aytadi.
     pub crier: Crier,
+    /// Begona guruhlarda `/oyna` bilan ochilgan stollar.
+    pub group_tables: Arc<GroupTables>,
 }
 
 /// Bot xabaridagi ism (havolasiz); bo'sh chiqsa «do'stingiz».
@@ -90,6 +93,7 @@ impl Social {
         Arc::new(Social {
             inviter: Inviter::new(bank.clone(), Arc::clone(&hub), telegram.clone(), writer),
             crier: Crier::new(bank.clone(), telegram.clone()),
+            group_tables: Arc::new(GroupTables::new(bank.clone(), telegram.clone())),
             battles,
             bank,
             hub,

@@ -202,6 +202,7 @@ pub async fn hand_over(registry: &Registry, bank: &Bank) {
         Ok(list) => tracing::info!(count = list.len(), "tikishlar qaytarildi"),
         Err(e) => tracing::error!(error = ?e, "tikishlarni qaytarib bo'lmadi"),
     }
+    registry.close_group_posts().await;
 }
 
 /// Server ishga tushdi: eski nusxa qoldirgan stollar yig'ib olinadi. Avval har soniyada; eski nusxa

@@ -120,6 +120,11 @@ impl Crier {
         }
         // Javob kelmasa ham qayta yuborilmaydi: guruhga ikki marta chiqib qolishi mumkin.
         board.posts.get_mut(&t.code).expect("bor").tried = true;
+        if let Some(g) = &t.group {
+            if self.groups.is_home(&self.bank, g.link.chat).await {
+                return; // stol shu guruhning o'zida ochilgan: xabari bor
+            }
+        }
         let link = Start { join: Some(t.code.clone()), ..Start::default() };
         let (title, text) = invite(t);
         let Some((chat, id)) = self.send(&title, &text, "🃏 Stolga o‘tirish", &link).await else { return };

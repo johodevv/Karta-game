@@ -905,6 +905,13 @@ async fn handle(
             // Yangi o'rin olishda tekshiriladi; boshlangan o'yinga qaytish to'xtatilmaydi.
             if !joined.contains_key(&code) && app.registry.stage(&code) == Some(crate::protocol::Stage::Waiting) {
                 must_join(app, pid, conn).await?;
+                let link = app.registry.summary(&code).and_then(|s| s.group).map(|g| g.link).filter(|l| l.private());
+                if let Some(link) = link {
+                    if !app.social.group_tables.admits(&link, pid).await {
+                        let m = format!("bu stol yana {} soniya faqat guruh a'zolari uchun", link.left().max(1));
+                        return Err(ApiError::new(ErrorCode::GroupOnly, m));
+                    }
+                }
             }
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);
