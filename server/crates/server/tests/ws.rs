@@ -58,6 +58,7 @@ async fn start_ai(turn_timeout: Duration, bank: Bank, ai_wait: Duration) -> (Soc
             wait_grace: Duration::from_millis(400),
             ai_wait,
             return_time: Duration::from_millis(600),
+            done_keep: Duration::from_secs(3),
         },
         max_tables: 10,
         admin_ids: vec![-1],
@@ -1815,12 +1816,86 @@ async fn finished_table_does_not_linger() {
     assert!(app.registry.get(&code).is_some(), "qaytishga ulguradi");
     gone(code).await;
 
+    // Natijani ko'rib turib telefonni qo'yib qo'ygan: ilova ulangan bo'lsa ham stol abadiy turmaydi.
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    send(&mut vali, new.clone()).await;
+    let t = recv_until(&mut vali, "natija", stage("finished")).await;
+    recv_until(&mut vali, "stol yopildi", |v| v["type"] == "left").await;
+    gone(t["table"]["code"].as_str().unwrap().to_string()).await;
+
     // O'yin o'rtasida butunlay ketdi: o'yin tugaydi, stol yopiladi, tangalar hisobi to'g'ri.
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
     send(&mut vali, new).await;
     let t = recv_until(&mut vali, "o'yin", stage("playing")).await;
     drop(vali);
     gone(t["table"]["code"].as_str().unwrap().to_string()).await;
+    let (inside, minted) = bank.audit().await.unwrap();
+    assert_eq!(inside, minted);
+}
+
+/// Ikki stol ketma-ket bosilsa odam faqat oxirgisida qoladi: birinchisida egasiz o'rin va uning tikishi qolmaydi.
+/// Boshlangan o'yini borni esa server o'sha stolga qaytaradi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_person_sits_at_one_online_table() {
+    let bank = Bank::memory();
+    let (addr, app) = start_copy(Duration::from_secs(10), bank.clone()).await;
+    let table = |mode: &str| json!({"type": "create_table", "game": "durak", "players": 2, "mode": mode, "stake": if mode == "bot" { 0 } else { 100 }});
+    let code_of = |v: &Value| v["table"]["code"].as_str().unwrap().to_string();
+    let closed = |code: String| {
+        let app = Arc::clone(&app);
+        async move {
+            for _ in 0..100 {
+                if app.registry.get(&code).is_none() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("{code} ochiq qoldi");
+        }
+    };
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
+    // Tugma uch marta bosildi: bitta stol, bitta tikish.
+    for _ in 0..3 {
+        send(&mut ali, table("public")).await;
+    }
+    let mut codes = Vec::new();
+    for _ in 0..3 {
+        let old = codes.last().cloned().unwrap_or_default();
+        codes.push(code_of(&recv_until(&mut ali, "stol", |v| is_state(v) && code_of(v) != old).await));
+    }
+    closed(codes[0].clone()).await;
+    closed(codes[1].clone()).await;
+    assert_eq!(bank.wallet(-1, 0).await.unwrap().balance, 4900);
+    // Mashq kutib turgan stolni bo'shatmaydi, ikkinchi mashq esa birinchisining o'rniga ochiladi.
+    send(&mut ali, table("bot")).await;
+    let first = code_of(&recv_until(&mut ali, "mashq", |v| is_state(v) && v["table"]["mode"] == "bot").await);
+    send(&mut ali, table("bot")).await;
+    recv_until(&mut ali, "mashq", |v| is_state(v) && v["table"]["mode"] == "bot" && code_of(v) != first).await;
+    closed(first).await;
+    assert!(app.registry.get(&codes[2]).is_some(), "kutib turgan stoli joyida");
+
+    // Boshqa odamning stoliga o'tdi: o'ziniki yopildi. Boshqa qurilmadan kirsa ham shunday.
+    send(&mut vali, table("public")).await;
+    let hers = code_of(&recv_until(&mut vali, "stol", is_state).await);
+    let (mut phone, _) = login_wallet(addr, 1, "Ali").await;
+    send(&mut phone, json!({"type": "join_table", "code": hers})).await;
+    recv_until(&mut phone, "o'yin", |v| is_state(v) && code_of(v) == hers && v["table"]["stage"] == "playing").await;
+    closed(codes[2].clone()).await;
+    assert_eq!(bank.wallet(-1, 0).await.unwrap().balance, 4900, "faqat shu o'yinning tikishi");
+    // O'yin ketyapti: yangi stol ochilmaydi, o'zinikiga qaytadi.
+    for new in [table("public"), table("bot")] {
+        send(&mut phone, new).await;
+        let e = recv_until(&mut phone, "xato", |v| v["type"] == "error").await;
+        assert_eq!(e["code"], "in_game");
+        let back = recv_until(&mut phone, "holat", is_state).await;
+        assert_eq!(code_of(&back), hers);
+    }
+    // Chiqib ketsa (yutqazadi), yangi stol ochiladi.
+    send(&mut phone, json!({"type": "leave", "code": hers})).await;
+    recv_until(&mut phone, "chiqdi", |v| v["type"] == "left").await;
+    send(&mut phone, table("public")).await;
+    recv_until(&mut phone, "yangi stol", |v| is_state(v) && code_of(v) != hers).await;
     let (inside, minted) = bank.audit().await.unwrap();
     assert_eq!(inside, minted);
 }

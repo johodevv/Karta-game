@@ -305,6 +305,13 @@ impl Registry {
         tables.values().flat_map(|e| e.summary.borrow().people.clone()).collect()
     }
 
+    /// Odam o'tirgan stollar (ulanmagan bo'lsa ham).
+    pub fn sitting(&self, player: i64) -> Vec<(String, mpsc::Sender<TableCmd>)> {
+        let tables = self.tables.lock().expect("qulf");
+        let here = |e: &Entry| e.summary.borrow().who.iter().flatten().any(|s| s.id == Some(player) && !s.left);
+        tables.iter().filter(|(_, e)| here(e)).map(|(code, e)| (code.clone(), e.tx.clone())).collect()
+    }
+
     /// Onlayn zal hech qachon bo'sh turmasin: AI stollarini doim kuzatib turadi.
     pub async fn keep_rooms(self: Arc<Self>) {
         Arc::clone(&self).load_settings().await;

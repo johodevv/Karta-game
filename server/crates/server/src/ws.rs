@@ -14,7 +14,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
 
-use crate::actor::{Conn, TableCmd};
+use crate::actor::{Conn, Released, TableCmd};
 use crate::admin::{NewChannel, Stats, ICON_REWARD, INSTAGRAM};
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
@@ -425,6 +425,45 @@ async fn join(tx: mpsc::Sender<TableCmd>, session: &Session, conn: &Conn) -> Res
     tx.send(TableCmd::Join { player: session.player.clone(), conn: conn.clone(), reply }).await.map_err(|_| gone())?;
     // Tikishli stolda aktor avval bazaga yozadi, Neon uyg'onishi bir necha soniya.
     timeout(Duration::from_secs(20), wait).await.map_err(|_| gone())?.map_err(|_| gone())?.map(drop)
+}
+
+/// Bir odam bir vaqtda bitta onlayn stolda (va bitta mashqda) o'tiradi. Ketma-ket ikki stolni bossa birinchisidan
+/// chiqariladi, aks holda u yerda egasiz o'rin qolib, server uning o'rniga oxirigacha sekin o'ynab turardi.
+/// `false`: boshlangan o'yini bor, odam o'shanga qaytarildi.
+async fn leave_others(
+    practice: bool,
+    target: Option<&str>,
+    app: &AppState,
+    session: &Session,
+    conn: &Conn,
+    joined: &mut HashMap<String, mpsc::Sender<TableCmd>>,
+) -> Result<bool, ApiError> {
+    let mut mine: HashMap<String, mpsc::Sender<TableCmd>> =
+        app.registry.sitting(session.player.id).into_iter().collect();
+    // Hozirgina o'tirgan stoli ro'yxatga bir zum kech tushishi mumkin.
+    mine.extend(joined.iter().map(|(code, tx)| (code.clone(), tx.clone())));
+    for (code, tx) in mine {
+        if target == Some(code.as_str()) {
+            continue;
+        }
+        let (reply, wait) = oneshot::channel();
+        if tx.send(TableCmd::Release { player_id: session.player.id, practice, reply }).await.is_err() {
+            continue;
+        }
+        match timeout(Duration::from_secs(10), wait).await {
+            Ok(Ok(Released::Left)) => {
+                joined.remove(&code);
+            }
+            Ok(Ok(Released::Playing)) => {
+                conn.send(&ApiError::new(ErrorCode::InGame, "avval boshlangan o'yinni tugating").to_msg(None));
+                join(tx.clone(), session, conn).await?;
+                joined.insert(code, tx);
+                return Ok(false);
+            }
+            _ => {}
+        }
+    }
+    Ok(true)
 }
 
 async fn handle(
@@ -974,10 +1013,13 @@ async fn handle(
             if !app.registry.voice().allows(&settings) {
                 return Err(ApiError::new(ErrorCode::Unavailable, "ovozli stol hozir yopiq"));
             }
+            must_join(app, pid, conn).await?;
+            if !leave_others(settings.mode == TableMode::Bot, None, app, session, conn, joined).await? {
+                return Ok(());
+            }
             if joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
-            must_join(app, pid, conn).await?;
             let (code, tx) = app.registry.create(settings, &session.player)?;
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);
@@ -985,9 +1027,6 @@ async fn handle(
         }
         ClientMsg::JoinTable { code } => {
             let code = normalize_code(&code).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "kod noto'g'ri"))?;
-            if !joined.contains_key(&code) && joined.len() >= MAX_TABLES_PER_CONN {
-                return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
-            }
             let tx =
                 app.registry.find(&code).await.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "stol topilmadi"))?;
             // Yangi o'rin olishda tekshiriladi; boshlangan o'yinga qaytish to'xtatilmaydi.
@@ -1000,6 +1039,23 @@ async fn handle(
                         return Err(ApiError::new(ErrorCode::GroupOnly, m));
                     }
                 }
+            }
+            // Yangi o'rin: o'zining stoliga qaytayotgan yoki to'la stolni bosgan odam boshqa stolidan chiqarilmaydi.
+            let seat = |s: &crate::protocol::TableSummary| s.who.iter().flatten().any(|w| w.id == Some(pid) && !w.left);
+            let table = app.registry.summary(&code);
+            if !joined.contains_key(&code)
+                && table.is_some_and(|s| {
+                    !seat(&s)
+                        && !s.tour
+                        && s.stage == crate::protocol::Stage::Waiting
+                        && s.who.iter().flatten().filter(|w| w.id.is_some()).count() < s.settings.players
+                })
+                && !leave_others(false, Some(&code), app, session, conn, joined).await?
+            {
+                return Ok(());
+            }
+            if !joined.contains_key(&code) && joined.len() >= MAX_TABLES_PER_CONN {
+                return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);

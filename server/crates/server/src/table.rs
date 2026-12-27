@@ -67,6 +67,8 @@ pub struct Timing {
     /// Server yangilangandan keyin o'yinchilar shuncha vaqtda qayta ulanadi. Shu paytgacha hech kim
     /// «uzilgan» deb ko'rsatilmaydi.
     pub return_time: Duration,
+    /// O'yin tugagach hech kim «Yana o'ynash»ni bosmasa, ilovasi ochiq odamning stoli ham shuncha turadi.
+    pub done_keep: Duration,
 }
 
 impl Default for Timing {
@@ -88,6 +90,7 @@ impl Default for Timing {
             wait_grace: Duration::from_secs(120),
             ai_wait: Duration::from_secs(30),
             return_time: Duration::from_secs(8),
+            done_keep: Duration::from_secs(120),
         }
     }
 }
@@ -317,7 +320,7 @@ pub struct TableState {
     combo_at: Option<Instant>,
     /// Qo'l yopilgandan keyingi ko'rsatish pauzasi tugaydigan vaqt.
     hold_until: Option<Instant>,
-    /// Hamma odam uzilgan payt (`deserted`).
+    /// Shu paytdan beri stolda o'zi o'ynayotgan odam yo'q: uzilgan yoki o'rniga server yuryapti (`deserted`).
     empty_since: Option<Instant>,
     deadline: Option<Instant>,
     /// Onlayn stol to'ldi: o'yin shu paytda boshlanadi (sanoq).
@@ -1079,10 +1082,20 @@ impl TableState {
                 seat.connected = connected;
                 let waiting = self.stage != Stage::Playing && self.tour.is_none();
                 seat.away_since = (!connected && waiting).then_some(now);
-                self.empty_since = self.connected_players().is_empty().then_some(now);
+                self.watch(now);
                 self.touch(now);
             }
         }
+    }
+
+    fn watch(&mut self, now: Instant) {
+        let plays = self.seats.iter().flatten().any(|s| !s.is_bot() && s.connected && !s.autopilot && !s.left);
+        self.empty_since = if plays { None } else { self.empty_since.or(Some(now)) };
+    }
+
+    /// Odam shu stolda o'tiribdimi (chiqib ketmagan).
+    pub fn sits(&self, player_id: i64) -> bool {
+        self.seat_of(player_id).and_then(|i| self.seats[i].as_ref()).is_some_and(|s| !s.left)
     }
 
     /// Stolni tark etish. O'yin paytida o'rin bot boshqaruviga o'tadi.
@@ -1111,6 +1124,7 @@ impl TableState {
             let ai = self.ai_shares(|_| 1);
             self.settlement = Some(Settlement { round: self.round, winners: vec![HOUSE], weights: Vec::new(), ai });
         }
+        self.watch(now);
         self.touch(now);
         Ok(())
     }
@@ -1267,6 +1281,7 @@ impl TableState {
         if !s.left {
             s.autopilot = false;
         }
+        self.watch(now);
         self.after_change(now);
         Ok(())
     }
@@ -1482,7 +1497,7 @@ impl TableState {
         Settlement { round: self.round, winners, weights, ai: self.ai_shares(|s| by_seat[s]) }
     }
 
-    /// O'yinni anchadan beri hech kim ko'rmayapti: hamma ilovani yopgan. Qolgan yurishlar ko'rsatish
+    /// O'yinni anchadan beri hech kim o'ynamayapti: hamma ilovani yopgan yoki yurmay qo'ygan. Qolgan yurishlar ko'rsatish
     /// pauzalarisiz ketadi, aks holda Bura yana 10 daqiqacha band turadi va stol yopilib, tashlab ketilgan
     /// o'yinning tikishi yutgan tomonga emas, orqaga qaytadi.
     fn deserted(&self, now: Instant) -> bool {
@@ -1675,6 +1690,10 @@ impl TableState {
             && self.seats.iter().flatten().any(|s| !s.is_bot() && !s.left && s.ready && s.connected)
     }
 
+    pub fn done_keep(&self) -> Duration {
+        self.timing.done_keep
+    }
+
     /// Uzilgan odam qaytishi uchun beriladigan vaqt.
     pub fn wait_grace(&self) -> Duration {
         self.timing.wait_grace
@@ -1841,6 +1860,7 @@ impl TableState {
                         s.autopilot = true;
                     }
                 }
+                self.watch(now);
                 if let Some(mv) = self.timeout_move(seat) {
                     if let Ok(closed) = self.play(seat, mv) {
                         self.hold_after(closed, now);
@@ -1996,6 +2016,7 @@ mod tests {
             round_pause: Duration::from_millis(5),
             deal_card: Duration::from_millis(1),
             claim_window: Duration::from_millis(15),
+            done_keep: Duration::from_secs(1),
             afk_takeover: 2,
             tour_join: Duration::from_secs(5),
             tour_start: Duration::ZERO,
@@ -2246,6 +2267,30 @@ mod tests {
                 // Qaytgan odam kelguncha tugamagan o'yin yana odatdagi tezlikda.
                 t.join(&ali, now).unwrap();
                 assert!(!t.deserted(now + Duration::from_secs(3600)));
+            }
+        }
+    }
+
+    /// Ilovasi ochiq, lekin o'zi yurmayotgan odam: ikki yurishi o'tib ketgach o'yin cho'zilmay tugaydi.
+    #[test]
+    fn idle_game_ends_soon() {
+        for game in [GameKind::Bura, GameKind::Durak] {
+            for seed in 0..6 {
+                let start = Instant::now();
+                let mut now = start;
+                let (ali, vali) = (p(1, "Ali"), p(2, "Vali"));
+                let s = settings(game, 2, TableMode::Public);
+                let mut t = TableState::new("F".into(), s, &ali, Timing::default(), Some(seed)).unwrap();
+                t.join(&ali, start).unwrap();
+                t.join(&vali, start).unwrap();
+                while t.stage() != Stage::Playing {
+                    now = now.max(t.next_wake().unwrap());
+                    t.tick(now);
+                }
+                let began = now;
+                run_to_end(&mut t, &mut now);
+                let took = now - began;
+                assert!(took < Duration::from_secs(420), "{game:?} {seed}: {took:?}");
             }
         }
     }

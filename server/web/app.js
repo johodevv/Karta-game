@@ -647,6 +647,7 @@
       case "tables": S.openList = m.tables || []; S.online = m.online || 0; render(); break;
       case "share_ready": onShareReady(m.id); break;
       case "left":
+        if (S.hold && S.hold.code === m.code) { S.hold = null; store.del("hold"); }
         if (S.table && S.table.code === m.code) clearTable();
         send({ type: "wallet" });
         render();
@@ -830,7 +831,7 @@
     go("tasks");
   }
   function createTable(mode, game = S.game) {
-    if (S.opening && Date.now() - S.opening < 1500) return; // ikki marta bosildi
+    if (S.opening && Date.now() - S.opening < 3000) return; // ikki marta bosildi
     S.opening = Date.now();
     const s = S.setup;
     const msg = { type: "create_table", game, mode, players: s.players };
@@ -1109,6 +1110,14 @@
       if (m.code === "bad_request") { toast(lang === "uz" && m.message ? m.message.charAt(0).toUpperCase() + m.message.slice(1) : t("adm_key_no"), true); return; }
     }
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
+    // Boshlangan o'yini bor: server uni o'sha stolga qaytaradi, holati shu xabar ortidan keladi.
+    if (m.code === "in_game") {
+      S.pendingJoin = S.leftCode = S.afterOpen = null;
+      S.opening = 0;
+      toast(errText(m), true);
+      render();
+      return;
+    }
     if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member", "group_only"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
       if (S.table && S.table.code === S.pendingJoin.code) clearTable();

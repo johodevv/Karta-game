@@ -20,6 +20,8 @@ use crate::voice::Room;
 
 /// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(600);
+/// Mashqda yoki kutish xonasida shuncha vaqt hech narsa bosilmasa stol yopiladi.
+const QUIET_CLOSE: Duration = Duration::from_secs(30 * 60);
 /// O'yini tugagan stol tezroq: qayta kirib natijani ko'rishga yetadi, ro'yxatlarda esa osilib qolmaydi.
 const DONE_CLOSE: Duration = Duration::from_secs(60);
 
@@ -46,6 +48,16 @@ impl Conn {
     }
 }
 
+/// `TableCmd::Release` javobi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Released {
+    Left,
+    /// Boshlangan onlayn o'yini bor.
+    Playing,
+    /// Bu stolda emas yoki joyi qoladi (turnir, kutib turib mashq qilish).
+    Kept,
+}
+
 pub enum TableCmd {
     Join {
         player: PlayerInfo,
@@ -66,6 +78,12 @@ pub enum TableCmd {
     Leave {
         conn_id: u64,
         player_id: i64,
+    },
+    /// Odam boshqa stolga o'tyapti: bu yerdagi o'rni bo'shasin (`practice`: mashq stoliga o'tyapti).
+    Release {
+        player_id: i64,
+        practice: bool,
+        reply: oneshot::Sender<Released>,
     },
     MoveSeat {
         conn_id: u64,
@@ -471,6 +489,31 @@ impl Actor {
         }
     }
 
+    /// Odam stoldan chiqdi. O'yin paytida chiqqan yutqazadi; boshlanmasdan yoki o'yindan keyin tikishi qaytadi.
+    async fn leave(&mut self, player_id: i64) -> Result<(), ApiError> {
+        let stage = self.state.stage();
+        let round = self.state.hold_round();
+        self.state.leave(player_id, std::time::Instant::now())?;
+        if self.stake() > 0 && stage != Stage::Playing {
+            let bank = self.bank.clone();
+            let pot = self.pot(round);
+            if let Some(Some(balance)) = retry("release", || bank.release(&pot, player_id)).await {
+                self.send_balance(player_id, balance);
+            }
+        }
+        let code = self.state.code().to_string();
+        let ids: Vec<u64> = self.conns.iter().filter(|c| c.player_id == player_id).map(|c| c.id).collect();
+        for id in ids {
+            if let Some(c) = self.conn(id) {
+                c.send(&ServerMsg::Left { code: code.clone() });
+            }
+            self.conns.retain(|c| c.id != id);
+            self.voice.leave(id);
+        }
+        self.send_voice();
+        Ok(())
+    }
+
     /// Turnir o'yini natijasi chiqmaguncha stol yopilmaydi.
     fn waits_nothing(&self) -> bool {
         self.state.tour().is_none() || self.reported
@@ -634,30 +677,25 @@ impl Actor {
                 }
             }
             TableCmd::Leave { conn_id, player_id } => {
-                let stage = self.state.stage();
-                let round = self.state.hold_round();
-                if let Err(e) = self.state.leave(player_id, now()) {
-                    return self.reply_error(conn_id, None, &e);
+                if let Err(e) = self.leave(player_id).await {
+                    self.reply_error(conn_id, None, &e);
                 }
-                // O'yin paytida chiqqan yutqazadi; boshlanmasdan yoki o'yindan
-                // keyin chiqqanning muzlatilgan tikishi qaytadi.
-                if self.stake() > 0 && stage != Stage::Playing {
-                    let bank = self.bank.clone();
-                    let pot = self.pot(round);
-                    if let Some(Some(balance)) = retry("release", || bank.release(&pot, player_id)).await {
-                        self.send_balance(player_id, balance);
+            }
+            TableCmd::Release { player_id, practice, reply } => {
+                let bot = self.state.settings().mode == TableMode::Bot;
+                let answer = if !self.state.sits(player_id) || self.state.tour().is_some() {
+                    Released::Kept
+                } else if !bot && self.state.stage() == Stage::Playing {
+                    Released::Playing
+                } else if bot != practice {
+                    Released::Kept
+                } else {
+                    match self.leave(player_id).await {
+                        Ok(()) => Released::Left,
+                        Err(_) => Released::Kept,
                     }
-                }
-                let code = self.state.code().to_string();
-                let ids: Vec<u64> = self.conns.iter().filter(|c| c.player_id == player_id).map(|c| c.id).collect();
-                for id in ids {
-                    if let Some(c) = self.conn(id) {
-                        c.send(&ServerMsg::Left { code: code.clone() });
-                    }
-                    self.conns.retain(|c| c.id != id);
-                    self.voice.leave(id);
-                }
-                self.send_voice();
+                };
+                let _ = reply.send(answer);
             }
             TableCmd::Voice { conn_id, player_id, on, mic } => {
                 let here = self.conn(conn_id).is_some() && self.state.seat_of(player_id).is_some();
@@ -740,6 +778,8 @@ pub async fn run(
         voice: Room::default(),
     };
     let mut idle_since = Instant::now();
+    // Ulanish bor, lekin odam yo'q (telefon chetda qolgan): stol abadiy turmasin.
+    let mut quiet_since = Instant::now();
     let mut return_by = resumed.then(|| Instant::now() + actor.state.return_time());
     if !resumed {
         tracing::info!(table = %code, "stol ochildi");
@@ -750,6 +790,14 @@ pub async fn run(
         let wake = actor.state.next_wake().map(Instant::from_std);
         let watched = !actor.conns.is_empty();
         let close_at = idle_since + if was_finished { DONE_CLOSE.min(actor.state.wait_grace()) } else { IDLE_CLOSE };
+        let quiet_at = match actor.state.stage() {
+            Stage::Playing if actor.state.settings().mode != TableMode::Bot => None,
+            Stage::Finished if actor.state.settings().mode != TableMode::Bot => {
+                Some(quiet_since + actor.state.done_keep())
+            }
+            _ => Some(quiet_since + QUIET_CLOSE),
+        }
+        .filter(|_| actor.waits_nothing() && !actor.state.keeps_room() && !actor.state.awaits_group());
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(TableCmd::Freeze { reply }) => {
@@ -763,10 +811,17 @@ pub async fn run(
                 }
                 Some(TableCmd::CloseRoom) => {
                     if actor.state.keeps_room() {
+                        tracing::info!(table = %code, "AI stoli yig'ildi");
                         break;
                     }
                 }
-                Some(cmd) => actor.handle(cmd).await,
+                Some(cmd) => {
+                    // Natija ekranida vaqt o'yin tugaganidan sanaladi, faqat «Yana o'ynash» uni uzaytiradi.
+                    if !was_finished || matches!(cmd, TableCmd::Ready { .. }) {
+                        quiet_since = Instant::now();
+                    }
+                    actor.handle(cmd).await;
+                }
                 None => break,
             },
             _ = async { sleep_until(return_by.expect("bor")).await }, if return_by.is_some() => {
@@ -782,6 +837,10 @@ pub async fn run(
                     }
                 }
             }
+            _ = async { sleep_until(quiet_at.expect("bor")).await }, if quiet_at.is_some() => {
+                tracing::info!(table = %code, "stolda hech kim harakat qilmayapti, yopilmoqda");
+                break;
+            }
             _ = sleep_until(close_at), if actor.conns.is_empty() && actor.waits_nothing() && !actor.state.keeps_room() => {
                 tracing::info!(table = %code, "stol bo'sh qoldi, yopilmoqda");
                 break;
@@ -790,6 +849,9 @@ pub async fn run(
         actor.release_dropped().await;
         actor.ai_chores().await;
         let finished = !was_finished && actor.state.stage() == Stage::Finished;
+        if finished {
+            quiet_since = Instant::now();
+        }
         let mut sent = before;
         if finished {
             // Oxirgi karta va natija darhol ko'rinsin: bank taqsimoti va hisoblar bazaga

@@ -714,6 +714,8 @@ pub enum ErrorCode {
     Forbidden,
     /// Kanal yoki guruhga obuna topilmadi.
     NotMember,
+    /// Boshlangan o'yini bor: odam o'sha stolga qaytariladi.
+    InGame,
     /// Stol hozircha faqat ochilgan guruhining a'zolariga.
     GroupOnly,
 }
