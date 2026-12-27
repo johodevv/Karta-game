@@ -431,7 +431,7 @@
       return true;
     }
     // Majburiy kanalga qo'shilgach shu so'rov qayta yuboriladi.
-    if (["create_table", "join_table", "join_tour"].includes(msg.type)) S.lastPlay = msg;
+    if (["create_table", "join_table", "join_tour", "ready"].includes(msg.type)) S.lastPlay = msg;
     ws.send(JSON.stringify(msg));
     if (!due) due = Date.now() + patience(msg.type);
     return true;
@@ -544,6 +544,16 @@
       if (v.task) { S.quiet = Date.now(); if (!send({ type: "check_task", id: v.task })) S.quiet = 0; }
       else if (S.modal && S.modal.kind === "mustjoin") handlers["must-recheck"]();
     }, 700);
+  }
+
+  // Kirishda: oldin o'ynagan, lekin guruhda yo'q odam. Ochiq oyna yopilguncha kutiladi, stoldagiga xalaqit
+  // berilmaydi (keyingi stolda baribir so'raladi).
+  function askGroup(channels, left) {
+    if (!left || !channels.length || S.table || S.pendingJoin) return;
+    if (S.modal || document.hidden) { setTimeout(askGroup, 1500, channels, left - 1); return; }
+    S.modal = { kind: "mustjoin", channels, entry: true };
+    haptic("light");
+    render();
   }
 
   function joinTable(code, silent) {
@@ -726,6 +736,7 @@
       case "game_done": S.after.done = m; send({ type: "friends" }); render(); break;
       case "chat": onChat(m); break;
       case "must_join":
+        if (m.entry) { askGroup(m.channels || [], 40); break; }
         S.modal = { kind: "mustjoin", channels: m.channels || [] };
         haptic("medium");
         render();
@@ -1167,6 +1178,22 @@
     if (S.screen !== "home" || S.modal || S.opening || S.conn !== "open") setTimeout(renew, 1000);
     else outdated(newWeb);
   }
+
+  // ---------- bot yozishiga ruxsat ----------
+  // Havola bilan to'g'ri ilovaga kirgan odam botda START bosmagan: ruxsat bermaguncha bot unga yozolmaydi.
+  // Telegram'ning o'z oynasi bosh sahifa bo'sh turganda chiqadi, rad etsa uch kundan keyin yana.
+  const ASK_WRITE = 3 * 86400e3;
+  let calm = 0;
+  setInterval(() => {
+    if (!tg || !tg.requestWriteAccess || !tg.isVersionAtLeast("6.9")) return;
+    const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+    const free = u && !u.allows_write_to_pm && S.live && S.conn === "open" && S.screen === "home" && !S.modal && !S.table && !S.pendingJoin && !document.hidden;
+    calm = free ? calm + 1 : 0;
+    if (calm < 3 || Date.now() - (store.get("write_ask") || 0) < ASK_WRITE) return;
+    calm = 0;
+    store.set("write_ask", Date.now());
+    try { tg.requestWriteAccess((ok) => { if (ok) u.allows_write_to_pm = true; }); } catch { /* bu Telegram'da yo'q */ }
+  }, 2000);
 
   // ---------- telefon ekranidagi belgi ----------
   // Telegram (8.0 dan) o'yin belgisini telefon ekraniga qo'yib beradi: keyin oddiy ilovadek bir bosishda ochiladi.
@@ -3304,8 +3331,10 @@
     "leave-tasks"() { quitTable(); go("tasks"); },
     ready() { if (S.table) send({ type: "ready", code: S.table.code }); haptic("light"); },
     "must-recheck"() {
+      const m = S.modal;
       S.modal = null;
-      if (S.lastPlay) {
+      if (m && m.entry) m.channels.forEach((c) => send({ type: "check_task", id: c.id })); // mukofoti ham shu yerda
+      else if (S.lastPlay) {
         if (S.lastPlay.type === "join_table") joinTable(S.lastPlay.code);
         else send(S.lastPlay);
       }

@@ -34,7 +34,7 @@ const REFILL: Duration = Duration::from_secs(3_600);
 const BATCH: i64 = 200;
 
 /// Shuncha vaqt kirmagan odamgagina yoziladi, juda eskilarga tegilmaydi.
-const AWAY: i64 = 6 * 3_600;
+const AWAY: i64 = 3 * 3_600;
 const LOST: i64 = 45 * DAY as i64;
 /// Bir odamga kuniga ko'pi bilan bitta. 20 soat: kechagidan biroz ertaroq ham ketadi, soati kundan kunga surilib qolmasin.
 const AGAIN: i64 = 20 * 3_600;
@@ -244,7 +244,11 @@ impl Inviter {
             battle: matches!(battle, Ok(Some(b)) if b.closed_at.is_none() && b.ends_at > now as i64),
         };
         let fresh = self.writer.today(now);
-        let (text, play) = letter(lang, &name, turn(id, now), &facts, fresh.as_deref());
+        let few = self.bank.games_played(id).await.ok().filter(|_| own_turn(id, now)).and_then(|g| few_games(lang, g));
+        let (mut text, play) = letter(lang, &name, turn(id, now), &facts, fresh.as_deref());
+        if let Some(own) = few {
+            text = format!("🃏 {name} 🤖: {own}");
+        }
         let link = Start { online: true, ..Start::default() };
         let body = json!({
             "chat_id": id,
@@ -407,6 +411,23 @@ fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts, fresh: Option<&Tex
     (format!("🃏 {name} 🤖: {text}"), play)
 }
 
+/// Hali o'ynab ko'rmagan yoki bitta o'yindan keyin ketganga kunora o'ziga atalgan gap, orada umumiylari.
+fn own_turn(id: i64, now: u64) -> bool {
+    (id as u64 + (now + DAY_SHIFT) / DAY).is_multiple_of(2)
+}
+
+fn few_games(lang: Lang, games: i32) -> Option<&'static str> {
+    Some(match (games, lang) {
+        (0, Lang::Uz) => "Siz hali birinchi o‘yiningizni o‘ynamadingiz 🙂\n\nHech narsa yuklab olinmaydi, bir necha daqiqada tugaydi. Boshlaymizmi?",
+        (0, Lang::Ru) => "Вы ещё не сыграли свою первую партию 🙂\n\nНичего скачивать не нужно, партия займёт пару минут. Начнём?",
+        (0, Lang::En) => "You haven’t played your first game yet 🙂\n\nNothing to download, it takes just a few minutes. Shall we start?",
+        (1, Lang::Uz) => "Bitta o‘yin o‘ynab ketib qoldingiz 🙂\n\nIkkinchisi doim qiziqroq bo‘ladi. Davom etamizmi?",
+        (1, Lang::Ru) => "Вы сыграли одну партию и пропали 🙂\n\nВторая всегда интереснее. Продолжим?",
+        (1, Lang::En) => "You played one game and disappeared 🙂\n\nThe second one is always more fun. Shall we go on?",
+        _ => return None,
+    })
+}
+
 /// Xotiradagi daftar uchun: kimga qachon yozilgan.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct MemLetter {
@@ -446,6 +467,17 @@ impl Bank {
         if let Store::Memory(m) = &self.store {
             if let Some(p) = m.lock().expect("qulf").players.get_mut(&id) {
                 p.seen = unix_now() - seconds;
+            }
+        }
+    }
+
+    /// Oxirigacha o'ynagan o'yinlari soni.
+    pub async fn games_played(&self, id: i64) -> Result<i32, BankError> {
+        match &self.store {
+            Store::Memory(m) => Ok(m.lock().expect("qulf").friends.games(id)),
+            Store::Pg(pool) => {
+                let games = sqlx::query_scalar("select games from players where id = $1").bind(id);
+                Ok(games.fetch_optional(pool).await?.unwrap_or(0))
             }
         }
     }
@@ -601,5 +633,11 @@ mod tests {
             assert!((0..40).all(|d| day(d) != day(d + 1) && day(d) != day(d + 2) && day(d) != day(d + 3)));
         }
         assert_eq!((hour(0), hour(19 * 3_600)), (5, 0));
+        // Kam o'ynaganga o'z gapi kunora boradi, ko'p o'ynaganga yo'q.
+        assert_ne!(own_turn(777, 0), own_turn(777, DAY));
+        for lang in [Lang::Uz, Lang::Ru, Lang::En] {
+            assert!(few_games(lang, 0).is_some() && few_games(lang, 0) != few_games(lang, 1));
+            assert_eq!(few_games(lang, 2), None);
+        }
     }
 }

@@ -817,12 +817,21 @@ impl Telegram {
 
     /// Foydalanuvchi chatda a'zomi.
     pub async fn is_member(&self, chat_id: i64, user_id: i64) -> Result<bool, String> {
-        let v = self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await?;
-        Ok(match v.get("status").and_then(Value::as_str) {
+        Ok(self.membership(chat_id, user_id).await?.unwrap_or(false))
+    }
+
+    /// Chatga a'zomi. `None`: Telegram bu odamni botga hali «tanishtirmagan» (do'stining havolasi bilan
+    /// to'g'ri stolga kirgan, botga yozmagan va guruhda ko'rinmagan), odatda bu a'zo emasligini bildiradi.
+    pub async fn membership(&self, chat_id: i64, user_id: i64) -> Result<Option<bool>, String> {
+        let v = match self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await {
+            Err(e) if e.contains("PARTICIPANT_ID_INVALID") || e.contains("user not found") => return Ok(None),
+            answer => answer?,
+        };
+        Ok(Some(match v.get("status").and_then(Value::as_str) {
             Some("creator" | "administrator" | "member") => true,
             Some("restricted") => v.get("is_member").and_then(Value::as_bool).unwrap_or(false),
             _ => false,
-        })
+        }))
     }
 
     /// Odamning shu chatdagi holati va hozirgi ismi.

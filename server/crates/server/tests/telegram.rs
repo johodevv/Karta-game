@@ -55,6 +55,9 @@ async fn fake_telegram(calls: Calls) -> String {
             "getChatMember" => {
                 let user = body["user_id"].as_i64().unwrap();
                 let chat = body["chat_id"].as_i64().unwrap();
+                if user == -60 {
+                    return Json(json!({"ok": false, "description": "Bad Request: PARTICIPANT_ID_INVALID"}));
+                }
                 let status = match (chat, user) {
                     (-100777, 123) => "administrator",
                     (-100888, 123) => "member",
@@ -441,6 +444,19 @@ async fn channel_tasks_pay_once_for_members() {
     assert_eq!(must["type"], "must_join");
     assert_eq!(must["channels"][0]["link"], "https://t.me/kanal_test");
     assert_eq!(recv(&mut guest, "state").await["code"], "not_member");
+    // Oldin kirgan, lekin a'zo bo'lmagan odamdan ilovaga qaytishi bilan so'raladi, a'zodan yo'q.
+    let (mut back, _) = login(addr, 2).await;
+    let ask = recv(&mut back, "must_join").await;
+    assert_eq!((ask["entry"].as_bool(), ask["channels"][0]["id"].as_i64()), (Some(true), Some(id)));
+    // Do'stining havolasi bilan kirgan, bot hali tanimaydigan odamdan ham so'raladi, lekin u qamalib qolmaydi.
+    let (mut unseen, _) = login(addr, 60).await;
+    for _ in 0..3 {
+        send(&mut unseen, table.clone()).await;
+        assert_eq!(recv(&mut unseen, "must_join").await["type"], "must_join");
+        assert_eq!(recv(&mut unseen, "state").await["code"], "not_member");
+    }
+    send(&mut unseen, table.clone()).await;
+    assert_eq!(recv(&mut unseen, "state").await["type"], "state");
     send(&mut owner, table).await;
     let st = recv(&mut owner, "state").await;
     assert_eq!(st["type"], "state");
@@ -1115,7 +1131,10 @@ async fn ai_texts_are_written_fresh_with_a_safe_fallback() {
             .map(|(_, b)| b["text"].as_str().unwrap().to_string())
             .collect();
         assert!(texts.iter().all(|t| t.starts_with("🃏 Maxfiyjon501 🤖: ")), "{texts:?}");
-        assert!(texts.iter().all(|t| t.contains("Yangi gap") == works), "{texts:?}");
+        // Hali o'ynamaganlarning yarmiga bugun o'ziga atalgan gap boradi, qolganiga AI yozgani.
+        let own = |t: &&String| t.contains("birinchi o‘yiningizni");
+        assert!((6..=7).contains(&texts.iter().filter(own).count()), "{texts:?}");
+        assert!(texts.iter().filter(|t| !own(t)).all(|t| t.contains("Yangi gap") == works), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("{n}") || t.contains("viloyat")), "jang yo'q: {texts:?}");
 
         let rows = writer.keys().await.unwrap();

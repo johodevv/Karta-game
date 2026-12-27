@@ -172,9 +172,14 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     app.hub.add(&conn, &session.player.name);
     // Kanal a'zoligi oldindan tekshirib qo'yiladi: «Stol ochish» bosilganda Telegram javobi kutilmaydi.
     if let Ok(slot) = Arc::clone(&app.precheck).try_acquire_owned() {
-        let app = Arc::clone(&app);
+        let (app, conn, asks) = (Arc::clone(&app), conn.clone(), !new);
         tokio::spawn(async move {
-            let _ = missing_channels(&app, player.id).await;
+            // Oldin kirgan odam guruhda bo'lmasa qo'shilish darhol so'raladi, yangisidan esa stolga o'tirganda.
+            if let Ok((missing, _)) = missing_channels(&app, player.id).await {
+                if asks && !missing.is_empty() {
+                    conn.send(&ServerMsg::MustJoin { channels: missing, entry: true });
+                }
+            }
             drop(slot);
         });
     }
@@ -304,6 +309,9 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
 
 /// A'zolik tasdig'i shuncha vaqt eslab qolinadi; Telegram javob bermagan bo'lsa qisqaroq.
 const MEMBER_TTL: Duration = Duration::from_secs(15 * 60);
+/// Telegram tanimaydigan odamdan guruhga qo'shilish shuncha marta so'raladi.
+const UNSEEN_ASKS: u8 = 3;
+const MAX_UNSEEN: usize = 10_000;
 const UNSURE_TTL: Duration = Duration::from_secs(60);
 
 /// `id` o'yinchisining kartochkasi (`viewer` uchun).
@@ -328,30 +336,35 @@ async fn card(
 }
 
 /// Majburiy kanal va guruhlardan o'yinchi hali a'zo bo'lmaganlari. Telegram javob bermasa
-/// (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi.
-async fn missing_channels(app: &AppState, pid: i64) -> Result<Vec<crate::admin::Task>, ApiError> {
-    let Some(tg) = app.telegram.as_ref() else { return Ok(Vec::new()) };
+/// (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi. `true`: hammasida Telegram bu odamni hali
+/// tanimaydi, ya'ni a'zo emasligi taxmin.
+async fn missing_channels(app: &AppState, pid: i64) -> Result<(Vec<crate::admin::Task>, bool), ApiError> {
+    let none = || Ok((Vec::new(), false));
+    let Some(tg) = app.telegram.as_ref() else { return none() };
     let sure = |until: &std::time::Instant| *until > std::time::Instant::now();
     if app.owners.contains(&pid) || app.members.lock().expect("qulf").get(&pid).is_some_and(sure) {
-        return Ok(Vec::new());
+        return none();
     }
     let list = app.bank.required_channels().await?;
     if list.is_empty() {
-        return Ok(Vec::new());
+        return none();
     }
-    let answers = join_all(list.iter().map(|ch| tg.is_member(ch.chat_id, pid))).await;
-    let (mut missing, mut keep) = (Vec::new(), MEMBER_TTL);
+    let answers = join_all(list.iter().map(|ch| tg.membership(ch.chat_id, pid))).await;
+    let (mut missing, mut keep, mut guess) = (Vec::new(), MEMBER_TTL, true);
     for (ch, answer) in list.into_iter().zip(answers) {
         match answer {
-            Ok(true) => {}
-            Ok(false) => missing.push(crate::admin::Task {
-                id: ch.id,
-                kind: ch.kind,
-                title: ch.title,
-                link: ch.link,
-                reward: ch.reward,
-                done: false,
-            }),
+            Ok(Some(true)) => {}
+            Ok(known) => {
+                guess &= known.is_none();
+                missing.push(crate::admin::Task {
+                    id: ch.id,
+                    kind: ch.kind,
+                    title: ch.title,
+                    link: ch.link,
+                    reward: ch.reward,
+                    done: false,
+                });
+            }
             Err(e) => {
                 keep = UNSURE_TTL;
                 tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi");
@@ -363,16 +376,29 @@ async fn missing_channels(app: &AppState, pid: i64) -> Result<Vec<crate::admin::
         m.retain(|_, until| sure(until));
         m.insert(pid, std::time::Instant::now() + keep);
     }
-    Ok(missing)
+    Ok((missing, guess))
 }
 
 /// O'yinchi majburiy kanallarning hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
 async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
-    let missing = missing_channels(app, pid).await?;
+    let (missing, guess) = missing_channels(app, pid).await?;
     if missing.is_empty() {
         return Ok(());
     }
-    conn.send(&ServerMsg::MustJoin { channels: missing });
+    if guess {
+        let mut asked = app.unseen.lock().expect("qulf");
+        if asked.len() > MAX_UNSEEN {
+            asked.clear();
+        }
+        let n = asked.entry(pid).or_default();
+        // Qo'shilgan bo'lsa ham Telegram tanimayotgan bo'lishi mumkin: odam bu yerda qamalib qolmaydi.
+        if *n >= UNSEEN_ASKS {
+            tracing::info!("Telegram o'yinchini tanimadi, guruhsiz o'tkazildi");
+            return Ok(());
+        }
+        *n += 1;
+    }
+    conn.send(&ServerMsg::MustJoin { channels: missing, entry: false });
     Err(ApiError::new(ErrorCode::NotMember, "o'ynash uchun avval kanalga qo'shiling"))
 }
 
@@ -985,6 +1011,10 @@ async fn handle(
         }
         ClientMsg::Ready { code } => {
             let tx = table(joined, &code)?;
+            // «Yana o'ynash»: bitta stolda uzoq o'ynagan odam ham tekshiriladi.
+            if app.registry.stage(&code) == Some(crate::protocol::Stage::Finished) {
+                must_join(app, pid, conn).await?;
+            }
             tx.send(TableCmd::Ready { conn_id: conn.id, player_id: pid }).await.map_err(|_| closed())
         }
         ClientMsg::AllowAi { practice: true, .. } => Ok(()),

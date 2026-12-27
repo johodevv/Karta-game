@@ -512,8 +512,11 @@ pub enum ServerMsg {
     },
     /// O'ynash uchun avval shu kanal yoki guruhlarga qo'shilish kerak.
     /// Keyin `not_member` xatosi keladi.
+    /// `entry`: ilovaga kirishda so'raldi (o'ynab yurgan, lekin guruhda yo'q odam), xato kelmaydi.
     MustJoin {
         channels: Vec<Task>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        entry: bool,
     },
     Admin {
         role: Role,

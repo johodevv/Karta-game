@@ -1345,6 +1345,7 @@ async fn postgres_ai_letters() {
     };
     let day = DAY as f64;
     let a = fresh(&bank, &mut ids).await;
+    assert_eq!(bank.games_played(a).await.unwrap(), 0);
     assert!(!bank.ai_letter_claim(a).await.unwrap(), "hozirgina kirgan");
     set(a, day, None, 0).await;
     assert!(bank.ai_letter_list(100_000).await.unwrap().iter().any(|p| p.0 == a));

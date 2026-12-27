@@ -48,6 +48,8 @@ pub struct AppState {
     /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (qachongacha hisobga olinadi):
     /// Telegram'dan har safar so'ralmaydi.
     pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
+    /// Bot hali tanimaydigan odamga guruhga qo'shilish necha marta so'ralgani.
+    pub unseen: std::sync::Mutex<HashMap<i64, u8>>,
     /// Kirishda a'zolikni oldindan tekshirish: bir vaqtda shuncha odam uchun.
     pub precheck: Arc<tokio::sync::Semaphore>,
     pub groups: Groups,
@@ -86,6 +88,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         web: config.static_dir.as_deref().and_then(web_version),
         web_app_js: Default::default(),
         members: Default::default(),
+        unseen: Default::default(),
         precheck: Arc::new(tokio::sync::Semaphore::new(4)),
         groups: Default::default(),
     })
