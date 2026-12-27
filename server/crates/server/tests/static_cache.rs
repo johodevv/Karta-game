@@ -41,6 +41,7 @@ async fn versioned_files_are_cached_long_pages_are_revalidated() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: None,
     };
     let router = app::router(app::state(&config), &config);
@@ -72,6 +73,7 @@ async fn telegram_script_is_served_from_our_own_copy() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: None,
     };
     let state = app::state(&config);

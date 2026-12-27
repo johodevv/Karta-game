@@ -21,6 +21,7 @@ pub mod progress;
 pub mod protocol;
 pub mod quests;
 pub mod registry;
+pub mod relay;
 pub mod skill;
 pub mod social;
 pub mod sources;

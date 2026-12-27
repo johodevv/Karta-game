@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::auth::AuthConfig;
+use crate::relay::RelayConfig;
 use crate::table::Timing;
 use crate::telegram::TelegramConfig;
 
@@ -22,6 +23,8 @@ pub struct Config {
     pub admin_ids: Vec<i64>,
     /// Xabar yozadigan AI manzili. Bo'sh bo'lsa Google; testda soxta server.
     pub ai_api: Option<String>,
+    /// Ovozli stol vositachisi. Kalit bo'lmasa ovoz faqat to'g'ridan-to'g'ri ulanadi.
+    pub relay: Option<RelayConfig>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -75,6 +78,10 @@ impl Config {
             admin_ids,
             telegram,
             ai_api: var("GEMINI_API"),
+            relay: match (var("TURN_KEY_ID"), var("TURN_KEY_SECRET")) {
+                (Some(key), Some(secret)) => Some(RelayConfig { key, secret, api: var("TURN_API") }),
+                _ => None,
+            },
             auth: AuthConfig {
                 bot_token: var("BOT_TOKEN"),
                 dev_login: var("DEV_LOGIN").as_deref() == Some("1"),

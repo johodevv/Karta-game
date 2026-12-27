@@ -514,6 +514,11 @@ async fn handle(
             if left_s > 0 {
                 conn.send(&ServerMsg::VoiceBan { left_s });
             }
+            // Vositachiga ruxsat faqat ovozli stolda o'tirganga beriladi.
+            let voiced = on && app.registry.summary(&code).is_some_and(|s| s.settings.voice);
+            if let Some(servers) = app.relay.as_ref().filter(|_| voiced).and_then(|r| r.servers()) {
+                conn.send(&ServerMsg::VoiceIce { servers });
+            }
             let _ = tx.send(TableCmd::Voice { conn_id: conn.id, player_id: pid, on, mic: mic && left_s == 0 }).await;
             Ok(())
         }
@@ -526,10 +531,12 @@ async fn handle(
             }
             Ok(())
         }
-        ClientMsg::VoiceNote { code, what, on } => {
+        ClientMsg::VoiceNote { code, what, on, ways } => {
             if joined.contains_key(&code) {
                 let on: String = on.chars().filter(char::is_ascii_alphanumeric).take(16).collect();
-                tracing::info!(table = %code, ?what, on, "ovozli stol");
+                let known = |c: &char| c.is_ascii_alphanumeric() || " ,>".contains(*c);
+                let ways: String = ways.chars().filter(known).take(60).collect();
+                tracing::info!(table = %code, ?what, on, ways, "ovozli stol");
             }
             Ok(())
         }

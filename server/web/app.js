@@ -641,6 +641,7 @@
       case "tour_soon": onTourSoon(m); break;
       case "state": onState(m.table); break;
       case "voice": if (V) V.list(m); break;
+      case "voice_ice": if (V) V.servers(m.servers); break;
       case "voice_signal": if (V) V.signal(m); break;
       case "voice_ban": if (V) V.silenced(); S.voiceBan = Date.now() + m.left_s * 1000; toast(t("vo_ban", { h: Math.max(1, Math.ceil(m.left_s / 3600)) }), true); break;
       case "voice_reported": toast(t("vo_reported")); break;
@@ -857,7 +858,7 @@
     send: (msg) => { if (S.live && S.conn === "open") send(msg); },
     change: () => { if (S.table) render(); },
     talk(seat, on) { document.querySelectorAll(`[data-seat="${seat}"] .ava, [data-key="w${seat}"] .ava`).forEach((el) => el.classList.toggle("talk", on)); },
-    note: (what) => { if (S.table && S.live && S.conn === "open") send({ type: "voice_note", code: S.table.code, what, on: (tg && tg.platform) || "web" }); },
+    note: (what, ways = "") => { if (S.table && S.live && S.conn === "open") send({ type: "voice_note", code: S.table.code, what, ways, on: (tg && tg.platform) || "web" }); },
   });
   // Stol o'zgargan zahoti: ovozli stolda eshituvchi bo'lib kiriladi, boshqasidan chiqiladi.
   function syncVoice() {
@@ -865,7 +866,7 @@
     const tbl = S.table;
     if (!tbl || !tbl.voice || tbl.you == null || store.get("voiceOff")) { V.leave(); return; }
     if (S.conn !== "open" || !S.live) return;
-    V.enter(tbl.code, tbl.you);
+    V.enter(tbl.code, tbl.you, tbl.mode === "public");
     V.seats(tbl.seats);
     if (S.voiceTold !== tbl.code && tbl.seats.filter(Boolean).length > 1) { S.voiceTold = tbl.code; toast(t("vo_hint")); }
   }

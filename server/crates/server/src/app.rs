@@ -20,6 +20,7 @@ use crate::group::{change, tell_hidden, wants_call, Groups};
 use crate::grouptable::{added, wants_table};
 use crate::hub::Hub;
 use crate::registry::Registry;
+use crate::relay::Relay;
 use crate::social::Social;
 use crate::telegram::{
     ad_visit, greets, same_secret, service_message, wants_battle, wants_start, wants_top, Telegram, Update,
@@ -53,6 +54,8 @@ pub struct AppState {
     /// Kirishda a'zolikni oldindan tekshirish: bir vaqtda shuncha odam uchun.
     pub precheck: Arc<tokio::sync::Semaphore>,
     pub groups: Groups,
+    /// Ovozli stol vositachisi.
+    pub relay: Option<Arc<Relay>>,
 }
 
 /// Xotiradagi tanga daftari bilan (sinov va mahalliy ishga tushirish).
@@ -91,6 +94,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         unseen: Default::default(),
         precheck: Arc::new(tokio::sync::Semaphore::new(4)),
         groups: Default::default(),
+        relay: config.relay.clone().map(Relay::start),
     })
 }
 

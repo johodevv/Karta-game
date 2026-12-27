@@ -344,6 +344,9 @@ pub enum ClientMsg {
         /// `android`, `ios` va hokazo.
         #[serde(default)]
         on: String,
+        /// Qanday yo'llar topilgani (`host`, `srflx`, `relay`): ulanmasa sababi shundan bilinadi.
+        #[serde(default)]
+        ways: String,
     },
     /// Kutish xonasida yolg'iz odam stolini ovozli yoki oddiy stolga aylantiradi.
     VoiceTable {
@@ -611,6 +614,10 @@ pub enum ServerMsg {
         code: String,
         me: u64,
         peers: Vec<VoicePeer>,
+    },
+    /// Ulanish manzillari (vositachi bilan). Suhbatdoshlar ro'yxatidan oldin keladi.
+    VoiceIce {
+        servers: Vec<crate::relay::IceServer>,
     },
     VoiceSignal {
         code: String,

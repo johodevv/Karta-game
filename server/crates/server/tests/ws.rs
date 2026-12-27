@@ -15,6 +15,7 @@ use kartaxona_server::auth::AuthConfig;
 use kartaxona_server::bank::Bank;
 use kartaxona_server::config::Config;
 use kartaxona_server::handover::hand_over;
+use kartaxona_server::relay::RelayConfig;
 use kartaxona_server::social::Finished;
 use kartaxona_server::table::Timing;
 use serde_json::{json, Value};
@@ -39,6 +40,15 @@ async fn start_copy(turn_timeout: Duration, bank: Bank) -> (SocketAddr, Arc<AppS
 
 /// `ai_wait`: bo'sh stolga AI qancha vaqtdan keyin kiradi.
 async fn start_ai(turn_timeout: Duration, bank: Bank, ai_wait: Duration) -> (SocketAddr, Arc<AppState>) {
+    start_relay(turn_timeout, bank, ai_wait, None).await
+}
+
+async fn start_relay(
+    turn_timeout: Duration,
+    bank: Bank,
+    ai_wait: Duration,
+    relay: Option<RelayConfig>,
+) -> (SocketAddr, Arc<AppState>) {
     let config = Config {
         addr: "127.0.0.1:0".parse().unwrap(),
         auth: AuthConfig { bot_token: None, dev_login: true, max_age_secs: 60 },
@@ -63,6 +73,7 @@ async fn start_ai(turn_timeout: Duration, bank: Bank, ai_wait: Duration) -> (Soc
         max_tables: 10,
         admin_ids: vec![-1],
         ai_api: None,
+        relay,
         telegram: None,
     };
     let state = app::state_with_bank(&config, bank);
@@ -2086,4 +2097,48 @@ async fn voice_table_connects_people_and_silences_the_rude() {
     // Aloqasi uzilgan odam suhbatdan ham chiqadi.
     drop(ws.pop());
     recv_until(&mut ws[1], "uch kishi", |v| is_voice(v) && v["peers"].as_array().unwrap().len() == 3).await;
+}
+
+/// Vositachi ruxsati Cloudflare'dan olinadi va faqat ovozli stoldagi suhbatga kirganga, suhbatdoshlar
+/// ro'yxatidan oldin beriladi. Kalitning o'zi hech qachon chiqmaydi.
+#[tokio::test]
+async fn voice_table_gets_a_relay() {
+    use axum::{http::HeaderMap, routing::post, Json, Router};
+    let answer = |h: HeaderMap, Json(b): Json<Value>| async move {
+        assert_eq!((h["authorization"].to_str().unwrap(), b["ttl"].as_i64()), ("Bearer sir", Some(86_400)));
+        let turn = json!({"urls": ["turn:t:3478?transport=udp", "turn:t:53?transport=udp"], "username": "u", "credential": "c"});
+        (axum::http::StatusCode::CREATED, Json(json!({"iceServers": [{"urls": ["stun:t:3478"]}, turn]})))
+    };
+    let fake = Router::new().route("/v1/turn/keys/raqam/credentials/generate-ice-servers", post(answer));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, fake).await.unwrap() });
+    let relay = RelayConfig { key: "raqam".into(), secret: "sir".into(), api: Some(api) };
+    let (addr, app) = start_relay(Duration::from_secs(60), Bank::memory(), Duration::from_secs(30), Some(relay)).await;
+    for _ in 0..100 {
+        if app.relay.as_ref().unwrap().servers().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut ali = login(addr, 1, "Ali").await;
+    for voice in [false, true] {
+        let table = json!({"type": "create_table", "game": "durak", "players": 2, "mode": "friends", "stake": 100, "voice": voice});
+        send(&mut ali, table).await;
+        let t =
+            recv_until(&mut ali, "stol", |v| is_state(v) && v["table"]["voice"].as_bool().unwrap_or(false) == voice)
+                .await;
+        let code = t["table"]["code"].clone();
+        send(&mut ali, json!({"type": "voice", "code": code, "on": true, "mic": false})).await;
+        send(&mut ali, json!({"type": "wallet"})).await;
+        let is = |t: &'static str| move |v: &Value| v["type"] == t;
+        let v = recv_until(&mut ali, "javob", |v| ["voice_ice", "wallet"].contains(&v["type"].as_str().unwrap())).await;
+        if !voice {
+            assert_eq!(v["type"], "wallet", "oddiy stolda vositachi berilmaydi");
+            continue;
+        }
+        let turn = json!({"urls": ["turn:t:3478?transport=udp"], "username": "u", "credential": "c"});
+        assert_eq!(v, json!({"type": "voice_ice", "servers": [{"urls": ["stun:t:3478"]}, turn]}));
+        recv_until(&mut ali, "suhbat", is("voice")).await;
+    }
 }

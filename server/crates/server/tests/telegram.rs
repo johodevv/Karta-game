@@ -122,6 +122,7 @@ async fn setup_webhook_and_start_reply() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -324,6 +325,7 @@ async fn webhook_is_off_without_token() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: None,
     };
     let router = app::router(app::state(&config), &config);
@@ -383,6 +385,7 @@ async fn channel_tasks_pay_once_for_members() {
         max_tables: 10,
         admin_ids: vec![-1],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -504,6 +507,7 @@ async fn friends_get_messages_from_the_bot() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -601,6 +605,7 @@ async fn regions_battle_in_the_bot() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -774,6 +779,7 @@ async fn ad_links_show_where_people_come_from() {
         max_tables: 10,
         admin_ids: vec![-1],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -862,6 +868,7 @@ async fn slow_telegram_does_not_hold_players() {
         max_tables: 10,
         admin_ids: vec![-1],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -948,6 +955,7 @@ async fn call_everyone_in_the_group() {
         max_tables: 10,
         admin_ids: vec![900],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -1093,6 +1101,7 @@ async fn ai_texts_are_written_fresh_with_a_safe_fallback() {
             max_tables: 10,
             admin_ids: vec![],
             ai_api: Some(base),
+            relay: None,
             telegram: Some(TelegramConfig {
                 token: "123:TEST".into(),
                 public_url: "https://kartaxona.example".into(),
@@ -1169,6 +1178,7 @@ async fn ai_writes_once_and_can_be_silenced() {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -1228,6 +1238,7 @@ fn tg_config(api: String, timing: Timing) -> Config {
         max_tables: 10,
         admin_ids: vec![],
         ai_api: None,
+        relay: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),

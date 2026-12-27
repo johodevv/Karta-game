@@ -8,7 +8,11 @@
   "use strict";
   const RTC = window.RTCPeerConnection;
   const media = navigator.mediaDevices;
-  const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+  // Vositachi (TURN) manzilini server suhbatga kirishda beradi: mobil internetda telefonlar bir-birini
+  // to'g'ridan-to'g'ri topa olmaydi.
+  let ice = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }], relay = false, shy = false;
+  // Begona odam bilan (ochiq stol) faqat vositachi orqali: telefonlar bir-birining IP manzilini ko'rmaydi.
+  const conf = () => ({ iceServers: ice, iceTransportPolicy: shy && relay ? "relay" : "all" });
   const WAIT = 15000; // shuncha vaqtda ulanmasa yo'l yopiq deb hisoblanadi
   const REST = 60000; // mikrofon shuncha o'chiq tursa telefondan butunlay qo'yib yuboriladi
   const canTalk = !!(RTC && media && media.getUserMedia);
@@ -36,17 +40,19 @@
     p.audio.srcObject = null;
   }
   function add(id, seat) {
-    const pc = new RTC({ iceServers: ICE });
-    const p = { id, pc, seat, mic: false, live: false, failed: false, tries: 0, out: [], inn: [], job: Promise.resolve(), audio: new Audio() };
+    const pc = new RTC(conf());
+    const p = { id, pc, seat, mic: false, live: false, failed: false, tries: 0, out: [], inn: [], ways: [new Set(), new Set()], err: 0, job: Promise.resolve(), audio: new Audio() };
     p.audio.autoplay = true;
     p.audio.setAttribute("playsinline", "");
     peers.set(id, p);
     // Manzillar bittalab emas, to'plab yuboriladi.
     pc.onicecandidate = (e) => {
-      if (!e.candidate) return;
+      if (!e.candidate || !e.candidate.candidate) return;
+      p.ways[0].add(kind(e.candidate));
       p.out.push(e.candidate.toJSON());
       if (!p.flush) p.flush = setTimeout(() => { p.flush = 0; tell(p, { c: p.out.splice(0) }); }, 200);
     };
+    pc.onicecandidateerror = (e) => { p.err = e.errorCode; };
     pc.ontrack = (e) => {
       p.audio.srcObject = new MediaStream([e.track]);
       hear(p);
@@ -57,13 +63,27 @@
       if (st === "connected") {
         clearTimeout(p.late);
         p.tries = 0;
-        if (!p.live) { p.live = true; io.note("connected"); }
+        if (!p.live) { p.live = true; path(p).then((w) => io.note("connected", w)); }
         p.failed = false;
         io.change();
       } else if (st === "failed") again(p);
     };
     waitFor(p);
     return p;
+  }
+  // Yo'l turi: host (bitta tarmoq), srflx (to'g'ridan-to'g'ri), relay (vositachi).
+  const kind = (c) => (/ typ (\w+)/.exec(c.candidate || "") || [])[1] || "";
+  async function path(p) {
+    try {
+      const st = await p.pc.getStats();
+      let w = "";
+      st.forEach((x) => {
+        if (x.type !== "transport" || !x.selectedCandidatePairId) return;
+        const c = st.get(x.selectedCandidatePairId);
+        w = `${st.get(c.localCandidateId).candidateType}>${st.get(c.remoteCandidateId).candidateType}`;
+      });
+      return w;
+    } catch { return ""; }
   }
   const tell = (p, data) => { if (peers.get(p.id) === p) io.send({ type: "voice_signal", code, to: p.id, data: JSON.stringify(data) }); };
   function waitFor(p) {
@@ -75,7 +95,7 @@
     if (peers.get(p.id) !== p) return;
     clearTimeout(p.late);
     if (++p.tries > 2) {
-      if (!p.failed) { p.failed = true; p.live = false; io.note("failed"); io.change(); }
+      if (!p.failed) { p.failed = true; p.live = false; io.note("failed", `${[...p.ways[0]]}>${[...p.ways[1]]}${p.err ? " e" + p.err : ""}`); io.change(); }
       return;
     }
     if (me > p.id) offer(p, true);
@@ -108,6 +128,7 @@
         for (const c of p.inn.splice(0)) await pc.addIceCandidate(c).catch(oops);
       }
       for (const c of x.c || []) {
+        p.ways[1].add(kind(c));
         if (pc.remoteDescription) await pc.addIceCandidate(c).catch(oops); else p.inn.push(c);
       }
     }).catch(oops);
@@ -227,8 +248,9 @@
     canTalk,
     init(x) { io = x; },
     // Shu stol suhbatida bo'lish. Takror chaqirilsa hech narsa qilmaydi.
-    enter(c, seat) {
+    enter(c, seat, open) {
       mySeat = seat;
+      shy = !!open;
       if (!RTC || (entered && code === c)) return;
       if (code !== c) this.leave();
       code = c;
@@ -249,6 +271,11 @@
     },
     // Aloqa uzilib qayta ulandi: server oldingi ulanishni unutgan, stol holati kelishi bilan qayta kiriladi.
     lost() { entered = false; },
+    servers(list) {
+      ice = list;
+      relay = list.some((x) => x.credential);
+      peers.forEach((p) => { try { p.pc.setConfiguration(conf()); } catch (e) { oops(e); } });
+    },
     list,
     signal,
     toggle,
@@ -262,6 +289,6 @@
     hushed: (seat) => hushed.has(seat),
     talks(seat) { if (seat === mySeat) return !!level.on; const p = this.at(seat); return !!p && !!p.talking; },
     at(seat) { for (const p of peers.values()) if (p.seat === seat) return p; return null; },
-    debug: () => ({ code, me, entered, mic, peers: [...peers.values()].map((p) => ({ id: p.id, seat: p.seat, mic: p.mic, live: p.live, failed: p.failed, state: p.pc.connectionState, muted: p.audio.muted, talking: !!p.talking, way: p.way && p.way.currentDirection })) }),
+    debug: () => ({ code, me, entered, mic, peers: [...peers.values()].map((p) => ({ id: p.id, seat: p.seat, mic: p.mic, live: p.live, ways: p.ways.map((w) => [...w]), failed: p.failed, state: p.pc.connectionState, muted: p.audio.muted, talking: !!p.talking, way: p.way && p.way.currentDirection })) }),
   };
 })();
