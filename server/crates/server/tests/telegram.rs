@@ -79,6 +79,11 @@ async fn fake_telegram(calls: Calls) -> String {
                 {"status": "administrator", "user": {"id": 123, "is_bot": true, "first_name": "Bot"}},
             ]),
             "sendMessage" => json!({"message_id": 1000 + calls.lock().unwrap().len()}),
+            "sendPhoto" if body["caption"].as_str().is_some_and(|c| c.contains("Rasmsiz")) => {
+                return Json(json!({"ok": false, "description": "Bad Request: failed to get HTTP URL content"}));
+            }
+            "sendPhoto" => json!({"message_id": 1000 + calls.lock().unwrap().len(),
+                "photo": [{"file_id": "kichik"}, {"file_id": "katta"}]}),
             _ => json!(true),
         };
         Json(json!({"ok": true, "result": result}))
@@ -1053,7 +1058,7 @@ fn tg_config(api: String, timing: Timing) -> Config {
     }
 }
 
-/// Odam ochgan stol guruhga bitta xabar bo'lib chiqadi, o'yin boshlansa o'zgaradi, yopilsa o'chadi.
+/// Odam ochgan stol guruhga bitta taklif bo'lib chiqadi; stol to'lsa yoki yopilsa o'chadi.
 #[tokio::test]
 async fn open_tables_are_announced_in_the_group() {
     let calls: Calls = Arc::default();
@@ -1102,29 +1107,47 @@ async fn open_tables_are_announced_in_the_group() {
     assert!(crier.tend(&ali, false, now).await.is_empty(), "admin o'chirgan");
     assert!(sent("sendMessage").is_empty());
     assert!(crier.tend(&ali, true, Duration::from_secs(60)).await.is_empty(), "endi ochildi");
-    assert_eq!(sent("sendMessage").len(), 1, "guruhga stol ochilishi bilan");
+    assert_eq!(sent("sendPhoto").len(), 1, "guruhga stol ochilishi bilan");
     for _ in 0..3 {
         assert_eq!(crier.tend(&ali, true, now).await.len(), 1);
     }
-    let posts = sent("sendMessage");
+    let posts = sent("sendPhoto");
     assert_eq!(posts.len(), 1, "bitta stolga bitta xabar");
     assert_eq!(posts[0]["chat_id"], -100999);
-    let text = posts[0]["text"].as_str().unwrap();
-    assert!(text.contains("Ali reklama stol ochdi") && text.contains("Durak · 2 kishi"), "{text}");
+    assert_eq!(posts[0]["photo"], "https://kartaxona.example/assets/share/invite.jpg?v=1");
+    let text = posts[0]["caption"].as_str().unwrap();
+    assert!(text.starts_with("🃏 Durak · o‘yinga taklif\n\n🃏 Ali reklama sizni Durak stoliga"), "{text}");
+    assert!(text.contains("Tikish: 1 000 · Bank: 2 000 tanga") && text.contains("Stol kodi: AB23CD"), "{text}");
+    assert_eq!(posts[0]["caption_entities"][0], json!({"type": "bold", "offset": 0, "length": 25}));
     let button = &posts[0]["reply_markup"]["inline_keyboard"][0][0];
     assert_eq!(button["url"], "https://t.me/KartaXonaTestBot/play?startapp=join_AB23CD");
 
-    // O'yin boshlandi: xabar o'zgaradi. O'sha odam darhol yana ochsa guruh to'lib ketmaydi.
+    // Stol to'ldi: xabar darhol o'chadi. O'sha odam shu zahoti yana ochsa guruh to'lib ketmaydi.
+    let mut full = table("AB23CD", 1, Stage::Waiting);
+    full.1.seated = 2;
+    assert!(crier.tend(&HashMap::from([full]), true, now).await.is_empty());
+    assert_eq!(sent("deleteMessage")[0]["chat_id"], -100999);
     let next = HashMap::from([table("AB23CD", 1, Stage::Playing), table("EF23GH", 1, Stage::Waiting)]);
     assert_eq!(crier.tend(&next, true, now).await.len(), 1);
-    assert!(sent("editMessageText")[0]["text"].as_str().unwrap().contains("o‘yin boshlandi"));
-    assert_eq!((sent("sendMessage").len(), sent("deleteMessage").len()), (1, 0));
+    assert_eq!((sent("sendPhoto").len(), sent("deleteMessage").len()), (1, 1));
 
-    // Boshqa odamning stoli: yangi e'lon chiqadi, eskisi o'chadi; stol yopilsa e'lon ham o'chadi.
+    // Boshqa odamning stoli: yangi e'lon chiqadi; stol yopilsa u ham o'chadi.
     crier.tend(&HashMap::from([table("JK23LM", 2, Stage::Waiting)]), true, now).await;
-    assert_eq!((sent("sendMessage").len(), sent("deleteMessage").len()), (2, 1));
+    assert_eq!(sent("sendPhoto").len(), 2);
+    assert_eq!(sent("sendPhoto")[1]["photo"], "katta", "rasm qayta yuklanmaydi");
     crier.tend(&HashMap::new(), true, now).await;
     assert_eq!(sent("deleteMessage").len(), 2);
+
+    // Telegram rasmni ololmasa taklif rasmsiz ketadi, o'yin boshlansa (AI kelsa ham) o'chadi.
+    let (code, mut t) = table("NP23QR", 3, Stage::Waiting);
+    t.host = "Rasmsiz".into();
+    crier.tend(&HashMap::from([(code.clone(), t.clone())]), true, now).await;
+    let plain = sent("sendMessage");
+    assert_eq!((plain.len(), plain[0]["photo"].is_null()), (1, true));
+    assert!(plain[0]["text"].as_str().unwrap().contains("Rasmsiz sizni Durak"));
+    t.stage = Stage::Playing;
+    crier.tend(&HashMap::from([(code, t)]), true, now).await;
+    assert_eq!(sent("deleteMessage").len(), 3);
 }
 
 /// «Boshlash» bosilgach chiqib ketganlarga yoziladi; hech kim kelmasa g'olib ham yo'q, badallar qaytadi.

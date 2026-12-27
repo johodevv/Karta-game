@@ -661,7 +661,7 @@ const WITH_PHOTO: Duration = Duration::from_millis(3200);
 const PLAIN: Duration = Duration::from_millis(1500);
 
 /// So'rov nega bajarilmadi.
-enum Fail {
+pub(crate) enum Fail {
     /// Telegram'ga yetib ham bormadi.
     Unsent(String),
     /// Yuborildi, javob kelmadi: bajarilgan-bajarilmagani noma'lum.
@@ -671,7 +671,7 @@ enum Fail {
 }
 
 impl Fail {
-    fn text(self) -> String {
+    pub(crate) fn text(self) -> String {
         let (Fail::Unsent(s) | Fail::Silent(s) | Fail::Refused(s)) = self;
         s
     }
@@ -777,11 +777,15 @@ impl Telegram {
 
     /// Xabar yuborish va sozlash. Faqat Telegram'ga yetib bormagan so'rov takrorlanadi: xabar ikki marta ketmaydi.
     pub(crate) async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
-        match self.request(&self.http, method, &body, PATIENCE).await {
-            Err(Fail::Unsent(_)) => self.request(&self.fresh, method, &body, PATIENCE).await,
+        self.try_call(method, &body).await.map_err(Fail::text)
+    }
+
+    /// `call`, lekin nega bajarilmagani ham bilinadi.
+    pub(crate) async fn try_call(&self, method: &str, body: &Value) -> Result<Value, Fail> {
+        match self.request(&self.http, method, body, PATIENCE).await {
+            Err(Fail::Unsent(_)) => self.request(&self.fresh, method, body, PATIENCE).await,
             done => done,
         }
-        .map_err(Fail::text)
     }
 
     /// Odam javobini kutib turgan savol (hech narsani o'zgartirmaydi, takrorlash bezarar).
@@ -1066,9 +1070,7 @@ impl Telegram {
         let stamp =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let id = format!("{}_{stamp}", invite.link.payload().unwrap_or_default());
-        let photo = invite
-            .pic
-            .map(|p| format!("{}/assets/share/{p}.jpg?v={SHARE_ART}", self.config.public_url.trim_end_matches('/')));
+        let photo = invite.pic.map(|p| self.share_pic(p));
         const METHOD: &str = "savePreparedInlineMessage";
         let mut sent = None;
         if let Some(photo) = &photo {
@@ -1086,6 +1088,11 @@ impl Telegram {
             }
         };
         result.get("id").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "javobda id yo'q".to_string())
+    }
+
+    /// Ulashish rasmining manzili.
+    pub(crate) fn share_pic(&self, pic: &str) -> String {
+        format!("{}/assets/share/{pic}.jpg?v={SHARE_ART}", self.config.public_url.trim_end_matches('/'))
     }
 
     /// `t.me` havolasi: Mini App qisqa nomi bo'lsa ilova darhol ochiladi, bo'lmasa bot chati.

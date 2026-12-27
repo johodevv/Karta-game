@@ -1,8 +1,7 @@
-//! Odam stol ochishi bilan KartaXona guruhiga e'lon: kim, qaysi o'yin, qancha tikish va
-//! «Stolga kirish» tugmasi. Faqat hammaga ochiq stollar; do'stlar uchun yopiq stol hech qachon aytilmaydi.
+//! Odam stol ochishi bilan KartaXona guruhiga do'stlarga boradigan rasmli taklif: kim, qaysi o'yin, tikish va
+//! «Stolga o'tirish» tugmasi. Faqat do'stlar uchun ochilgan stol aytilmaydi, qolganlarining hammasi aytiladi.
 //!
-//! Guruh to'lib ketmasin: har stolga bitta xabar, o'yin boshlansa xabarning o'zi o'zgaradi (oldingisi
-//! o'chiriladi), stol yopilsa xabar o'chiriladi. Tunda ovozsiz.
+//! Guruh to'lib ketmasin: har stolga bitta xabar, stol to'lsa yoki yopilsa o'chiriladi. Tunda ovozsiz.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,7 +14,7 @@ use crate::bank::{unix_secs, Bank, DAY, DAY_SHIFT};
 use crate::friends::Start;
 use crate::group::Groups;
 use crate::protocol::{GameKind, Stage, TableSummary};
-use crate::telegram::{plain_name, thousands, Telegram};
+use crate::telegram::{plain_name, thousands, Fail, Telegram};
 
 /// Guruhga stol ochilishi bilan aytiladi; ilovadagilarga esa shuncha kutib ham hech kim kirmasa.
 pub const SETTLE: Duration = Duration::from_secs(5);
@@ -34,15 +33,14 @@ struct Post {
     /// Guruhdagi xabar raqami; hali yuborilmagan bo'lsa `None`.
     id: Option<i64>,
     tried: bool,
-    host: String,
 }
 
 #[derive(Default)]
 struct Board {
     posts: HashMap<String, Post>,
     hosts: HashMap<i64, Instant>,
-    /// O'yini boshlangan oxirgi e'lon: keyingisi chiqqanda o'chiriladi.
-    done: Option<(i64, i64)>,
+    /// Taklif rasmining Telegram'dagi raqami.
+    photo: Option<String>,
 }
 
 pub struct Crier {
@@ -63,16 +61,25 @@ fn host_name(t: &TableSummary) -> String {
     Some(plain_name(&t.host, 24)).filter(|n| !n.is_empty()).unwrap_or_else(|| "O‘yinchi".into())
 }
 
-fn open_text(t: &TableSummary) -> String {
+/// Do'stga yuboriladigan taklifning o'zi (`invite_text`, i18n.js); guruhga bot yozgani uchun ism ham aytiladi.
+fn invite(t: &TableSummary) -> (String, String) {
     let s = &t.settings;
-    let teams = if s.teams { ", juft-juft" } else { "" };
-    format!(
-        "🃏 {} stol ochdi, raqib kutyapti! Kim o‘ynaydi?\n\n{} · {} kishi{teams}\n🪙 Tikish: {} tanga",
+    let game = game_name(s.game);
+    let stake = i64::from(s.stake);
+    let hook = match s.game {
+        GameKind::Bura => "🔥 Molodka, Moskva, Bura — kim kuchli, stolda bilinadi!",
+        GameKind::Durak => "🔥 Kim durak bo‘lib qoladi? Kel, sinab ko‘ramiz!",
+    };
+    let text = format!(
+        "🃏 {} sizni {game} stoliga taklif qilyapti!\n💰 Tikish: {} · Bank: {} tanga\n\
+         🪑 Bo‘sh joy: {} ta — tezroq kel!\n{hook}\n🔑 Stol kodi: {}\n\n👇 Bos va stolga o‘tir:",
         host_name(t),
-        game_name(s.game),
-        s.players,
-        thousands(i64::from(s.stake)),
-    )
+        thousands(stake),
+        thousands(stake * s.players as i64),
+        s.players.saturating_sub(t.seated).max(1),
+        t.code,
+    );
+    (format!("🃏 {game} · o‘yinga taklif"), text)
 }
 
 impl Crier {
@@ -84,8 +91,8 @@ impl Crier {
     pub async fn tend(&self, tables: &HashMap<String, TableSummary>, on: bool, settle: Duration) -> Vec<TableSummary> {
         let mut board = self.board.lock().await;
         let now = Instant::now();
-        for (code, t) in tables.iter().filter(|(_, t)| t.open()) {
-            let new = || Post { since: now, seen: now, chat: 0, id: None, tried: false, host: host_name(t) };
+        for code in tables.iter().filter(|(_, t)| t.open()).map(|(code, _)| code) {
+            let new = || Post { since: now, seen: now, chat: 0, id: None, tried: false };
             board.posts.entry(code.clone()).or_insert_with(new).seen = now;
         }
         self.retire(&mut board, tables).await;
@@ -110,59 +117,61 @@ impl Crier {
         let (Some(bot), Some(chat)) = (tg.username(), self.groups.home(&self.bank).await) else { return };
         let hour = (unix_secs() + DAY_SHIFT) % DAY / 3_600;
         let link = Start { join: Some(t.code.clone()), ..Start::default() };
-        let body = json!({
+        let (title, text) = invite(t);
+        let message = format!("{title}\n\n{text}");
+        let bold = json!([{"type": "bold", "offset": 0, "length": title.encode_utf16().count()}]);
+        let mut body = json!({
             "chat_id": chat,
-            "text": open_text(t),
-            "link_preview_options": {"is_disabled": true},
+            "photo": board.photo.clone().unwrap_or_else(|| tg.share_pic("invite")),
+            "caption": message,
+            "caption_entities": bold,
             "disable_notification": !LOUD.contains(&hour),
-            "reply_markup": {"inline_keyboard": [[{"text": "🃏 Stolga kirish", "url": tg.link_url(&bot, &link)}]]},
+            "reply_markup": {"inline_keyboard": [[{"text": "🃏 Stolga o‘tirish", "url": tg.link_url(&bot, &link)}]]},
         });
         // Javob kelmasa ham qayta yuborilmaydi: guruhga ikki marta chiqib qolishi mumkin.
         let p = board.posts.get_mut(&t.code).expect("bor");
         p.tried = true;
-        match tg.call("sendMessage", body).await {
+        let mut sent = tg.try_call("sendPhoto", &body).await;
+        if let Err(Fail::Refused(e)) = &sent {
+            // Telegram rasmni ololmadi: o'sha taklif rasmsiz ketadi.
+            tracing::warn!(error = %e, "rasmli e'lon chiqmadi, oddiysi yuboriladi");
+            board.photo = None;
+            let o = body.as_object_mut().expect("obyekt");
+            for k in ["photo", "caption", "caption_entities"] {
+                o.remove(k);
+            }
+            o.insert("text".into(), json!(message));
+            o.insert("entities".into(), bold);
+            o.insert("link_preview_options".into(), json!({"is_disabled": true}));
+            sent = tg.try_call("sendMessage", &body).await;
+        }
+        match sent {
             Ok(m) => {
                 p.chat = chat;
                 p.id = m.get("message_id").and_then(Value::as_i64);
+                // Rasm Telegram'da qoldi: keyingi e'lon uni qayta yuklatmaydi.
+                if let Some(id) = m["photo"].as_array().and_then(|l| l.last()).and_then(|x| x["file_id"].as_str()) {
+                    board.photo = Some(id.to_string());
+                }
                 board.hosts.insert(host, Instant::now());
                 tracing::info!(table = %t.code, "stol guruhga aytildi");
-                if let Some((chat, id)) = board.done.take() {
-                    self.erase(chat, id).await;
-                }
             }
-            Err(e) => tracing::warn!(error = %e, "stol guruhga aytilmadi"),
+            Err(e) => tracing::warn!(error = %e.text(), "stol guruhga aytilmadi"),
         }
     }
 
-    /// Endi kutmayotgan stollarning e'lonlari: o'yin boshlangan bo'lsa o'zgaradi, yopilgan bo'lsa o'chadi.
+    /// Stol to'ldi, o'yin boshlandi yoki yopildi: e'loni o'chiriladi. Yana joy bo'shasa yangisi chiqadi.
     async fn retire(&self, board: &mut Board, tables: &HashMap<String, TableSummary>) {
-        let playing = |code: &str| tables.get(code).is_some_and(|t| t.stage == Stage::Playing);
-        let over = |code: &str, p: &Post| {
-            !tables.get(code).is_some_and(TableSummary::open)
-                && (playing(code) || !tables.contains_key(code) || p.seen.elapsed() >= GRACE)
+        let over = |code: &str, p: &Post| match tables.get(code) {
+            Some(t) if t.open() => false,
+            Some(t) if t.stage == Stage::Waiting && t.seated < t.settings.players => p.seen.elapsed() >= GRACE,
+            _ => true,
         };
         let codes: Vec<String> = board.posts.iter().filter(|(c, p)| over(c, p)).map(|(c, _)| c.clone()).collect();
         for code in codes {
             let p = board.posts.remove(&code).expect("bor");
-            let Some(id) = p.id else { continue };
-            if !playing(&code) {
+            if let Some(id) = p.id {
                 self.erase(p.chat, id).await;
-                continue;
-            }
-            let Some(tg) = self.telegram.as_ref() else { continue };
-            let Some(bot) = tg.username() else { continue };
-            let body = json!({
-                "chat_id": p.chat,
-                "message_id": id,
-                "text": format!("✅ {} stolida o‘yin boshlandi!\n\nSiz ham stol oching yoki boshqasiga kiring.", p.host),
-                "link_preview_options": {"is_disabled": true},
-                "reply_markup": {"inline_keyboard": [[{"text": "🃏 O‘ynash", "url": tg.link_url(&bot, &Start::default())}]]},
-            });
-            if let Err(e) = tg.call("editMessageText", body).await {
-                tracing::debug!(error = %e, "e'lon o'zgarmadi");
-            }
-            if let Some((chat, old)) = board.done.replace((p.chat, id)) {
-                self.erase(chat, old).await;
             }
         }
     }
