@@ -3155,8 +3155,11 @@
       const k = el.dataset.k;
       haptic("select");
       if (k === "priv") { S.priv = v === "1"; render(); return; }
-      // Ochiq stolda ovoz yo'q bo'lsa, tugma do'stlar stoliga o'tkazadi: aks holda u ko'rinmay qolardi.
-      if (k === "voice") { S.voiceNew = v === "1"; if (S.voiceNew && !canVoice(S.priv ? "friends" : "public", S.setup.players)) S.priv = true; render(); return; }
+      if (k === "voice") {
+        // «Faqat do'stlar»ga tegilmaydi: ochiq stolda ovoz mumkin bo'lmasa, sababi aytiladi.
+        if (v === "1" && !canVoice(S.priv ? "friends" : "public", S.setup.players)) { toast(t(S.voiceMode === "all" ? "vo_two" : "vo_priv")); return; }
+        S.voiceNew = v === "1"; render(); return;
+      }
       S.setup[k] = ["players", "penalty_limit", "stake"].includes(k) ? parseInt(v, 10) : v === "1";
       store.set("setup", S.setup);
       render();
