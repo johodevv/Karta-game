@@ -1946,3 +1946,69 @@ async fn free_players_are_called_to_a_persons_table() {
     let c = recv_until(&mut vali, "taklif", |v| v["type"] == "friend_call").await;
     assert_eq!((c["code"].clone(), c["from"]["name"].as_str()), (code, Some("Ali")));
 }
+
+/// Ovozli stol: suhbatdagilar ro'yxati, ulanish ma'lumoti faqat stoldoshga, uch shikoyat jim qiladi.
+#[tokio::test]
+async fn voice_table_connects_people_and_silences_the_rude() {
+    let addr = start_with(Duration::from_secs(60), Bank::memory()).await;
+    let is_voice = |v: &Value| v["type"] == "voice";
+    let mut own = login(addr, 1, "Ega").await;
+    let mut ws = vec![login(addr, 51, "Ali").await];
+    let create = |mode: &str| json!({"type": "create_table", "game": "durak", "players": 4, "mode": mode, "stake": 100, "voice": true});
+    let error = |v: &Value| v["type"] == "error";
+
+    // Ega o'chirsa ovozli stol ochilmaydi, begona sozlay olmaydi.
+    send(&mut own, json!({"type": "admin_voice", "mode": "off"})).await;
+    assert_eq!(recv_until(&mut own, "panel", |v| v["type"] == "admin").await["voice"], "off");
+    send(&mut ws[0], create("friends")).await;
+    assert_eq!(recv_until(&mut ws[0], "yopiq", error).await["code"], "unavailable");
+    send(&mut ws[0], json!({"type": "admin_voice", "mode": "all"})).await;
+    assert_eq!(recv_until(&mut ws[0], "taqiq", error).await["code"], "forbidden");
+    send(&mut own, json!({"type": "admin_voice", "mode": "friends"})).await;
+    recv_until(&mut own, "panel", |v| v["type"] == "admin" && v["voice"] == "friends").await;
+
+    send(&mut ws[0], create("friends")).await;
+    let t = recv_until(&mut ws[0], "stol", is_state).await;
+    assert_eq!(t["table"]["voice"], true);
+    let code = t["table"]["code"].as_str().unwrap().to_string();
+    for (id, name) in [(52, "Vali"), (53, "Gani"), (54, "Soli")] {
+        let mut w = login(addr, id, name).await;
+        send(&mut w, json!({"type": "join_table", "code": code})).await;
+        recv_until(&mut w, "stol", is_state).await;
+        ws.push(w);
+    }
+    let voice = |on: bool, mic: bool| json!({"type": "voice", "code": code, "on": on, "mic": mic});
+    let mut ids = vec![];
+    for (i, w) in ws.iter_mut().enumerate() {
+        send(w, voice(true, i == 0)).await;
+        let v = recv_until(w, "suhbat", |v| is_voice(v) && v["peers"].as_array().unwrap().len() == i + 1).await;
+        assert_eq!((v["peers"][0]["seat"].as_i64(), v["peers"][0]["mic"].as_bool()), (Some(0), Some(true)));
+        ids.push(v["me"].as_u64().unwrap());
+    }
+
+    // Ulanish ma'lumoti: kimga yuborilsa o'shanga, kimdanligi bilan. Stolda bo'lmagan odam yubora olmaydi.
+    send(&mut own, json!({"type": "voice_signal", "code": code, "to": ids[1], "data": "begona"})).await;
+    send(&mut ws[0], json!({"type": "voice_signal", "code": code, "to": ids[1], "data": "salom"})).await;
+    let s = recv_until(&mut ws[1], "ma'lumot", |v| v["type"] == "voice_signal").await;
+    assert_eq!((s["from"].as_u64(), s["data"].as_str()), (Some(ids[0]), Some("salom")));
+
+    // Gapirmagan odam ustidan shikoyat hisoblanmaydi (javob ham yo'q), gapirgani uch shikoyatdan keyin jim.
+    send(&mut ws[2], json!({"type": "voice_report", "code": code, "seat": 1})).await;
+    for (i, w) in ws.iter_mut().enumerate().skip(1) {
+        send(w, json!({"type": "voice_report", "code": code, "seat": 0})).await;
+        recv_until(w, "qabul", |v| v["type"] == "voice_reported").await;
+        if i == 3 {
+            recv_until(w, "jim", |v| is_voice(v) && v["peers"][0]["mic"] == false).await;
+        }
+    }
+    let left = recv_until(&mut ws[0], "taqiq", |v| v["type"] == "voice_ban").await["left_s"].as_i64().unwrap();
+    assert_eq!(left, 86_400);
+    send(&mut ws[0], voice(true, true)).await;
+    recv_until(&mut ws[0], "yana taqiq", |v| v["type"] == "voice_ban").await;
+    let v = recv_until(&mut ws[0], "suhbat", is_voice).await;
+    assert!(v["peers"].as_array().unwrap().iter().all(|p| p["mic"] == false), "{v}");
+
+    // Aloqasi uzilgan odam suhbatdan ham chiqadi.
+    drop(ws.pop());
+    recv_until(&mut ws[1], "uch kishi", |v| is_voice(v) && v["peers"].as_array().unwrap().len() == 3).await;
+}

@@ -285,6 +285,7 @@ impl Social {
                 game: s.game,
                 players: s.players,
                 stake: s.stake,
+                voice: s.voice,
             };
             if self.hub.send(to, &msg) {
                 return Ok("online");
@@ -322,6 +323,13 @@ impl Social {
                 "🃏 Take a seat",
             ),
         };
+        let talk = match lang {
+            _ if !s.voice => "",
+            Lang::Uz => "\n🎤 Ovozli stol: gaplashib o‘ynaysiz",
+            Lang::Ru => "\n🎤 Голосовой стол: можно говорить",
+            Lang::En => "\n🎤 Voice table: talk while you play",
+        };
+        let text = text + talk;
         let link = Start { join: Some(table.code.clone()), ..Start::default() };
         match tg.send_app_message(to, &text, button, &link).await {
             Ok(()) => Ok("telegram"),

@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::bank::{unix_now, Bank, BankError, Store, MINTED};
 use crate::table::Face;
+use crate::voice::VoiceMode;
 
 /// Bir o'yinchiga beriladigan eng katta obuna mukofoti.
 pub const MAX_REWARD: i64 = 100_000;
@@ -188,11 +189,13 @@ pub struct AiSettings {
     pub announce: bool,
     /// Ilovada shuncha soniya o'ynamay turgan odamni AI o'z stoliga chaqiradi.
     pub idle: u64,
+    /// Ovozli stol kimlarga ochiq.
+    pub voice: VoiceMode,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE }
+        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE, voice: VoiceMode::default() }
     }
 }
 
@@ -201,7 +204,7 @@ impl Default for AiSettings {
 pub(crate) struct MemAdmin {
     admins: Vec<i64>,
     faces: Vec<i64>,
-    ai: AiSettings,
+    pub(crate) ai: AiSettings,
     channels: Vec<Channel>,
     games: Vec<(GameRecord, i64)>,
 }
@@ -367,16 +370,17 @@ impl Bank {
         match &self.store {
             Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
             Store::Pg(pool) => {
-                let row: Option<(Option<i32>, bool, bool, bool, i32)> =
-                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s from ai_settings")
+                let row: Option<(Option<i32>, bool, bool, bool, i32, i32)> =
+                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice from ai_settings")
                         .fetch_optional(pool)
                         .await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle)| AiSettings {
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice)| AiSettings {
                     wait: wait.map(|s| s as u64),
                     rooms,
                     calls,
                     announce,
                     idle: idle as u64,
+                    voice: VoiceMode::from_code(voice.into()),
                 }))
             }
         }

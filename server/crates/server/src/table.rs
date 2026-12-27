@@ -415,6 +415,9 @@ pub fn validate_settings(s: &TableSettings) -> Result<(), ApiError> {
     if s.stake != 0 && s.mode == TableMode::Bot {
         return Err(bad("bot bilan mashq tikishsiz".into()));
     }
+    if s.voice && (s.mode == TableMode::Bot || (s.mode == TableMode::Public && s.players != 2)) {
+        return Err(bad("ovozli stol: do'stlar bilan yoki 2 kishilik ochiq stol".into()));
+    }
     if s.stake != 0 && !STAKES.contains(&s.stake) {
         return Err(bad("tikish ro'yxatdagi qiymatlardan biri bo'lishi kerak (100 dan 100 000 000 gacha)".into()));
     }
@@ -873,6 +876,7 @@ impl TableState {
     fn wants_ai(&self) -> bool {
         self.stage == Stage::Waiting
             && self.settings.mode == TableMode::Public
+            && !self.settings.voice
             && self.tour.is_none()
             && !self.ai_refused()
             && !self.timing.ai_wait.is_zero()
@@ -907,6 +911,21 @@ impl TableState {
                 self.hosted = false; // AI ochgan stol ham endi shu odamniki
                 self.clear_ai();
             }
+            self.touch(now);
+        }
+        Ok(())
+    }
+
+    /// Kutish xonasida yolg'iz odam stolini ovozli yoki oddiy stolga aylantiradi (ovozliga AI kelmaydi).
+    pub fn set_voice(&mut self, player_id: i64, on: bool, now: Instant) -> Result<(), ApiError> {
+        self.seat_of(player_id).ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "siz bu stolda emassiz"))?;
+        if self.stage != Stage::Waiting || self.tour.is_some() || self.humans() != 1 || self.has_ai() {
+            return Err(ApiError::new(ErrorCode::Started, "stolda boshqa odam bor"));
+        }
+        let settings = TableSettings { voice: on, ..self.settings };
+        validate_settings(&settings)?;
+        if self.settings != settings {
+            self.settings = settings;
             self.touch(now);
         }
         Ok(())
@@ -989,7 +1008,8 @@ impl TableState {
     pub fn stand_in(&mut self, face: &Face, now: Instant) -> bool {
         let bill = self.ai_bills().iter().find(|b| b.0 == face.id).map(|b| b.1);
         let able = bill.is_none() && face.balance >= i64::from(self.settings.stake);
-        let open = self.stage == Stage::Waiting && self.start_at.is_none() && self.tour.is_none();
+        let open =
+            self.stage == Stage::Waiting && self.start_at.is_none() && self.tour.is_none() && !self.settings.voice;
         let free = self.seats.iter().position(Option::is_none);
         let (true, Some(free)) = (able && open && !self.ai_refused() && self.seat_of(face.id).is_none(), free) else {
             return false;
@@ -1962,6 +1982,7 @@ mod tests {
             closed_discards: false,
             passing: false,
             teams: false,
+            voice: false,
             stake: 0,
         }
     }
@@ -3027,6 +3048,34 @@ mod tests {
         t.timing.start_countdown = Duration::from_secs(5);
         t.join(&p(1, "Ali"), now).unwrap();
         t
+    }
+
+    /// Ovozli stol: do'stlar bilan yoki 2 kishilik ochiq stol, AI kelmaydi. Yolg'iz odam almashtira oladi.
+    #[test]
+    fn voice_table_is_for_people_only() {
+        let now = Instant::now();
+        let make = |players, mode| {
+            let set = TableSettings { voice: true, stake: 100, ..settings(GameKind::Durak, players, mode) };
+            TableState::new("A".into(), set, &p(1, "Ali"), fast(), Some(7))
+        };
+        assert!(make(4, TableMode::Friends).is_ok() && make(2, TableMode::Public).is_ok());
+        assert!(make(3, TableMode::Public).is_err() && make(2, TableMode::Bot).is_err());
+
+        let mut t = make(2, TableMode::Public).unwrap();
+        t.join(&p(1, "Ali"), now).unwrap();
+        let face = Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000 };
+        assert!(t.ai_at.is_none() && !t.stand_in(&face, now));
+        assert!(t.set_voice(5, false, now).is_err(), "begona odam o'zgartira olmaydi");
+        t.set_voice(1, false, now).unwrap();
+        assert!(!t.settings().voice && t.ai_at.is_some(), "oddiy stolga AI keladi");
+        t.set_voice(1, true, now).unwrap();
+        assert!(t.ai_at.is_none());
+        t.join(&p(2, "Vali"), now).unwrap();
+        assert!(t.set_voice(1, false, now).is_err(), "ikkinchi odam ovozli stolga kirgan");
+
+        // Uch kishilik ochiq stol ovozli bo'la olmaydi.
+        let mut t = ai_table(GameKind::Durak, 3, TableMode::Public, 100, now);
+        assert!(t.set_voice(1, true, now).is_err() && !t.settings().voice);
     }
 
     /// Viloyatlar jangi: AI yutqazgan o'yingina odamga ochko beradi (yutqazgan odam, durang va tashlab

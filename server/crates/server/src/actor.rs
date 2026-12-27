@@ -16,6 +16,7 @@ use crate::protocol::{ApiError, ErrorCode, GameMove, ServerMsg, Stage, TableMode
 use crate::registry::Registry;
 use crate::social::{Finished, Social};
 use crate::table::{Face, Settlement, TableState};
+use crate::voice::Room;
 
 /// Hech kim ulanmagan stol shuncha vaqtdan keyin yopiladi.
 pub const IDLE_CLOSE: Duration = Duration::from_secs(600);
@@ -70,6 +71,33 @@ pub enum TableCmd {
         conn_id: u64,
         player_id: i64,
         seat: usize,
+    },
+    /// Ovozli suhbat: kirish, chiqish, mikrofon.
+    Voice {
+        conn_id: u64,
+        player_id: i64,
+        on: bool,
+        mic: bool,
+    },
+    VoiceSignal {
+        conn_id: u64,
+        to: u64,
+        data: String,
+    },
+    VoiceTable {
+        conn_id: u64,
+        player_id: i64,
+        on: bool,
+    },
+    /// O'rindagi odam shu stolda gapirganmi (shikoyat uchun): uning raqami.
+    WhoSpoke {
+        conn_id: u64,
+        seat: usize,
+        reply: oneshot::Sender<Option<i64>>,
+    },
+    /// Shikoyatlar yetarli bo'ldi: mikrofoni o'chadi.
+    Silence {
+        player_id: i64,
     },
     AllowAi {
         conn_id: u64,
@@ -135,6 +163,7 @@ struct Actor {
     reported: bool,
     /// Chat: o'yinchining oxirgi xabari vaqti.
     chat_at: std::collections::HashMap<i64, Instant>,
+    voice: Room,
 }
 
 /// Bank so'rovini bir necha marta urinish (baza bir zum uzilib qolsa).
@@ -472,8 +501,19 @@ impl Actor {
     fn drop_conn(&mut self, id: u64) {
         let Some(pos) = self.conns.iter().position(|c| c.id == id) else { return };
         let conn = self.conns.remove(pos);
+        if self.voice.leave(id) {
+            self.send_voice();
+        }
         if !self.conns.iter().any(|c| c.player_id == conn.player_id) {
             self.state.set_connected(conn.player_id, false, std::time::Instant::now());
+        }
+    }
+
+    /// Suhbatdagilarga: kim bor, kimning mikrofoni yoqiq.
+    fn send_voice(&self) {
+        let peers = self.voice.peers(|p| self.state.seat_of(p));
+        for c in self.conns.iter().filter(|c| self.voice.has(c.id)) {
+            c.send(&ServerMsg::Voice { code: self.state.code().to_string(), me: c.id, peers: peers.clone() });
         }
     }
 
@@ -615,7 +655,38 @@ impl Actor {
                         c.send(&ServerMsg::Left { code: code.clone() });
                     }
                     self.conns.retain(|c| c.id != id);
+                    self.voice.leave(id);
                 }
+                self.send_voice();
+            }
+            TableCmd::Voice { conn_id, player_id, on, mic } => {
+                let here = self.conn(conn_id).is_some() && self.state.seat_of(player_id).is_some();
+                if on && here && self.state.settings().voice {
+                    self.voice.enter(conn_id, player_id, mic);
+                    self.send_voice();
+                } else if self.voice.leave(conn_id) {
+                    self.send_voice();
+                }
+            }
+            TableCmd::VoiceSignal { conn_id, to, data } => {
+                // Ikkalasi ham shu stol suhbatida bo'lsa.
+                if self.voice.has(conn_id) && self.voice.has(to) {
+                    if let Some(c) = self.conn(to) {
+                        c.send(&ServerMsg::VoiceSignal { code: self.state.code().to_string(), from: conn_id, data });
+                    }
+                }
+            }
+            TableCmd::VoiceTable { conn_id, player_id, on } => match self.state.set_voice(player_id, on, now()) {
+                Ok(()) => self.voice.clear(),
+                Err(e) => self.reply_error(conn_id, None, &e),
+            },
+            TableCmd::WhoSpoke { conn_id, seat, reply } => {
+                let who = self.state.player_at(seat).filter(|&p| self.voice.spoke(p) && self.voice.has(conn_id));
+                let _ = reply.send(who);
+            }
+            TableCmd::Silence { player_id } => {
+                self.voice.silence(player_id);
+                self.send_voice();
             }
             TableCmd::AllowAi { conn_id, player_id, on } => {
                 if let Err(e) = self.state.allow_ai(player_id, on, now()) {
@@ -666,6 +737,7 @@ pub async fn run(
         reports,
         reported: false,
         chat_at: Default::default(),
+        voice: Room::default(),
     };
     let mut idle_since = Instant::now();
     let mut return_by = resumed.then(|| Instant::now() + actor.state.return_time());

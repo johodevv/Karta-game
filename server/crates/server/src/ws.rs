@@ -23,6 +23,7 @@ use crate::insight::LivePerson;
 use crate::protocol::{ApiError, ClientMsg, ErrorCode, GameKind, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
 use crate::sources::source_name;
+use crate::voice::SIGNAL_MAX;
 
 pub const MAX_MESSAGE: usize = 16 * 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -157,6 +158,7 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
         referral,
         new,
         web: app.web.clone(),
+        voice: app.registry.voice(),
     });
     if no_wallet {
         tokio::spawn(wallet_later(Arc::clone(&app), session.clone(), conn.clone()));
@@ -296,6 +298,7 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
         ai_rooms: app.registry.ai_rooms(),
         ai_calls: app.registry.ai_calls(),
         announce: app.registry.announces(),
+        voice: app.registry.voice(),
     })
 }
 
@@ -438,6 +441,61 @@ async fn handle(
             let Some(text) = crate::progress::clean_chat(&text) else { return Ok(()) };
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Chat { player_id: pid, text }).await.map_err(|_| closed())
+        }
+        // Stoldan endigina chiqqan odamning kechikkan suhbat xabarlari xato emas.
+        ClientMsg::Voice { code, on, mic } => {
+            let Some(tx) = joined.get(&code) else { return Ok(()) };
+            let left_s = if on && mic { app.bank.voice_ban_left(pid, now_unix() as i64).await? } else { 0 };
+            if left_s > 0 {
+                conn.send(&ServerMsg::VoiceBan { left_s });
+            }
+            let _ = tx.send(TableCmd::Voice { conn_id: conn.id, player_id: pid, on, mic: mic && left_s == 0 }).await;
+            Ok(())
+        }
+        ClientMsg::VoiceSignal { code, to, data } => {
+            if data.len() > SIGNAL_MAX {
+                return Err(ApiError::new(ErrorCode::BadRequest, "ulanish ma'lumoti juda katta"));
+            }
+            if let Some(tx) = joined.get(&code) {
+                let _ = tx.send(TableCmd::VoiceSignal { conn_id: conn.id, to, data }).await;
+            }
+            Ok(())
+        }
+        ClientMsg::VoiceNote { code, what, on } => {
+            if joined.contains_key(&code) {
+                let on: String = on.chars().filter(char::is_ascii_alphanumeric).take(16).collect();
+                tracing::info!(table = %code, ?what, on, "ovozli stol");
+            }
+            Ok(())
+        }
+        ClientMsg::VoiceTable { code, on } => {
+            let tx = table(joined, &code)?;
+            let s = app.registry.summary(&code).ok_or_else(closed)?.settings;
+            if !app.registry.voice().allows(&crate::protocol::TableSettings { voice: on, ..s }) {
+                return Err(ApiError::new(ErrorCode::Unavailable, "ovozli stol hozir yopiq"));
+            }
+            tx.send(TableCmd::VoiceTable { conn_id: conn.id, player_id: pid, on }).await.map_err(|_| closed())
+        }
+        ClientMsg::VoiceReport { code, seat } => {
+            let tx = table(joined, &code)?;
+            let (reply, wait) = oneshot::channel();
+            tx.send(TableCmd::WhoSpoke { conn_id: conn.id, seat, reply }).await.map_err(|_| closed())?;
+            let Ok(Ok(Some(target))) = timeout(Duration::from_secs(5), wait).await else { return Ok(()) };
+            if target != pid && app.bank.voice_report(target, pid, now_unix() as i64).await? {
+                tracing::info!(player = target, "shikoyatlar sabab bir kun gapira olmaydi");
+                app.hub.send(target, &ServerMsg::VoiceBan { left_s: crate::voice::BAN });
+                let _ = tx.send(TableCmd::Silence { player_id: target }).await;
+            }
+            conn.send(&ServerMsg::VoiceReported);
+            Ok(())
+        }
+        ClientMsg::AdminVoice { mode } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.set_voice_mode(mode).await?;
+            app.registry.set_voice(mode);
+            tracing::info!(by = pid, ?mode, "ovozli stol sozlamasi o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
         }
         ClientMsg::AdminChatBan { player, banned } => {
             need_role(app, pid, false).await?;
@@ -842,7 +900,8 @@ async fn handle(
                 let mut how = social.call(&from, player, &summary, busy).await?;
                 let wait = registry.ai_comes();
                 let face = match bank.ai_faces().await {
-                    Ok(faces) if !wait.is_zero() => {
+                    // Ovozli stolda faqat odam o'tiradi.
+                    Ok(faces) if !wait.is_zero() && !summary.settings.voice => {
                         let stake = i64::from(summary.settings.stake);
                         faces.into_iter().find(|f| f.id == player && f.balance >= stake)
                     }
@@ -885,6 +944,9 @@ async fn handle(
             // bot bilan mashq tekin.
             if settings.mode != TableMode::Bot && settings.stake == 0 {
                 return Err(ApiError::new(ErrorCode::BadRequest, "onlayn stol tikish bilan ochiladi"));
+            }
+            if !app.registry.voice().allows(&settings) {
+                return Err(ApiError::new(ErrorCode::Unavailable, "ovozli stol hozir yopiq"));
             }
             if joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));

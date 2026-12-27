@@ -17,6 +17,7 @@ html.short .game { --av: 42px; --dk: 52px; }
 .game .card { contain: layout paint; }
 
 /* ---------- burchaklar: menyu, dasta, kozir ---------- */
+.game .mic { position: absolute; z-index: 6; left: calc(59px + var(--safe-l)); bottom: calc(36px + var(--av) + var(--safe-b)); width: 38px; height: 38px; }
 .g-corner { position: absolute; z-index: 6; display: flex; align-items: center; gap: 10px; }
 .g-corner.tl { left: calc(8px + var(--safe-l)); top: calc(8px + var(--safe-t)); }
 .g-corner.tr { right: calc(10px + var(--safe-r)); top: calc(6px + var(--sys-t)); pointer-events: none; }
@@ -46,6 +47,10 @@ html.narrow .g-corner.tl { flex-direction: column; align-items: flex-start; gap:
 @keyframes avaPop { 35% { transform: scale(1.22); } }
 .ava .mk { position: absolute; z-index: 2; right: -7px; bottom: -5px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #334155; box-shadow: 0 0 0 2px #1e1510; }
 .ava .mk svg { width: 13px; height: 13px; }
+.ava .mk.vo { background: #16a34a; right: auto; left: -7px; bottom: auto; top: -5px; } .ava .mk.vo.bad2 { background: #64748b; }
+/* Gapirayotgan odam: yashil to'lqin (faqat shaffoflik va o'lcham o'zgaradi). */
+.ava.talk::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid #4ade80; pointer-events: none; animation: talk .9s ease-in-out infinite; }
+@keyframes talk { 50% { transform: scale(1.1); opacity: .45; } }
 .ava .mk.bad { background: #e11d48; right: auto; left: -7px; bottom: auto; top: -5px; } .ava .mk.ok { background: #16a34a; right: auto; left: -7px; bottom: auto; top: -5px; }
 .ava .mk.role.def { background: #2563eb; } .ava .mk.role.atk { background: #ffc93c; color: #2a1700; } .ava .mk.role.take { background: #e11d48; } .ava .mk.role.done, .ava .mk.role.free { background: #16a34a; } .ava .mk.role.lost { background: #e11d48; }
 .ava .cnt { position: absolute; z-index: 2; left: -7px; bottom: -5px; min-width: 21px; height: 21px; padding: 0 4px; border-radius: 11px; display: grid; place-items: center;
@@ -221,7 +226,7 @@ html.port .game { --sidew: calc(56 * var(--vw)); background: radial-gradient(80%
 html.port .hand { left: 8px; right: 8px; }
 html.port .side { bottom: calc(var(--ch) * .8 + 14px); }
 html.port .me { bottom: calc(var(--ch) * .8 + 14px); }
-html.port .say { bottom: calc(var(--ch) * .8 + 26px + var(--av)); }
+html.port .say, html.port .game .mic { bottom: calc(var(--ch) * .8 + 26px + var(--av)); }
 html.port .felt { bottom: calc(var(--ch) * .8 + 90px); }
 @media (prefers-reduced-motion: reduce) { .status .pulse, .think i, .pair.target .a { animation: none !important; } }
 

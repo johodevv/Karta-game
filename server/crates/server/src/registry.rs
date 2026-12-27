@@ -1,7 +1,7 @@
 //! Ochiq stollar ro'yxati: kod → stol aktori.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use crate::insight::LiveTable;
 use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use crate::social::Social;
 use crate::table::{MatchRef, TableState, Timing};
+use crate::voice::VoiceMode;
 
 /// Adashtiradigan belgilar (0/O, 1/I) yo'q.
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -50,6 +51,8 @@ pub struct Registry {
     ai_calls: AtomicBool,
     /// Odam ochgan stolni bot guruhga va ilovadagilarga aytadi. Admin paneldan o'zgaradi.
     announces: AtomicBool,
+    /// Ovozli stol kimlarga ochiq (`VoiceMode`).
+    voice: AtomicU8,
     /// AI'ga nom bergan admin bormi; bo'lmasa AI umuman o'ynamaydi.
     ai_named: AtomicBool,
     max_tables: usize,
@@ -80,6 +83,7 @@ impl Registry {
             ai_rooms: AtomicBool::new(true),
             ai_calls: AtomicBool::new(true),
             announces: AtomicBool::new(true),
+            voice: AtomicU8::new(VoiceMode::default().code()),
             ai_named: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
@@ -232,6 +236,14 @@ impl Registry {
         &self.social.crier
     }
 
+    pub fn voice(&self) -> VoiceMode {
+        VoiceMode::from_code(self.voice.load(Ordering::Relaxed).into())
+    }
+
+    pub fn set_voice(&self, mode: VoiceMode) {
+        self.voice.store(mode.code(), Ordering::Relaxed);
+    }
+
     pub fn announces(&self) -> bool {
         self.announces.load(Ordering::Relaxed)
     }
@@ -362,6 +374,7 @@ impl Registry {
             closed_discards: false,
             passing: false,
             teams: false,
+            voice: false,
             stake,
         };
         let mut tables = self.tables.lock().expect("qulf");
@@ -392,6 +405,7 @@ impl Registry {
                     self.set_ai_calls(s.calls);
                     self.social.inviter.set_idle(Duration::from_secs(s.idle));
                     self.set_announces(s.announce);
+                    self.set_voice(s.voice);
                     self.set_ai_rooms(s.rooms);
                     if let Err(e) = self.social.inviter.writer.load().await {
                         tracing::warn!(error = ?e, "AI kalitlari o'qilmadi");

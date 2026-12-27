@@ -585,6 +585,8 @@
         S.walletLate = !m.wallet;
         if (m.wallet || !S.wallet) setWallet(m.wallet);
         S.admin = m.admin || null;
+        S.voiceMode = m.voice || "off";
+        if (V) V.lost();
         S.ref = m.ref || null;
         if (!S.config.bot) askConfig();
         retry = authFails = 0;
@@ -628,6 +630,10 @@
       case "tour_match": onTourMatch(m); break;
       case "tour_soon": onTourSoon(m); break;
       case "state": onState(m.table); break;
+      case "voice": if (V) V.list(m); break;
+      case "voice_signal": if (V) V.signal(m); break;
+      case "voice_ban": if (V) V.silenced(); S.voiceBan = Date.now() + m.left_s * 1000; toast(t("vo_ban", { h: Math.max(1, Math.ceil(m.left_s / 3600)) }), true); break;
+      case "voice_reported": toast(t("vo_reported")); break;
       case "tables": S.openList = m.tables || []; S.online = m.online || 0; render(); break;
       case "share_ready": onShareReady(m.id); break;
       case "left":
@@ -799,7 +805,7 @@
     const ai = !m.from.id && / AI$/.test(m.from.name), name = bare({ ai }, nick(m.from.name, 14));
     const says = m.from.id ? [t("fr_calls", { name })] : t("ai_says", { name }).split("|");
     const title = says[Math.floor(Math.random() * says.length)];
-    banner({ who: m.from, title, html: ai ? esc(title).replace(esc(name), () => esc(name) + robot()) : "", sub: `${esc(gameName(m.game))} · ${coin(m.stake)}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
+    banner({ who: m.from, title, html: ai ? esc(title).replace(esc(name), () => esc(name) + robot()) : "", sub: `${esc(gameName(m.game))} · ${coin(m.stake)}${m.voice ? ` · ${ART.icon("mic")}${esc(t("vo_short"))}` : ""}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
   }
   const friendList = () => ((S.friends && S.friends.list) || []).filter((x) => !x.me);
   // Yopiq stol ochiladi (saqlangan sozlamalar bilan), keyin do'st chaqiriladi yoki ulashish oynasi chiqadi.
@@ -819,6 +825,7 @@
     const msg = { type: "create_table", game, mode, players: s.players };
     if (game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
     else msg.passing = s.passing;
+    if (S.voiceNew && canVoice(mode, s.players)) msg.voice = true;
     // Onlayn stol tekin bo'lmaydi: ekranda ko'ringan tikish yuboriladi.
     if (mode !== "bot") {
       msg.stake = myStake();
@@ -828,6 +835,39 @@
     S.leftCode = null;
     if (!send(msg)) { S.opening = 0; toast(t("offline"), true); }
     render();
+  }
+
+  // ---------- ovozli stol ----------
+  const V = window.KXVoice;
+  // Bu ilovada va shu turdagi stolda gaplashib o'ynash mumkinmi (ochiq stol faqat ikki kishilik).
+  const canVoice = (mode, players) => !!V && V.canHear && (S.voiceMode === "all" ? mode === "friends" || (mode === "public" && players === 2) : S.voiceMode === "friends" && mode === "friends");
+  if (V) V.init({
+    send: (msg) => { if (S.live && S.conn === "open") send(msg); },
+    change: () => { if (S.table) render(); },
+    talk(seat, on) { document.querySelectorAll(`[data-seat="${seat}"] .ava, [data-key="w${seat}"] .ava`).forEach((el) => el.classList.toggle("talk", on)); },
+    note: (what) => { if (S.table && S.live && S.conn === "open") send({ type: "voice_note", code: S.table.code, what, on: (tg && tg.platform) || "web" }); },
+  });
+  // Stol o'zgargan zahoti: ovozli stolda eshituvchi bo'lib kiriladi, boshqasidan chiqiladi.
+  function syncVoice() {
+    if (!V) return;
+    const tbl = S.table;
+    if (!tbl || !tbl.voice || tbl.you == null || store.get("voiceOff")) { V.leave(); return; }
+    if (S.conn !== "open" || !S.live) return;
+    V.enter(tbl.code, tbl.you);
+    V.seats(tbl.seats);
+    if (S.voiceTold !== tbl.code && tbl.seats.filter(Boolean).length > 1) { S.voiceTold = tbl.code; toast(t("vo_hint")); }
+  }
+  function micButton(tbl) {
+    if (!V || !tbl.voice || tbl.you == null) return "";
+    const on = V.mic, deaf = !!store.get("voiceOff");
+    return `<button class="rbtn mic ${on ? "live" : ""} ${V.asking ? "wait" : ""}" data-act="mic" aria-pressed="${on}" aria-label="${esc(t(on ? "vo_mute" : "vo_talk"))}">${ART.icon(on ? "mic" : deaf ? "mute" : "micoff")}</button>`;
+  }
+  // Suhbatdoshning yuzidagi belgi: mikrofoni yoqiq, men o'chirganman yoki ovoz yetib kelmayapti.
+  function voiceMark(tbl, i) {
+    const p = V && tbl.voice && V.at(i);
+    if (!p || !(p.mic || p.failed)) return "";
+    const k = V.hushed(i) ? "micoff" : p.failed ? "nowifi" : "mic";
+    return `<span class="mk vo ${k === "mic" ? "" : "bad2"}" title="${esc(t(k === "mic" ? "vo_talks" : k === "micoff" ? "vo_hushed" : "vo_failed"))}">${ART.icon(k)}</span>`;
   }
 
   let bannerTimer = 0;
@@ -1113,6 +1153,7 @@
     S.chatOpen = false;
     store.del("table");
     if (S.modal && ["result", "leave", "player"].includes(S.modal.kind)) S.modal = null;
+    syncVoice();
     const h = S.hold;
     if (h) { S.hold = null; store.del("hold"); showState(h); return; } // bot o'yini tugadi: kutish xonasiga qaytamiz
     if (newWeb) setTimeout(renew, 600);
@@ -1297,6 +1338,7 @@
     S.sel = S.sel.filter((c) => hand.includes(c));
     if (S.sel.length && isMyTurn(tbl)) S.sel = playableSel(tbl);
 
+    syncVoice();
     // Qayta o'yin tikishsiz bo'ldi (kutish xonasida bu sanoq ostida yozib turiladi).
     if (prev && prev.stage === "finished" && prev.stake > 0 && !tbl.stake && withAi(tbl)) toast(t("ai_free"));
     const mine = isMyTurn(tbl) && !(prev && isMyTurn(prev));
@@ -1923,7 +1965,7 @@
     // Faqat odatdagidan farq qiladigan shartlar yoziladi.
     const what = [gameName(x.game), x.teams && t("teams_short"), x.game === "bura" && x.penalty_limit !== 12 && t("limit", { n: x.penalty_limit }), x.closed_discards && t("closed_discards"), x.passing && t("passing")].filter(Boolean).join(" · ");
     return `<button class="row trow" data-key="${esc(x.code)}" data-act="join" data-v="${esc(x.code)}">${face({ name: x.host, photo: x.photo })}
-      <div class="grow"><b class="cut fitc">${rowName(x.host, 26, x.ai)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${esc(what)}</span></div>
+      <div class="grow"><b class="cut fitc">${rowName(x.host, 26, x.ai)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${x.voice ? `<span class="vo-n">${ART.icon("mic")}${esc(t("vo_short"))}</span>` : ""}${esc(what)}</span></div>
       ${x.stake ? coinShort(x.stake, poor ? "poor" : "") : ""}<span class="go">${ART.icon("play")}</span></button>`;
   }
   function boardRows(L, max) {
@@ -1981,7 +2023,7 @@
     const pay = prizes(S.game, s.players, S.game === "bura" && s.players === 4 && s.teams, stake || STAKES[0]);
     return `<div class="page">${head("", { back: S.priv ? "home" : "open-list", mid: `<div class="mid">${gameTabs(S.game, "game")}</div>`, extra: `<button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` })}
       <div class="cols create"><div class="panel col">${stakeSlider(stake)}${playerCards()}${limitRow()}</div>
-        <div class="panel col"><div class="opts">${gameOpts()}${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}</div>
+        <div class="panel col"><div class="opts">${gameOpts()}${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice(S.priv ? "friends" : "public", s.players) ? toggle("voice", !!S.voiceNew, t("vo_table"), t("vo_table_hint")) : ""}</div>
           <div class="col-foot"><div class="pays"><span>${esc(t("prizes_t"))}</span>${pay.map(([c, k], i) => `<span class="pay">${k > 1 ? `<b>${k}×</b>` : pay.length > 1 ? rankMark(i + 1) : ""}${coinShort(c)}</span>`).join("")}</div>
           ${stake ? `<button class="btn green big" data-act="create">${esc(t(S.priv ? "create_call" : "create"))} · <i class="coin"></i>${short(stake)}</button>` : `<button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button>`}</div></div></div></div>`;
   }
@@ -2117,13 +2159,14 @@
       <div class="muted small">${esc(t(plays || k === "ai_idle" ? `adm_${k}_hint` : "adm_ai_none"))}</div></div>`).join("");
     const rooms = !owner ? "" : ["rooms", "calls", "announce"].map((k) => { const on = k === "announce" ? p.announce : p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
+    const vo = !owner || !p.voice ? "" : `<div class="box" data-key="aivoice"><div class="lbl">${esc(t("vo_table"))}</div>${seg("voice", ["off", "friends", "all"], p.voice, (k) => t("vo_mode_" + k), null, "voice-mode")}<div class="muted small">${esc(t("vo_mode_hint"))}</div></div>`;
     // Kalitning o'zi serverdan qaytmaydi, faqat oxirgi 4 belgisi ko'rinadi.
     const keys = !owner || !p.ai_keys ? "" : `<div class="box"><div class="lbl">${esc(t("adm_key"))} · ${p.ai_keys.length}/4</div>
       ${p.ai_keys.map((k, i) => `<div class="inline" data-key="aikey${k.id}"><div class="grow"><b>${i + 1}. ••••${esc(k.tail)}</b> <span class="badge ${k.bad ? "red" : "gold"}">${esc(t(k.bad ? "adm_key_bad" : "adm_key_ok"))}</span></div>
         <button class="btn slim red" data-act="ai-key-del" data-v="${k.id}">${esc(t("remove"))}</button></div>`).join("")}
       ${p.ai_keys.length < 4 ? `<div class="inline">${input("ai_key", t("adm_key_ph"), "password")}<button class="btn slim gold" data-act="ai-key-add">${esc(t("adm_key_add"))}</button></div>` : ""}
       <div class="muted small">${esc(p.ai_texts ? t("adm_key_done", { n: p.ai_texts, s: p.ai_sample || "" }) : t("adm_key_hint"))}</div></div>`;
-    const list = wait + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
+    const list = wait + vo + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -2183,7 +2226,7 @@
     const counting = tbl.start_in_ms != null;
     const canMove = tbl.teams && tbl.you != null && !counting && !tbl.tour;
     const called = (s, i) => i === tbl.you ? t("you") : nick(s.name, 10);
-    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, "pop-in")}<div class="nm"${seatSized(s, called(s, i))}>${seatHtml(s, called(s, i))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
+    const seat = (s, i) => s ? `<div class="wseat ${i === tbl.you ? "you" : ""}" data-key="w${i}">${face(s, V && tbl.voice && V.talks(i) ? "pop-in talk" : "pop-in")}<div class="nm"${seatSized(s, called(s, i))}>${seatHtml(s, called(s, i))}</div>${!s.bot && !s.connected ? `<span class="badge red">${esc(t("offline_badge"))}</span>` : ""}</div>`
       : canMove ? `<button class="wseat free move" data-key="m${i}" data-act="move-seat" data-v="${i}"><div class="ava none"><span class="fc">+</span></div><div class="nm">${esc(t("move_here"))}</div></button>`
         : `<div class="wseat free" data-key="e${i}"><div class="ava none"><span class="fc">?</span></div><div class="nm">…</div></div>`;
     const seats = tbl.teams
@@ -2192,12 +2235,14 @@
       : tbl.seats.map(seat).join("");
     const opts = [gameName(tbl.game), tbl.teams && t("teams_short"), tbl.game === "bura" && t("limit", { n: tbl.penalty_limit }), tbl.closed_discards && t("closed_discards"), tbl.passing && t("passing")].filter(Boolean);
     const ai = withAi(tbl);
+    const alone = tbl.you != null && !counting && !tbl.tour && tbl.seats.filter(Boolean).length === 1;
     const main = `<div class="seats-row ${tbl.teams ? "teams" : ""}">${seats}</div>
       ${counting ? `<div class="startcount"><b data-start-count data-live class="beat">${Math.max(1, Math.ceil(tbl.start_in_ms / 1000))}</b></div>` : `<div class="wmeta">${opts.map((x) => `<span>${esc(x)}</span>`).join("")}</div>`}
       ${tbl.ai_in_ms != null ? `<div class="muted small center" data-ai-in data-live>${esc(t("ai_in", { s: aiLeft(tbl) }))}</div>` : ""}
       ${tbl.friendly ? `<div class="muted small center">${esc(t("ai_free"))}</div>` : tbl.stake ? `<div class="potline"><span>${esc(t("pot"))}</span>${coin(tbl.stake * tbl.players)}</div>` : ""}
       ${counting && ai && tbl.you != null ? `<button class="btn ghost slim" data-act="no-ai">${I("friends")}${esc(t("wait_human"))}</button>` : ""}
-      ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}`;
+      ${counting || tbl.tour || tbl.you == null ? "" : `<button class="btn ghost slim" data-act="wait-bot">${I("play")}${esc(t("wait_bot"))}</button>`}
+      ${alone && canVoice(tbl.mode, tbl.players) ? toggle("voice", !!tbl.voice, t("vo_table"), t("vo_table_hint"), "voice-table") : tbl.voice ? `<div class="voline">${micButton(tbl)}<span>${esc(t(V && V.mic ? "vo_on" : "vo_tap"))}</span></div>` : ""}`;
     const fr = tbl.tour || counting ? [] : friendList().slice().sort((a, b) => b.online - a.online || b.points - a.points).slice(0, 12);
     const side = tbl.tour ? `<i class="art-l">${ART.big("trophy")}</i><div class="center" data-tour-wait data-live>${esc(t("tour_wait_opp", { s: tourWaitLeft(tbl) }))}</div>`
       : `${fr.length ? `<div class="callrow">${fr.map((x) => { const how = S.called[x.id]; return `<button class="fcall ${how ? "sent" : ""}" data-key="c${x.id}" data-act="call" data-v="${x.id}">${face(x, "", "", x.online)}<span class="cut"${sized(nick(x.name, 8))}>${esc(nick(x.name, 8))}</span><em>${esc(how === "…" ? "…" : how && how !== "no" ? "✓" : t("call"))}</em></button>`; }).join("")}</div>` : `<i class="art-l">${ART.big("friends")}</i>`}
@@ -2247,7 +2292,7 @@
     const off = !s.bot && !s.connected;
     const mark = s.autopilot ? `<span class="mk bad" title="${esc(t("autopilot"))}">${ART.icon("bot")}</span>`
       : off ? `<span class="mk bad" title="${esc(t("offline_badge"))}">${ART.icon("nowifi")}</span>` : "";
-    return `<div class="ava ${s.bot && !s.ai ? "bot" : ""} ${s.gold ? "gold" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${extra || ""}" style="${s.bot && !s.ai ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
+    return `<div class="ava ${s.bot && !s.ai ? "bot" : ""} ${s.gold ? "gold" : ""} ${pending ? "turn" : ""} ${timed ? "ring" : ""} ${off || s.autopilot ? "off" : ""} ${V && tbl.voice && V.talks(i) ? "talk" : ""} ${extra || ""}" style="${s.bot && !s.ai ? "" : faceColor(s.name)}" ${timed ? "data-timer" : ""}>
       <span class="fc">${faceInner(s)}</span>${mark}${marks || ""}</div>`;
   }
 
@@ -2261,7 +2306,7 @@
     const think = tbl.stage === "playing" && (tbl.pending || []).includes(i) && (s.bot || s.connected) ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
     const marks = (meta.partner ? `<span class="mk ok" title="${esc(t("partner"))}">${ART.icon("hands")}</span>` : "")
       + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
-      + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + think;
+      + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + voiceMark(tbl, i) + think;
     return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-key="s${i}" data-seat="${i}" data-n="${counts}" data-act="seat" data-v="${i}">${avatar(tbl, i, meta.out ? "gone" : "", marks)}
       <div class="name"${seatSized(s, nick(s.name, 11))}>${seatHtml(s, nick(s.name, 11))}</div></div>`;
   }
@@ -2332,6 +2377,7 @@
       ${opps.map((i, k) => opponent(tbl, i, o.counts[i] || 0, o.meta(i), pos[k] || "top")).join("")}
       <div class="felt" data-act="unsel" ${o.felt ? `style="${o.felt}"` : ""}>${o.board}</div>
       ${o.me}
+      ${micButton(tbl)}
       ${canChat ? `<button class="rbtn say" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("smile")}</button>` : ""}
       ${bubbles(tbl, opps, pos)}
       ${!tutor(tbl) ? "" : o.chip && !o.tip ? finger("felt") : o.main && !o.tip ? finger("main") : ""}
@@ -2859,6 +2905,7 @@
       <button class="btn green" data-act="close">${I("play")}${esc(t("resume"))}</button>
       <div class="btns"><button class="btn ghost" data-act="rules">${I("rules")}${esc(t("rules"))}</button>
         <button class="btn ghost" data-act="sound">${I(soundOn ? "sound" : "mute")}${esc(t("sound"))}</button></div>
+      ${S.table && S.table.voice && V ? toggle("voice-hear", !store.get("voiceOff"), t("vo_hear"), "", "voice-hear") : ""}
       <button class="btn ghost red-t" data-act="leave-yes">${I("close")}${esc(t(S.hold ? "to_wait" : "to_menu"))}</button>${online ? `<div class="small muted center">${esc(t("leave_note"))}</div>` : ""}`;
   }
 
@@ -2934,7 +2981,14 @@
     if (!s) return "";
     const d = m.data;
     const duel = d && d.score && d.score[0] + d.score[1] ? `<div class="duel">${face(S.me, "xs")}<b>${d.score[0]} : ${d.score[1]}</b>${face(s, "xs")}</div>` : "";
-    return `${cardBody(s, d)}${duel}${S.table.you != null && !S.chatOff ? `<div class="throws">${THROWS.map((k) => `<button data-act="throw" data-v="${k}" aria-label="${esc(t("th_" + k))}">${ART.prop(k)}</button>`).join("")}</div>` : ""}`;
+    return `${cardBody(s, d)}${duel}${S.table.you != null && !S.chatOff ? `<div class="throws">${THROWS.map((k) => `<button data-act="throw" data-v="${k}" aria-label="${esc(t("th_" + k))}">${ART.prop(k)}</button>`).join("")}</div>` : ""}${voiceTools(m.seat)}`;
+  }
+  // Suhbatdosh: ovozini o'zim uchun o'chirish va so'kingani uchun shikoyat.
+  function voiceTools(i) {
+    const p = V && S.table.voice && V.at(i);
+    if (!p) return "";
+    return `<div class="btns"><button class="btn slim" data-act="vo-hush" data-v="${i}">${I(V.hushed(i) ? "sound" : "mute")}${esc(t(V.hushed(i) ? "vo_unhush" : "vo_hush"))}</button>
+      <button class="btn slim red" data-act="vo-report" data-v="${i}">${esc(t("vo_report"))}</button></div>`;
   }
   function profileSheet() {
     const p = S.profile;
@@ -3064,6 +3118,7 @@
       const k = el.dataset.k;
       haptic("select");
       if (k === "priv") { S.priv = v === "1"; render(); return; }
+      if (k === "voice") { S.voiceNew = v === "1"; render(); return; }
       S.setup[k] = ["players", "penalty_limit", "stake"].includes(k) ? parseInt(v, 10) : v === "1";
       store.set("setup", S.setup);
       render();
@@ -3174,7 +3229,7 @@
       });
       // Kod «👇 bosing» qatoridan oldin: oxirgi qator tugmaga ishora qiladi.
       const lines = text.split("\n"), last = lines.pop();
-      const full = `${lines.join("\n")}\n${t("invite_code", { code: tbl.code })}\n\n${last}`;
+      const full = `${lines.join("\n")}\n${tbl.voice ? t("vo_share") + "\n" : ""}${t("invite_code", { code: tbl.code })}\n\n${last}`;
       shareInvite({ code: tbl.code, title: t("invite_title", { game: gameName(tbl.game) }), text: full, button: t("invite_btn"), pic: "invite" },
         () => shareLink(appLink("join", tbl.code), text));
     },
@@ -3214,7 +3269,34 @@
       joinTable(code, false);
       render();
     },
-    join(v) { haptic("light"); joinTable(v, false); },
+    join(v) {
+      haptic("light");
+      const x = (S.openList || []).find((o) => o.code === v);
+      // Birinchi marta: ovozli stol nimaligi kirishdan oldin aytiladi, keyin belgisining o'zi yetadi.
+      if (x && x.voice && !store.get("voiceOk")) {
+        ask({ title: t("vo_table"), html: esc(t("vo_ask")), yes: t("join"), cls: "green" }, () => { store.set("voiceOk", 1); joinTable(v, false); });
+        return;
+      }
+      joinTable(v, false);
+    },
+    async mic() {
+      if (!V || !S.table) return;
+      haptic("select");
+      if (store.get("voiceOff")) { store.del("voiceOff"); syncVoice(); render(); return; }
+      if (!V.mic && S.voiceBan > Date.now()) { toast(t("vo_ban", { h: Math.max(1, Math.ceil((S.voiceBan - Date.now()) / 3600000)) }), true); return; }
+      const r = await V.toggle(ac());
+      if (r === "denied") toast(t("vo_denied"), true);
+      else if (r === "unsupported") toast(t("vo_unsupported"), true);
+    },
+    "voice-hear"() { if (store.get("voiceOff")) store.del("voiceOff"); else store.set("voiceOff", 1); syncVoice(); render(); },
+    "voice-table"(v) { haptic("select"); if (S.table) send({ type: "voice_table", code: S.table.code, on: v === "1" }); },
+    "vo-hush"(v) { V.hush(+v); },
+    "vo-report"(v) {
+      const s = S.table && S.table.seats[+v];
+      if (!s) return;
+      ask({ title: t("vo_report"), html: esc(t("vo_report_q", { name: nick(s.name) })), yes: t("vo_report"), cls: "red" }, () => { if (!V.hushed(+v)) V.hush(+v); if (S.table) send({ type: "voice_report", code: S.table.code, seat: +v }); });
+    },
+    "voice-mode"(v) { haptic("select"); send({ type: "admin_voice", mode: v }); },
     leave() {
       if (S.table && S.table.stage === "playing") { S.modal = { kind: "leave" }; render(); } else handlers["leave-yes"]();
     },

@@ -88,6 +88,9 @@ svg { display: block; }
   border: 1px solid var(--line); box-shadow: 0 3px 10px #0005, inset 0 1px #ffffff2e; transition: transform .1s; }
 .rbtn svg { width: 21px; height: 21px; }
 .rbtn:active { transform: scale(.92); }
+.rbtn.mic { color: #d8c7ae; } .rbtn.mic.live { background: linear-gradient(#22c55e, #15803d); color: #fff; border-color: #b7f7cc; } .rbtn.mic.wait { opacity: .6; }
+.voline { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--soft); }
+.vo-n { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: #86efac; } .vo-n svg { width: 14px; height: 14px; }
 .dot { position: absolute; top: -3px; right: -3px; min-width: 14px; height: 14px; padding: 0 4px; border-radius: 8px; background: var(--red); box-shadow: 0 0 0 2px #1e1510; color: #fff; font: 700 10px/14px var(--sans); text-align: center; }
 .link { align-self: center; padding: 8px 22px; margin: -4px 0; color: var(--gold); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 

@@ -72,9 +72,10 @@ fn invite(t: &TableSummary) -> (String, String) {
         GameKind::Bura => "🔥 Molodka, Moskva, Bura — kim kuchli, stolda bilinadi!",
         GameKind::Durak => "🔥 Kim durak bo‘lib qoladi? Kel, sinab ko‘ramiz!",
     };
+    let voice = if s.voice { "🎤 Ovozli stol: gaplashib o‘ynaymiz!\n" } else { "" };
     let text = format!(
         "🃏 {} sizni {game} stoliga taklif qilyapti!\n💰 Tikish: {} · Bank: {} tanga\n\
-         🪑 Bo‘sh joy: {} ta — tezroq kel!\n{hook}\n🔑 Stol kodi: {}\n\n👇 Bos va stolga o‘tir:",
+         🪑 Bo‘sh joy: {} ta — tezroq kel!\n{voice}{hook}\n🔑 Stol kodi: {}\n\n👇 Bos va stolga o‘tir:",
         host_name(t),
         thousands(stake),
         thousands(stake * s.players as i64),

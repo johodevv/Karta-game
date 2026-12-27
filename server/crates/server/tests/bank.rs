@@ -1238,7 +1238,8 @@ async fn ai_flow(bank: Bank) {
     bank.set_ai_rooms(false).await.unwrap();
     bank.set_ai_calls(false).await.unwrap();
     bank.set_ai_idle(40).await.unwrap();
-    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true, idle: 40 };
+    let ai =
+        |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true, idle: 40, voice: Default::default() };
     assert_eq!(bank.ai_settings().await.unwrap(), ai(false, false));
     bank.set_ai_rooms(true).await.unwrap();
     bank.set_ai_calls(true).await.unwrap();
@@ -1247,6 +1248,34 @@ async fn ai_flow(bank: Bank) {
     assert!(!bank.ai_settings().await.unwrap().announce);
     bank.set_announce(true).await.unwrap();
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
+
+    // Ovozli stol: avval faqat do'stlarga, ega o'zgartiradi.
+    use kartaxona_server::voice::{VoiceMode, BAN};
+    assert_eq!(bank.ai_settings().await.unwrap().voice, VoiceMode::Friends);
+    for mode in [VoiceMode::All, VoiceMode::Off, VoiceMode::Friends] {
+        bank.set_voice_mode(mode).await.unwrap();
+        assert_eq!(bank.ai_settings().await.unwrap().voice, mode);
+    }
+
+    // Shikoyat: bir haftada uch xil odam yozsa bir kun gapira olmaydi, eski shikoyat hisoblanmaydi.
+    let day = 86_400;
+    let now = 2_000_000_000;
+    let who = [admin, 990_001, 990_002, 990_003];
+    for id in &who[1..] {
+        bank.ensure_player(&PlayerInfo::new(*id, "Shikoyatchi"), None, 1).await.unwrap();
+    }
+    assert!(!bank.voice_report(a, who[0], now - 8 * day).await.unwrap());
+    assert!(!bank.voice_report(a, who[1], now).await.unwrap());
+    assert!(!bank.voice_report(a, who[1], now + 1).await.unwrap(), "bir odam ikki marta yozsa bitta");
+    assert!(!bank.voice_report(a, who[2], now + 2).await.unwrap());
+    assert_eq!(bank.voice_ban_left(a, now + 2).await.unwrap(), 0);
+    assert!(bank.voice_report(a, who[3], now + 3).await.unwrap());
+    assert_eq!(bank.voice_ban_left(a, now + 3).await.unwrap(), BAN);
+    assert_eq!(bank.voice_ban_left(a, now + 3 + BAN).await.unwrap(), 0);
+    assert!(!bank.voice_report(a, who[1], now + 4).await.unwrap(), "taqiqdan keyin sanoq boshidan");
+    bank.set_chat_ban(admin, true).await.unwrap();
+    assert!(bank.voice_ban_left(admin, now).await.unwrap() > 0, "chati yopilgan odam gapirmaydi ham");
+    bank.set_chat_ban(admin, false).await.unwrap();
 
     // Ism va rasm: har bir admin o'zi yoqadi, adminlikdan chiqsa o'chadi.
     bank.add_admin(admin, a).await.unwrap();

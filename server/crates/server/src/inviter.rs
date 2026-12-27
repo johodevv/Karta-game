@@ -156,6 +156,7 @@ impl Inviter {
             game: room.settings.game,
             players: room.settings.players,
             stake: room.settings.stake,
+            voice: false,
         };
         let mut called = 0;
         for id in ready {

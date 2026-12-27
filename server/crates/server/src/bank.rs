@@ -1095,6 +1095,7 @@ pub(crate) struct Memory {
     pub(crate) letters: HashMap<i64, crate::inviter::MemLetter>,
     pub(crate) ai_keys: Vec<crate::writer::SealedKey>,
     pub(crate) ai_skill: HashMap<(i64, &'static str), i32>,
+    pub(crate) voice: crate::voice::VoiceMem,
 }
 
 pub(crate) fn unix_now() -> i64 {

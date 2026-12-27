@@ -438,6 +438,7 @@ fn match_settings(game: GameKind) -> TableSettings {
         closed_discards: false,
         passing: false,
         teams: false,
+        voice: false,
         stake: 0,
     }
 }

@@ -1245,6 +1245,7 @@ async fn open_tables_are_announced_in_the_group() {
                 closed_discards: false,
                 passing: false,
                 teams: false,
+                voice: false,
                 stake: 1_000,
             },
             stage,

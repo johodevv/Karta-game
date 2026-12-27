@@ -124,6 +124,7 @@ impl Pick {
             closed_discards: false,
             passing: false,
             teams: false,
+            voice: false,
             stake,
         }
     }

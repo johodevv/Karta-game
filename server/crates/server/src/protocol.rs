@@ -13,6 +13,7 @@ use crate::friends::{FriendsView, GameStats, OnlinePerson, Person, PlayerCard, R
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
 use crate::quests::Quest;
 use crate::sources::Source;
+use crate::voice::VoiceMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,6 +62,9 @@ pub struct TableSettings {
     /// Har bir o'yinchining tikishi, tangada. 0 — tikishsiz. Bot stolida faqat 0.
     #[serde(default)]
     pub stake: u32,
+    /// Ovozli stol: o'yinchilar gaplashib o'ynaydi, AI o'tirmaydi.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice: bool,
 }
 
 fn two() -> usize {
@@ -320,6 +324,41 @@ pub enum ClientMsg {
         code: String,
         text: String,
     },
+    /// Ovozli stol: suhbatga kirish yoki chiqish (`on`), mikrofonni yoqib-o'chirish.
+    Voice {
+        code: String,
+        on: bool,
+        #[serde(default)]
+        mic: bool,
+    },
+    /// Suhbatdoshga ulanish ma'lumoti (WebRTC). Server ichini o'qimaydi.
+    VoiceSignal {
+        code: String,
+        to: u64,
+        data: String,
+    },
+    /// Suhbat holati faqat yozuv uchun: ulandi, ulanmadi, mikrofonga ruxsat yo'q.
+    VoiceNote {
+        code: String,
+        what: VoiceWhat,
+        /// `android`, `ios` va hokazo.
+        #[serde(default)]
+        on: String,
+    },
+    /// Kutish xonasida yolg'iz odam stolini ovozli yoki oddiy stolga aylantiradi.
+    VoiceTable {
+        code: String,
+        on: bool,
+    },
+    /// Suhbatdosh so'kindi: shikoyat.
+    VoiceReport {
+        code: String,
+        seat: usize,
+    },
+    /// Faqat ega: ovozli stol kimlarga ochiq.
+    AdminVoice {
+        mode: VoiceMode,
+    },
     /// Admin: o'yinchiga chat taqiqi.
     AdminChatBan {
         player: i64,
@@ -355,6 +394,8 @@ pub enum ServerMsg {
         /// Mini App versiyasi (`index.html` dagi `app.js?v=…`): eski sahifa o'zi qayta ochiladi.
         #[serde(skip_serializing_if = "Option::is_none")]
         web: Option<String>,
+        /// Ovozli stol kimlarga ochiq.
+        voice: VoiceMode,
     },
     Friends {
         #[serde(flatten)]
@@ -391,6 +432,8 @@ pub enum ServerMsg {
         game: GameKind,
         players: usize,
         stake: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        voice: bool,
     },
     /// `AdminLive` javobi. `free`: ilovada, lekin stolda emas.
     Live {
@@ -492,6 +535,7 @@ pub enum ServerMsg {
         ai_calls: bool,
         /// Bot odam ochgan stolni guruhga va ilovadagilarga aytadi.
         announce: bool,
+        voice: VoiceMode,
     },
     Sources {
         sources: Vec<Source>,
@@ -559,6 +603,23 @@ pub enum ServerMsg {
         name: String,
         text: String,
     },
+    /// Ovozli stolda kim suhbatda. `me`: mening raqamim (`peers` ichida o'zim ham bor).
+    Voice {
+        code: String,
+        me: u64,
+        peers: Vec<VoicePeer>,
+    },
+    VoiceSignal {
+        code: String,
+        from: u64,
+        data: String,
+    },
+    /// Shikoyatlar sabab (yoki chat taqiqi) shuncha soniya gapira olmaysiz.
+    VoiceBan {
+        left_s: i64,
+    },
+    /// Shikoyat qabul qilindi.
+    VoiceReported,
     State {
         table: TableView,
     },
@@ -607,6 +668,25 @@ pub enum ServerMsg {
     ShareReady {
         id: Option<String>,
     },
+}
+
+/// Suhbatdagi ulanish: `id` ulanish raqami.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct VoicePeer {
+    pub id: u64,
+    pub seat: usize,
+    pub mic: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceWhat {
+    Connected,
+    Failed,
+    /// Mikrofonga ruxsat berilmadi.
+    Denied,
+    /// Telefon yoki ilova qo'llamaydi.
+    Unsupported,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -840,7 +920,8 @@ mod tests {
                     closed_discards: false,
                     passing: false,
                     teams: false,
-                    stake: 0
+                    stake: 0,
+                    voice: false
                 }
             }
         );
