@@ -193,6 +193,19 @@ impl Actor {
         }
     }
 
+    /// AI bilan o'yin: oxirigacha o'ynaganlarning natijasi keyingi safar AI kuchini belgilaydi.
+    async fn learn(&self) {
+        if self.state.ai_seats() == 0 {
+            return;
+        }
+        let stayed = self.state.played_through();
+        let met: Vec<(i64, bool)> = self.state.outcome().into_iter().filter(|o| stayed.contains(&o.0)).collect();
+        let s = self.state.settings();
+        if let Err(e) = self.bank.ai_met(s.game, s.players, &met).await {
+            tracing::warn!(error = ?e, "o'yinchi kuchi yozilmadi");
+        }
+    }
+
     /// Tugagan o'yin uchun tajriba: faqat odamlar bilan o'yinda (bot bilan o'yin bermaydi).
     async fn give_xp(&self) {
         let outcome = self.state.outcome();
@@ -244,6 +257,7 @@ impl Actor {
     /// O'yinchilar natijani bungacha ko'rib bo'lgan: baza sekinlashsa ham ekran kutmaydi.
     async fn after_game(&self, (commission, ai_profit): (i64, i64)) {
         self.record(commission, ai_profit).await;
+        self.learn().await;
         self.give_xp().await;
         self.count_quests().await;
         self.social
@@ -376,6 +390,12 @@ impl Actor {
             self.state.seat_ai(&faces, std::time::Instant::now());
             let friendly = self.state.friendly();
             tracing::info!(table = %self.state.code(), friendly, names = faces.len(), "bo'sh o'rinlarga AI chaqirildi");
+        }
+        if let Some(ids) = self.state.take_ai_meet() {
+            match self.bank.ai_skill(&ids, self.state.settings().game).await {
+                Ok(list) => self.state.set_ai_skill(&list.iter().map(|x| x.1).collect::<Vec<_>>()),
+                Err(e) => tracing::warn!(error = ?e, "o'yinchi kuchi o'qilmadi, AI o'rtacha o'ynaydi"),
+            }
         }
         if self.state.take_ai_hold() && !self.hold_for_ai().await {
             self.state.make_friendly(std::time::Instant::now());

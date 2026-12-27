@@ -1709,7 +1709,9 @@ async fn ai_opens_a_table_when_nobody_does() {
     app.registry.tend_rooms().await;
     let list = app.registry.open_tables(50);
     assert_eq!(list.len(), 2, "Bura va Durak uchun bittadan: {list:?}");
-    assert!(list.iter().all(|s| s.host == "Sardor AI" && s.seated == 1 && (100..=1_000).contains(&s.settings.stake)));
+    assert!(list
+        .iter()
+        .all(|s| s.ai && s.host == "Sardor AI" && s.seated == 1 && (100..=1_000).contains(&s.settings.stake)));
 
     // Vali Bura stolini ochdi: AI'ning Bura stoli yopiladi, Durakniki qoladi.
     let (mut vali, _) = login_wallet(addr, 2, "Vali").await;
@@ -1719,7 +1721,10 @@ async fn ai_opens_a_table_when_nobody_does() {
     app.registry.tend_rooms().await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     let list = app.registry.open_tables(50);
-    assert_eq!(list.iter().map(|s| s.host.as_str()).collect::<Vec<_>>(), ["Vali", "Sardor AI"]);
+    assert_eq!(
+        list.iter().map(|s| (s.host.as_str(), s.ai)).collect::<Vec<_>>(),
+        [("Vali", false), ("Sardor AI", true)]
+    );
     send(&mut vali, json!({"type": "leave", "code": mine})).await;
     recv_until(&mut vali, "chiqdi", |v| v["type"] == "left").await;
 

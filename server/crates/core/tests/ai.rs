@@ -21,7 +21,7 @@ impl Lcg {
 }
 
 fn effort(worlds: u32) -> Effort {
-    Effort { worlds, steps: 20_000, until: None }
+    Effort { worlds, steps: 20_000, slip: 0, until: None }
 }
 
 /// Bitta o'yin: `smart` o'rinda AI, qolganlari oddiy bot. Qaytadi: AI yutqazdimi (durang `None`).
@@ -162,4 +162,38 @@ fn measure() {
         }
         println!("  {:.0} ms/seriya", t.elapsed().as_millis() as f64 / (3 * games) as f64);
     }
+}
+
+/// Kuch shkalasi: yangi o'yinchiga oddiy botdek, yuqorisida ancha kuchli. O'yin hech qaysi kuchda cho'zilib ketmaydi.
+#[test]
+fn skill_scale_grows() {
+    let lost = |skill: u32| {
+        (0..300u64)
+            .filter(|&i| {
+                let (mut rng, mut dice, me) = (Lcg(i / 2), Dice::new(i / 2), (i % 2) as usize);
+                let cfg = DurakConfig { players: 2, passing: i % 4 < 2 };
+                let mut g = Durak::new(cfg, rng.deck(), Some(0)).unwrap();
+                let mut moves = 0;
+                while !g.is_finished() {
+                    moves += 1;
+                    assert!(moves < 2_000, "o'yin tugamadi: {skill} {i}");
+                    let waits = g.awaiting();
+                    let order = waits.iter().copied().chain((0..2).filter(|s| !waits.contains(s)));
+                    let (who, a) = order
+                        .into_iter()
+                        .find_map(|s| {
+                            let e = Effort::of(skill, None);
+                            let a =
+                                if s == me { ai::durak_move(&g, s, e, &mut dice) } else { bot::durak_move(&g.view(s)) };
+                            Some((s, a?))
+                        })
+                        .expect("kimdir yurishi kerak");
+                    g.act(who, a).unwrap();
+                }
+                g.loser() == Some(me)
+            })
+            .count()
+    };
+    let (new, mid, top) = (lost(10), lost(45), lost(80));
+    assert!((120..190).contains(&new) && mid + 25 < new && top < mid, "{new} {mid} {top}");
 }

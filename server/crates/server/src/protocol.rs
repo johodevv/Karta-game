@@ -678,6 +678,9 @@ pub struct TableSummary {
     /// Hozir ulangan odamlar. Hech kim ulanmagan stol ochiq ro'yxatda ko'rinmaydi.
     #[serde(skip)]
     pub present: usize,
+    /// Stolda faqat AI kutyapti: `host` uning ismi.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ai: bool,
     /// AI o'zi ochgan stol.
     #[serde(skip)]
     pub hosted: bool,

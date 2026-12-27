@@ -403,7 +403,7 @@ fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts, fresh: Option<&Tex
     // To'g'ri kelmasa o'rniga umumiy gap: 7, 9 yoki 11.
     let pick = if fits { pick } else { pick + 6 };
     let text = fresh.and_then(|t| t.get(lang, pick)).unwrap_or(texts[pick]).replace("{n}", &coins);
-    (format!("🃏 {name} AI: {text}"), play)
+    (format!("🃏 {name} 🤖: {text}"), play)
 }
 
 /// Xotiradagi daftar uchun: kimga qachon yozilgan.
@@ -586,7 +586,7 @@ mod tests {
         for lang in [Lang::Uz, Lang::Ru, Lang::En] {
             let texts: HashSet<String> = (0..LETTERS).map(|p| letter(lang, "Sardor", p, &all, None).0).collect();
             assert_eq!(texts.len(), LETTERS, "hammasi har xil");
-            assert!(texts.iter().all(|t| t.starts_with("🃏 Sardor AI: ") && !t.contains("{n}")));
+            assert!(texts.iter().all(|t| t.starts_with("🃏 Sardor 🤖: ") && !t.contains("{n}")));
             // Yo'q narsa va'da qilinmaydi.
             for (p, sign) in [(1, "🎁"), (3, "⚔️"), (5, "💰")] {
                 assert!(letter(lang, "S", p, &all, None).0.contains(sign));

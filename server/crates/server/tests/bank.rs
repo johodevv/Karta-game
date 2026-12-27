@@ -1142,6 +1142,14 @@ async fn ai_flow(bank: Bank) {
     let start = WELCOME_BONUS;
     let minted = bank.audit().await.unwrap().1;
 
+    // AI kuchi: yangi odam bilan sodda; yutgan sari kuchayadi, yutqazsa pasayadi; Bura va Durak alohida.
+    use kartaxona_server::{protocol::GameKind::*, skill::NEW};
+    assert_eq!(bank.ai_skill(&[admin, a], Durak).await.unwrap(), [(admin, NEW), (a, NEW)]);
+    bank.ai_met(Durak, 2, &[(a, true), (admin, false)]).await.unwrap();
+    bank.ai_met(Durak, 2, &[(a, true)]).await.unwrap();
+    assert_eq!(bank.ai_skill(&[a, admin], Durak).await.unwrap(), [(a, NEW + 18), (admin, NEW - 6)]);
+    assert_eq!(bank.ai_skill(&[a], Bura).await.unwrap(), [(a, NEW)]);
+
     // Odam yutdi.
     let p1 = pot("ai", 1);
     bank.hold(&p1, a, 1_000).await.unwrap();

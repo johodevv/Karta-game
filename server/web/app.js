@@ -796,9 +796,10 @@
     haptic("turn");
     sfx("call");
     // AI (raqami 0) har safar boshqacha gap bilan chaqiradi.
-    const name = nick(m.from.name, 14);
+    const ai = !m.from.id && / AI$/.test(m.from.name), name = bare({ ai }, nick(m.from.name, 14));
     const says = m.from.id ? [t("fr_calls", { name })] : t("ai_says", { name }).split("|");
-    banner({ who: m.from, title: says[Math.floor(Math.random() * says.length)], sub: `${esc(gameName(m.game))} · ${coin(m.stake)}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
+    const title = says[Math.floor(Math.random() * says.length)];
+    banner({ who: m.from, title, html: ai ? esc(title).replace(esc(name), () => esc(name) + robot()) : "", sub: `${esc(gameName(m.game))} · ${coin(m.stake)}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
   }
   const friendList = () => ((S.friends && S.friends.list) || []).filter((x) => !x.me);
   // Yopiq stol ochiladi (saqlangan sozlamalar bilan), keyin do'st chaqiriladi yoki ulashish oynasi chiqadi.
@@ -833,7 +834,7 @@
   // Do'stdan xabar: yuz (yoki tayyor belgi `ico`), gap va bitta tugma, tepadan tushadi. sub: tayyor HTML.
   function banner(o) {
     if (S.table && S.table.stage === "playing" && !o.act) { toast(o.title); return; } // o'yin ustini yopmaydi
-    $banner.innerHTML = `${o.ico || (o.pic ? Big(o.pic) : face(o.who))}<div class="grow"><b class="cut">${esc(o.title)}</b><small>${o.sub}</small></div>
+    $banner.innerHTML = `${o.ico || (o.pic ? Big(o.pic) : face(o.who))}<div class="grow"><b class="cut">${o.html || esc(o.title)}</b><small>${o.sub}</small></div>
       ${o.act ? `<button class="btn slim green" data-act="${o.act[0]}" data-v="${esc(o.act[1])}">${esc(o.act[2])}</button>` : ""}`;
     $banner.className = "show";
     placeBanner();
@@ -1402,13 +1403,14 @@
   };
   const sized = (name) => ` style="--em:${emOf(name)}"`;
   // Ro'yxat qatoridagi ism: kichik ekranda faqat birinchi so'z, baribir sig'masa harfi kichrayadi.
-  const rowName = (name, max) => {
-    const n = nick(name, KXV.w() < 700 ? 12 : max);
-    return `<i${sized(n)}>${esc(n)}</i>`;
+  const rowName = (name, max, ai) => {
+    const s = { ai }, n = nick(name, KXV.w() < 700 ? 12 : max);
+    return `<i${seatSized(s, n)}>${seatHtml(s, n)}</i>`;
   };
   // AI raqib ismidan keyin «AI» o'rnida kichik robot turadi (bosilsa «AI raqib» deb chiqadi).
   const bare = (s, name) => s && s.ai ? String(name).replace(/ AI$/, "") : name;
-  const seatHtml = (s, name) => esc(bare(s, name)) + (s && s.ai ? `<i class="aim" title="${esc(t("ai_opp"))}">${ART.icon("bot")}</i>` : "");
+  const robot = () => `<i class="aim" title="${esc(t("ai_opp"))}">${ART.icon("bot")}</i>`;
+  const seatHtml = (s, name) => esc(bare(s, name)) + (s && s.ai ? robot() : "");
   const seatSized = (s, name) => sized(bare(s, name) + (s && s.ai ? " M" : ""));
   // Birinchi belgi: emoji bilan boshlangan ism ham buzilmaydi.
   const initial = (name) => esc(([...String(name || "").trim()][0] || "?").toUpperCase());
@@ -1921,7 +1923,7 @@
     // Faqat odatdagidan farq qiladigan shartlar yoziladi.
     const what = [gameName(x.game), x.teams && t("teams_short"), x.game === "bura" && x.penalty_limit !== 12 && t("limit", { n: x.penalty_limit }), x.closed_discards && t("closed_discards"), x.passing && t("passing")].filter(Boolean).join(" · ");
     return `<button class="row trow" data-key="${esc(x.code)}" data-act="join" data-v="${esc(x.code)}">${face({ name: x.host, photo: x.photo })}
-      <div class="grow"><b class="cut fitc">${rowName(x.host, 26)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${esc(what)}</span></div>
+      <div class="grow"><b class="cut fitc">${rowName(x.host, 26, x.ai)}</b><span class="meta"><span class="seats-n">${ART.icon("users")}${x.seated}/${x.players}</span>${esc(what)}</span></div>
       ${x.stake ? coinShort(x.stake, poor ? "poor" : "") : ""}<span class="go">${ART.icon("play")}</span></button>`;
   }
   function boardRows(L, max) {
@@ -2081,6 +2083,7 @@
     return `<div class="stats">${tile(fmt(people), t("st_online"))}${tile(fmt(L.tables.filter((x) => x.stage === "playing").length), t("lv_going"))}${tile(fmt(L.tables.filter((x) => x.stage === "waiting").length), t("lv_waits"))}</div>${rows}${free}`;
   }
 
+  const aiList = (names) => esc(names).replace(/ AI(?=,|$)/g, () => robot());
   const dayName = (sec) => { const d = new Date((sec + 5 * 3600) * 1000); return `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
   const hourName = (sec) => { const d = new Date((sec + 5 * 3600) * 1000); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
   const profit = (n) => `<span class="delta ${n >= 0 ? "up" : "down"}">${coin(n, "", true)}</span>`;
@@ -2094,7 +2097,7 @@
       <tbody>${I.days.map((d, i) => `<tr><td>${esc(i ? dayName(d.day) : t("in_today"))}</td>${cols.map((k) => `<td>${fmt(d[k])}</td>`).join("")}<td>${coin(d.commission)}</td><td>${profit(d.ai_profit)}</td></tr>`).join("")}</tbody></table></div>`;
     const kinds = I.kinds.length ? `<div class="sec">${esc(t("in_kinds"))}</div><div class="stats">${I.kinds.map((k) => tile(fmt(k.games), kindName(k.game, k.mode))).join("")}</div>` : "";
     const top = I.top.length ? `<div class="sec">${esc(t("in_top"))}</div>${I.top.map((p, i) => `<div class="row" data-key="tp${p.id}"><span class="val">${i + 1}</span><div class="grow">${personLine(p)}</div><small>${esc(t("in_n_games", { n: fmt(p.games) }))}</small>${coin(p.balance)}</div>`).join("")}` : "";
-    const recent = I.recent.length ? `<div class="sec">${esc(t("in_recent"))}</div>${I.recent.map((g) => `<div class="row"><div class="grow"><b class="cut">${esc(g.who || "—")}</b><small>${esc(dayName(g.at))} ${esc(hourName(g.at))} · ${esc(kindName(g.game, g.mode))}${g.won ? ` · ${esc(t("in_won", { n: g.won }))}` : ""}</small></div>${g.stake ? coin(g.stake) : ""}</div>`).join("")}` : "";
+    const recent = I.recent.length ? `<div class="sec">${esc(t("in_recent"))}</div>${I.recent.map((g) => `<div class="row"><div class="grow"><b class="cut">${aiList(g.who) || "—"}</b><small>${esc(dayName(g.at))} ${esc(hourName(g.at))} · ${esc(kindName(g.game, g.mode))}${g.won ? ` · ${aiList(t("in_won", { n: g.won }))}` : ""}</small></div>${g.stake ? coin(g.stake) : ""}</div>`).join("")}` : "";
     return days + now + kinds + top + recent;
   }
 
@@ -2918,8 +2921,8 @@
   // ---------- o'yinchi kartochkalari ----------
   function cardBody(p, d) {
     const nums = d ? `<div class="nums"><div><b>${fmt(d.games)}</b>${esc(t("c_games"))}</div><div><b>${d.games ? Math.round((100 * d.wins) / d.games) : 0}%</b>${esc(t("c_wins"))}</div><div><b>${d.best}</b>${esc(t("c_best"))}</div></div>` : "";
-    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(t(p.ai ? "ai_opp" : "bot")) : "…";
-    return `<div class="top">${face(p, "lg-a")}<div class="grow"><h3 class="cut">${esc(p.name)}</h3><small>${line}</small></div></div>${nums}`;
+    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(p.ai ? `${t("ai_opp")} · ${t("ai_fit")}` : t("bot")) : "…";
+    return `<div class="top">${face(p, "lg-a")}<div class="grow"><h3 class="cut">${seatHtml(p, p.name)}</h3><small>${line}</small></div></div>${nums}`;
   }
   function playerSheet(m) {
     const s = S.table && S.table.seats[m.seat];

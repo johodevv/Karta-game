@@ -1090,7 +1090,7 @@ async fn ai_texts_are_written_fresh_with_a_safe_fallback() {
             .filter(|(m, _)| m == "sendMessage")
             .map(|(_, b)| b["text"].as_str().unwrap().to_string())
             .collect();
-        assert!(texts.iter().all(|t| t.starts_with("🃏 Maxfiyjon501 AI: ")), "{texts:?}");
+        assert!(texts.iter().all(|t| t.starts_with("🃏 Maxfiyjon501 🤖: ")), "{texts:?}");
         assert!(texts.iter().all(|t| t.contains("Yangi gap") == works), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("{n}") || t.contains("viloyat")), "jang yo'q: {texts:?}");
 
@@ -1147,7 +1147,7 @@ async fn ai_writes_once_and_can_be_silenced() {
         calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").map(|(_, b)| b.clone()).collect();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["chat_id"], 502);
-    assert!(sent[0]["text"].as_str().unwrap().starts_with("🃏 Sardor AI: "), "{}", sent[0]);
+    assert!(sent[0]["text"].as_str().unwrap().starts_with("🃏 Sardor 🤖: "), "{}", sent[0]);
     let kb = &sent[0]["reply_markup"]["inline_keyboard"];
     assert_eq!(kb[0][0]["web_app"]["url"], "https://kartaxona.example/?go=onlayn");
     assert_eq!(kb[1][0]["callback_data"], "ai_off");
@@ -1231,6 +1231,7 @@ async fn open_tables_are_announced_in_the_group() {
             hosted: false,
             alone: false,
             people: vec![host],
+            ai: false,
             who: Vec::new(),
             tour: false,
         };

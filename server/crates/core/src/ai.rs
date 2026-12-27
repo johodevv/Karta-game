@@ -42,8 +42,31 @@ pub struct Effort {
     pub worlds: u32,
     /// Durakning oxirgi pallasini to'liq hisoblashda ko'riladigan holatlar soni.
     pub steps: u32,
+    /// Necha foiz yurishi beparvo (tasodifiy) bo'ladi: yangi o'yinchi bilan odamdek adashadi.
+    pub slip: u32,
     /// Server band bo'lsa ham shu paytdan keyin to'xtaydi va eng yaxshi topilganini yuradi.
     pub until: Option<Instant>,
+}
+
+/// Ko'proq o'ylash foydasi shu yerdan keyin deyarli sezilmaydi.
+const FULL: f64 = 200.0;
+
+impl Effort {
+    /// `skill` 0-100. 20 gacha oddiy botdek, ba'zan beparvo; undan keyin tobora ko'proq o'ylaydi; 60 dan
+    /// chiqqan kartalarni eslab, oxirini to'liq hisoblaydi.
+    pub fn of(skill: u32, until: Option<Instant>) -> Effort {
+        let s = skill.min(100);
+        let worlds = if s < 20 { 0 } else { FULL.powf(f64::from(s - 20) / 80.0).round() as u32 };
+        // O'rta kuchda ham ozgina kutilmagan yurish: ikki raqib bir xil yurishlarni cheksiz takrorlab qolmaydi.
+        let slip = if s < 60 { 20u32.saturating_sub(s).max(2) } else { 0 };
+        Effort { worlds, steps: if s < 60 { 0 } else { 20_000 }, slip, until }
+    }
+}
+
+/// Beparvo yurish: ruxsat etilganlardan duch kelgani.
+fn slipped<M: Clone>(moves: &[M], effort: Effort, dice: &mut Dice) -> Option<M> {
+    let slip = effort.slip > 0 && dice.next() % 100 < u64::from(effort.slip);
+    (slip && !moves.is_empty()).then(|| moves[(dice.next() % moves.len() as u64) as usize].clone())
 }
 
 /// Ko'rinmaydigan kartalarni joylari orasida qayta taqsimlash.
@@ -114,6 +137,9 @@ pub fn bura_move(deal: &Deal, seat: usize, effort: Effort, dice: &mut Dice) -> O
         }
     }
     let same = |a: &Vec<Card>, b: &Vec<Card>| a.len() == b.len() && a.iter().all(|c| b.contains(c));
+    if let Some(any) = slipped(&moves, effort, dice) {
+        return Some(any);
+    }
     let usual = moves.iter().find(|m| same(m, &usual)).cloned().unwrap_or(usual);
     let n = deal.config().players;
     let teams = deal.config().teams;
@@ -122,7 +148,7 @@ pub fn bura_move(deal: &Deal, seat: usize, effort: Effort, dice: &mut Dice) -> O
     let partner = if teams && !deal.config().closed_discards { deal.points()[(seat + 2) % 4] } else { 0 };
     let so_far = view.my_points + partner;
     // Dasta tugagan ikki kishilik ochiq o'yinda raqib qo'li aniq: bitta to'liq hisob yetadi.
-    let known = n == 2 && deal.stock_len() == 0 && !deal.config().closed_discards;
+    let known = effort.worlds > 0 && n == 2 && deal.stock_len() == 0 && !deal.config().closed_discards;
     let effort = if known { Effort { worlds: 1, ..effort } } else { effort };
     let world = || {
         // Bu yerda hech kim kombinatsiya bilan chiqmagan: bunday taqsimot bo'lishi mumkin emas.
@@ -176,7 +202,15 @@ pub fn durak_move(game: &Durak, seat: usize, effort: Effort, dice: &mut Dice) ->
     if !moves.contains(&usual) {
         moves.push(usual.clone());
     }
-    if moves.len() > 1 {
+    // Beparvo odam ham kesa oladigan kartani bekorga olmaydi va navbatini o'tkazib yubormaydi.
+    let cards = |a: &&DurakAction| !matches!(a, DurakAction::Take | DurakAction::Done);
+    if cards(&&usual) {
+        let plays: Vec<DurakAction> = moves.iter().filter(cards).cloned().collect();
+        if let Some(any) = slipped(&plays, effort, dice) {
+            return Some(any);
+        }
+    }
+    if moves.len() > 1 && effort.steps > 0 {
         if let Some(sure) = durak_endgame(game, seat, &moves, effort, dice) {
             return Some(sure);
         }

@@ -27,6 +27,7 @@ use crate::protocol::{
     ApiError, BuraView, DealResult, DurakTableView, ErrorCode, GameKind, GameMove, GameView, SeatView, Stage,
     TableMode, TableSettings, TableSummary, TableView,
 };
+use crate::skill;
 
 /// Vaqt sozlamalari.
 #[derive(Clone, Copy, Debug)]
@@ -109,8 +110,8 @@ enum Closed {
 /// Natija oynasida ilovani yopgan raqib shuncha kutiladi (qayta kirishga ulgursin).
 const REMATCH_GRACE: Duration = Duration::from_secs(12);
 /// AI bitta yurish uchun ko'pi bilan shuncha xayoliy taqsimot va vaqt sarflaydi.
-const AI_WORLDS: u32 = 200;
-const AI_STEPS: u32 = 20_000;
+/// Stoldagi odamning kuchi bazadan o'qilguncha.
+const AI_SKILL: i32 = 40;
 const AI_THINK: Duration = Duration::from_millis(25);
 
 const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
@@ -335,6 +336,10 @@ pub struct TableState {
     refund: bool,
     /// Aktorga: o'yin boshlandi, AI'larning tikishi egalaridan muzlatilsin.
     ai_hold: bool,
+    /// Aktorga: AI bilan o'yin boshlandi, odamlarning kuchi o'qilsin.
+    ai_meet: bool,
+    /// Shu o'yinda AI qanchalik kuchli (0-100).
+    ai_skill: i32,
 }
 
 /// Saqlangan stol ko'rinishi. Yangi maydon `#[serde(default)]` bilan qo'shiladi; eski maydonning ma'nosi
@@ -366,6 +371,8 @@ struct Saved {
     friendly: bool,
     #[serde(default)]
     unstaked: bool,
+    #[serde(default)]
+    ai_skill: Option<i32>,
 }
 
 fn illegal(e: impl std::fmt::Display) -> ApiError {
@@ -460,6 +467,8 @@ impl TableState {
             ai_due: false,
             refund: false,
             ai_hold: false,
+            ai_meet: false,
+            ai_skill: AI_SKILL,
         })
     }
 
@@ -501,6 +510,7 @@ impl TableState {
             hosted: self.hosted,
             friendly: self.friendly,
             unstaked: self.unstaked,
+            ai_skill: Some(self.ai_skill),
         };
         let state = serde_json::to_string(&saved).ok()?;
         Some(SavedTable { uid: saved.uid, code: saved.code, state })
@@ -546,6 +556,8 @@ impl TableState {
             ai_due: false,
             refund: false,
             ai_hold: false,
+            ai_meet: false,
+            ai_skill: s.ai_skill.unwrap_or(AI_SKILL),
         };
         if t.stage == Stage::Waiting {
             for seat in t.seats.iter_mut().flatten().filter(|s| !s.connected) {
@@ -661,6 +673,7 @@ impl TableState {
                 .filter(|s| !s.ai || self.hosted || self.stage != Stage::Waiting)
                 .count(),
             hosted: self.hosted,
+            ai: room,
             host: first.map_or_else(|| self.host.clone(), |s| s.name().to_string()),
             photo: first.and_then(|s| s.photo()).map(str::to_string),
             alone: self.has_ai() && self.humans() < 2,
@@ -854,6 +867,18 @@ impl TableState {
     /// AI bilan tikishli o'yin boshlandi: egalaridan tikish muzlatilsin (bir marta beriladi).
     pub fn take_ai_hold(&mut self) -> bool {
         std::mem::take(&mut self.ai_hold) && self.stakes_with_ai()
+    }
+
+    /// AI bilan yangi o'yin boshlandi: qaysi odamlarning kuchi kerak (bir marta beriladi).
+    pub fn take_ai_meet(&mut self) -> Option<Vec<i64>> {
+        std::mem::take(&mut self.ai_meet).then(|| self.seats.iter().flatten().filter_map(Seat::player_id).collect())
+    }
+
+    /// Stoldagi eng yangi o'yinchiga moslanadi, katta tikishda esa pastlamaydi. Har o'yinda biroz boshqacha.
+    pub fn set_ai_skill(&mut self, humans: &[i32]) {
+        let weakest = humans.iter().copied().min().unwrap_or(AI_SKILL);
+        let mood = self.rng.random_range(-4..=4);
+        self.ai_skill = (weakest + mood).clamp(0, skill::MAX).max(skill::floor(self.settings.stake));
     }
 
     /// Stoldagi AI'lar uchun kim qancha tikadi.
@@ -1092,6 +1117,7 @@ impl TableState {
             self.drop_stake();
         }
         self.ai_hold = self.stakes_with_ai();
+        self.ai_meet = self.has_ai();
         self.result = None;
         self.settlement = None;
         self.quit.clear();
@@ -1479,7 +1505,7 @@ impl TableState {
             return self.bot_move(seat);
         }
         let mut dice = Dice::new(self.rng.random());
-        let effort = Effort { worlds: AI_WORLDS, steps: AI_STEPS, until: Some(Instant::now() + AI_THINK) };
+        let effort = Effort::of(self.ai_skill.max(0) as u32, Some(Instant::now() + AI_THINK));
         match &self.game {
             Some(Game::Bura(g)) if !g.deal.is_finished() => {
                 let d = g.deal_seats.iter().position(|&s| s == seat)?;
@@ -2955,6 +2981,27 @@ mod tests {
         t.join(&p(2, "Vali"), now).unwrap();
         t.tick(now);
         assert_eq!(t.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn ai_fits_the_people_at_the_table() {
+        let now = Instant::now();
+        let at = now + Duration::from_secs(30);
+        for (stake, humans, range) in [
+            (500, vec![10], 6..=14),
+            (500, vec![90, 30], 26..=34),
+            (500, vec![98], 94..=100),
+            (100_000, vec![10], 70..=70),
+            (1_000_000, vec![0], 100..=100),
+        ] {
+            let mut t = ai_table(GameKind::Durak, 2, TableMode::Public, stake, now);
+            call_ai(&mut t, &[Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000_000 }], at);
+            assert!(t.take_ai_meet().is_none());
+            t.tick(at + Duration::from_secs(5));
+            assert_eq!((t.take_ai_meet(), t.take_ai_meet()), (Some(vec![1]), None), "o'yin boshida bir marta");
+            t.set_ai_skill(&humans);
+            assert!(range.contains(&t.ai_skill), "{stake} {humans:?}: {}", t.ai_skill);
+        }
     }
 
     #[test]
