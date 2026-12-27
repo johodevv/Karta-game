@@ -1239,12 +1239,15 @@ async fn postgres_ai_letters() {
     assert!(bank.ai_letter_list(100_000).await.unwrap().iter().any(|p| p.0 == a));
     assert!(bank.ai_letter_claim(a).await.unwrap());
     assert!(!bank.ai_letter_claim(a).await.unwrap(), "ikkinchi marta ketmaydi");
-    set(a, 9.0 * day, Some(2.0 * day), 1).await;
-    assert!(!bank.ai_letter_claim(a).await.unwrap(), "kirmagan: uch kun kutiladi");
-    set(a, 9.0 * day, Some(4.0 * day), 3).await;
-    assert!(bank.ai_letter_claim(a).await.unwrap());
-    set(a, 20.0 * day, Some(4.0 * day), 4).await;
-    assert!(!bank.ai_letter_claim(a).await.unwrap(), "to'rtta xabarga ham kirmadi");
+    // Kirmayotgan odamga oraliq uzayib boradi: 1, 2, 3 kun, keyin haftada bir.
+    for (n, wait) in [(1, 1.0), (2, 2.0), (3, 3.0), (4, 7.0), (9, 7.0)] {
+        set(a, 30.0 * day, Some((wait - 0.5) * day), n).await;
+        assert!(!bank.ai_letter_claim(a).await.unwrap(), "{n}-xabardan keyin hali erta");
+        set(a, 30.0 * day, Some(wait * day), n).await;
+        assert!(bank.ai_letter_claim(a).await.unwrap(), "{n}-xabardan keyin vaqti keldi");
+    }
+    set(a, 30.0 * day, Some(20.0 * day), 1_000).await;
+    assert!(!bank.ai_letter_claim(a).await.unwrap(), "botni to'xtatgan");
     set(a, 2.0 * day, Some(4.0 * day), 4).await;
     bank.ai_letter_blocked(a).await.unwrap();
     bank.set_ai_letters(a, false).await.unwrap();

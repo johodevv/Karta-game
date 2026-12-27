@@ -13,7 +13,7 @@ use crate::bank::{unix_now, unix_secs, Bank, BankError, Store, DAY, DAY_SHIFT};
 use crate::friends::{Person, Start};
 use crate::hub::Hub;
 use crate::protocol::{ServerMsg, TableSummary};
-use crate::telegram::{plain_name, Callback, Lang, Telegram};
+use crate::telegram::{plain_name, thousands, Callback, Lang, Telegram};
 
 /// Ilovaga kirgan odam avval o'zi qarab oladi, keyin chaqiriladi; keyingi taklif ham tez kelmaydi.
 const SETTLE: Duration = Duration::from_secs(45);
@@ -33,13 +33,12 @@ const REFILL: Duration = Duration::from_secs(3_600);
 const BATCH: i64 = 200;
 
 /// Shuncha vaqt kirmagan odamgagina yoziladi, juda eskilarga tegilmaydi.
-const AWAY: i64 = 20 * 3_600;
+const AWAY: i64 = 6 * 3_600;
 const LOST: i64 = 45 * DAY as i64;
-/// Oldingi xabardan keyin kirgan bo'lsa bir kundan so'ng, kirmagan bo'lsa uch kundan so'ng yoziladi.
-const AGAIN: i64 = DAY as i64;
-const SILENT: i64 = 3 * DAY as i64;
-/// Shuncha xabarga ham kirmagan odamga boshqa yozilmaydi (o'zi kirsa hisob boshidan).
-const MOST: i32 = 4;
+/// Bir odamga kuniga ko'pi bilan bitta. 20 soat: kechagidan biroz ertaroq ham ketadi, soati kundan kunga surilib qolmasin.
+const AGAIN: i64 = 20 * 3_600;
+/// Xabarga ham kirmayotgan bo'lsa oraliq uzayib boradi: 1, 2, 3 kun, keyin haftada bir marta.
+const GAPS: [i64; 4] = [AGAIN, AGAIN + DAY as i64, AGAIN + 2 * DAY as i64, AGAIN + 6 * DAY as i64];
 /// Botni to'xtatgan odam.
 const BLOCKED: i32 = 1_000;
 
@@ -185,12 +184,16 @@ impl Inviter {
         if names.is_empty() || self.hub.is_online(id) || !matches!(self.bank.ai_letter_claim(id).await, Ok(true)) {
             return false;
         }
-        let (name, pick) = {
-            let mut rng = rand::rng();
-            (names[rng.random_range(0..names.len())].clone(), rng.random_range(0..3))
-        };
+        let name = names[rand::rng().random_range(0..names.len())].clone();
         let lang = Lang::from_code(lang.as_deref());
-        let (text, play) = letter(lang, &name, pick);
+        let now = unix_secs();
+        let (wallet, battle) = (self.bank.wallet(id, now).await, self.bank.battle_latest().await);
+        let facts = Facts {
+            gift: wallet.as_ref().is_ok_and(|w| w.daily_ready),
+            balance: wallet.map_or(0, |w| w.balance),
+            battle: matches!(battle, Ok(Some(b)) if b.closed_at.is_none() && b.ends_at > now as i64),
+        };
+        let (text, play) = letter(lang, &name, turn(id, now), &facts);
         let link = Start { online: true, ..Start::default() };
         let body = json!({
             "chat_id": id,
@@ -236,7 +239,7 @@ impl Inviter {
         };
         let _ = tg.call("answerCallbackQuery", json!({"callback_query_id": cb.id, "text": text})).await;
         if let (true, Some(m)) = (saved, cb.message.as_ref()) {
-            let play = letter(lang, "", 0).1;
+            let play = letter(lang, "", 0, &Facts::default()).1;
             let link = Start { online: true, ..Start::default() };
             let body = json!({
                 "chat_id": m.chat.id,
@@ -263,35 +266,89 @@ fn switch(lang: Lang, on: bool) -> serde_json::Value {
     json!({"text": text, "callback_data": if on { "ai_off" } else { "ai_on" }})
 }
 
+/// Xabarda faqat rost gap aytiladi: shu odam uchun hozir nimalar bor.
+#[derive(Default)]
+struct Facts {
+    /// Bugungi sovg'a hali olinmagan.
+    gift: bool,
+    balance: i64,
+    /// Viloyatlar jangi ketyapti.
+    battle: bool,
+}
+
+const LETTERS: usize = 12;
+
+/// Har kuni navbatdagi matn, har kimga o'zinikidan boshlab: bir odamga ketma-ket ikki marta bir xil gap bormaydi.
+fn turn(id: i64, now: u64) -> usize {
+    ((id as u64 % LETTERS as u64 + (now + DAY_SHIFT) / DAY) % LETTERS as u64) as usize
+}
+
 /// Xabar matni va o'yin tugmasi. `name` oxiriga «AI» shu yerda qo'shiladi.
-fn letter(lang: Lang, name: &str, pick: usize) -> (String, &'static str) {
-    let (texts, play) = match lang {
+fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts) -> (String, &'static str) {
+    let coins = thousands(facts.balance);
+    let (texts, play): ([&str; LETTERS], _) = match lang {
         Lang::Uz => (
             [
                 "Stol ochdim, raqib kutyapman! Bir qo‘l o‘ynaymizmi?\n\nKartani yaxshi eslab qolaman, yutish oson bo‘lmaydi 😎",
+                "Bugungi sovg‘angiz hali olinmagan 🎁\n\nKirib oling, keyin bir qo‘l o‘ynaymiz!",
                 "Hali meni yutolmaganlar ko‘p 😄 Siz-chi, eplay olasizmi?\n\nBura yoki Durak, tanlang.",
+                "Viloyatlar jangi ketyapti ⚔️\n\nOdam bilan o‘yinda har bir g‘alabangiz viloyatingizga ochko qo‘shadi. Yordam bering!",
                 "Kartalar aralashtirilgan, joyingiz tayyor!\n\nBitta o‘yin atigi bir necha daqiqa.",
+                "Hisobingizda {n} tanga kutib turibdi 💰\n\nBir qo‘l o‘ynab, kim kuchli ekanini bilib olamizmi?",
+                "Bugun omad kimda? 🍀\n\nBir qo‘l Bura, shunda bilamiz.",
+                "Durakda oxirida kartasi bilan kim qoladi: menmi yoki sizmi? 😄\n\nKeling, tekshirib ko‘ramiz.",
+                "Choy damlanguncha bir qo‘l karta o‘ynaymizmi? ☕\n\nMen tayyorman.",
+                "Miyani charxlab olamizmi? 🧠\n\nChiqqan kozirlarni eslab qoling, men ham eslab qolaman.",
+                "Do‘stlaringizni ham chaqiring 🔥\n\nTo‘rt kishi bo‘lib o‘ynash yanada qiziq, joy hammaga yetadi.",
+                "Yutsangiz, tan beraman 🤝 Yutqazsangiz, qayta o‘ynaymiz.\n\nBoshladikmi?",
             ],
             "🃏 Kirib o‘ynash",
         ),
         Lang::Ru => (
             [
                 "Я открыл стол и жду соперника! Сыграем партию?\n\nКарты я запоминаю хорошо, легко не будет 😎",
+                "Ваш сегодняшний подарок ещё не получен 🎁\n\nЗаходите за ним, а потом сыграем партию!",
                 "Многие меня ещё не обыграли 😄 А вы справитесь?\n\nБура или Дурак, выбирайте.",
+                "Идёт битва областей ⚔️\n\nКаждая победа над живым игроком приносит очко вашей области. Помогите своим!",
                 "Карты перетасованы, место для вас готово!\n\nОдна партия займёт всего несколько минут.",
+                "На вашем счету ждут монеты: {n} 💰\n\nСыграем и узнаем, кто сильнее?",
+                "Кому сегодня везёт? 🍀\n\nОдна партия в Буру, и узнаем.",
+                "Кто останется с картами в Дураке: я или вы? 😄\n\nДавайте проверим.",
+                "Пока заваривается чай, сыграем партию? ☕\n\nЯ на месте.",
+                "Разомнём голову? 🧠\n\nЗапоминайте вышедшие козыри, я тоже запомню.",
+                "Зовите и друзей 🔥\n\nВчетвером играть ещё интереснее, места хватит всем.",
+                "Выиграете, признаю честно 🤝 Проиграете, сыграем ещё раз.\n\nНачнём?",
             ],
             "🃏 Зайти и сыграть",
         ),
         Lang::En => (
             [
                 "I’ve opened a table and I’m waiting for an opponent! One game?\n\nI remember cards well, it won’t be easy 😎",
+                "Today’s gift is still waiting for you 🎁\n\nCome and get it, then let’s play a game!",
                 "Plenty of people haven’t beaten me yet 😄 Can you?\n\nBura or Durak, your choice.",
+                "The battle of regions is on ⚔️\n\nEvery win against a real player gives your region a point. Help your team!",
                 "The cards are shuffled and your seat is ready!\n\nOne game takes just a few minutes.",
+                "Your balance has {n} coins waiting 💰\n\nOne game to find out who’s stronger?",
+                "Who’s lucky today? 🍀\n\nOne game of Bura and we’ll know.",
+                "Who’ll be left holding cards in Durak: me or you? 😄\n\nLet’s find out.",
+                "One game while the tea is brewing? ☕\n\nI’m ready.",
+                "Time to warm up the brain? 🧠\n\nKeep track of the trumps, I will too.",
+                "Bring your friends 🔥\n\nFour players make it even more fun, there’s room for everyone.",
+                "If you win, I’ll admit it 🤝 If you lose, we’ll play again.\n\nShall we start?",
             ],
             "🃏 Come and play",
         ),
     };
-    (format!("🃏 {name} AI: {}", texts[pick % 3]), play)
+    let pick = pick % LETTERS;
+    let fits = match pick {
+        1 => facts.gift,
+        3 => facts.battle,
+        5 => facts.balance >= 1_000,
+        _ => true,
+    };
+    // To'g'ri kelmasa o'rniga umumiy gap: 7, 9 yoki 11.
+    let text = texts[if fits { pick } else { pick + 6 }].replace("{n}", &coins);
+    (format!("🃏 {name} AI: {text}"), play)
 }
 
 /// Xotiradagi daftar uchun: kimga qachon yozilgan.
@@ -308,7 +365,7 @@ impl MemLetter {
         let gap = match self.at {
             None => true,
             Some(at) if seen > at => now - at > AGAIN,
-            Some(at) => now - at > SILENT && self.n < MOST,
+            Some(at) => now - at > GAPS[(self.n - 1).clamp(0, 3) as usize] && self.n < BLOCKED,
         };
         !self.off && (AWAY..LOST).contains(&away) && gap
     }
@@ -321,8 +378,8 @@ macro_rules! due {
     and p.last_seen < now() - make_interval(secs => $1) and p.last_seen > now() - make_interval(secs => $2)
     and (p.ai_letter_at is null
          or (p.last_seen > p.ai_letter_at and p.ai_letter_at < now() - make_interval(secs => $3))
-         or (p.last_seen <= p.ai_letter_at and p.ai_letter_at < now() - make_interval(secs => $4)
-             and p.ai_letter_n < $5))"
+         or (p.last_seen <= p.ai_letter_at and p.ai_letter_n < $5
+             and p.ai_letter_at < now() - make_interval(secs => ($4::float8[])[greatest(least(p.ai_letter_n, 4), 1)])))"
     };
 }
 
@@ -358,8 +415,8 @@ impl Bank {
                     .bind(AWAY as f64)
                     .bind(LOST as f64)
                     .bind(AGAIN as f64)
-                    .bind(SILENT as f64)
-                    .bind(MOST)
+                    .bind(GAPS.map(|g| g as f64))
+                    .bind(BLOCKED)
                     .bind(limit)
                     .fetch_all(pool)
                     .await?)
@@ -394,8 +451,8 @@ impl Bank {
                     .bind(AWAY as f64)
                     .bind(LOST as f64)
                     .bind(AGAIN as f64)
-                    .bind(SILENT as f64)
-                    .bind(MOST)
+                    .bind(GAPS.map(|g| g as f64))
+                    .bind(BLOCKED)
                     .bind(id)
                     .execute(pool)
                     .await?;
@@ -460,19 +517,33 @@ mod tests {
         assert!(!l(None, 0).due(now - 3_600, now), "bugun kirgan");
         assert!(!l(None, 0).due(now - 60 * day, now), "juda eski");
         assert!(!l(Some(now - day / 2), 1).due(now - day, now), "kuniga bittadan ko'p emas");
-        assert!(!l(Some(now - 2 * day), 1).due(now - 5 * day, now), "javob bermagan: uch kun kutiladi");
-        assert!(l(Some(now - 4 * day), 1).due(now - 5 * day, now));
-        assert!(!l(Some(now - 4 * day), MOST).due(now - 30 * day, now), "to'rttasiga ham kirmadi");
+        assert!(l(Some(now - day), 1).due(now - 5 * day, now), "ertasiga yana");
+        assert!(!l(Some(now - day), 2).due(now - 5 * day, now), "kirmasa oraliq uzayadi");
+        assert!(!l(Some(now - 5 * day), 9).due(now - 30 * day, now), "keyin haftada bir");
+        assert!(l(Some(now - 7 * day), 9).due(now - 30 * day, now));
+        assert!(!l(Some(now - 7 * day), BLOCKED).due(now - 30 * day, now), "botni to'xtatgan");
         assert!(l(Some(now - 4 * day), BLOCKED).due(now - 2 * day, now), "o'zi qaytib kirgan");
         assert!(!MemLetter { off: true, at: None, n: 0 }.due(now - day, now));
     }
 
     #[test]
     fn letters_say_who_writes() {
+        let all = Facts { gift: true, balance: 12_500, battle: true };
         for lang in [Lang::Uz, Lang::Ru, Lang::En] {
-            for pick in 0..3 {
-                assert!(letter(lang, "Sardor", pick).0.starts_with("🃏 Sardor AI: "));
+            let texts: HashSet<String> = (0..LETTERS).map(|p| letter(lang, "Sardor", p, &all).0).collect();
+            assert_eq!(texts.len(), LETTERS, "hammasi har xil");
+            assert!(texts.iter().all(|t| t.starts_with("🃏 Sardor AI: ") && !t.contains("{n}")));
+            // Yo'q narsa va'da qilinmaydi.
+            for (p, sign) in [(1, "🎁"), (3, "⚔️"), (5, "💰")] {
+                assert!(letter(lang, "S", p, &all).0.contains(sign));
+                assert!(!letter(lang, "S", p, &Facts::default()).0.contains(sign));
             }
+        }
+        // Kuniga bir marta yozilganda ketma-ket 12 xabar ham takrorlanmaydi; sovg'asi ham, jang ham yo'q bo'lsa,
+        // yonma-yon kunlarda baribir boshqa gap.
+        for facts in [&all, &Facts::default()] {
+            let day = |d: u64| letter(Lang::Uz, "S", turn(777, d * DAY), facts).0;
+            assert!((0..40).all(|d| day(d) != day(d + 1) && day(d) != day(d + 2) && day(d) != day(d + 3)));
         }
         assert_eq!((hour(0), hour(19 * 3_600)), (5, 0));
     }
