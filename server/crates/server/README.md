@@ -33,6 +33,7 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `PORT` | 8080 | Tinglanadigan port. Render o‘zi beradi |
 | `BIND` | 0.0.0.0 | Manzil |
 | `BOT_TOKEN` | yo‘q | @BotFather tokeni. Faqat hosting sozlamasida saqlanadi. Yo‘q bo‘lsa Telegram orqali kirish o‘chiq |
+| `GEMINI_API` | yo‘q | Faqat sinov uchun: soxta Gemini manzili. Kalitlar bu yerda emas, admin panelda qo‘shiladi |
 | `DEV_LOGIN` | o‘chiq | `1` bo‘lsa `dev:7:Ism` bilan kirish mumkin. Faqat mahalliy sinov uchun |
 | `TURN_TIMEOUT_SECS` | 30 | Yurish vaqti, 10–120 |
 | `TOUR_JOIN_SECS` | 180 | Turnir o‘yiniga kelish vaqti, 5–900. Kelmagan texnik mag‘lub bo‘ladi |
@@ -46,6 +47,10 @@ O‘yin serveri: Telegram orqali kirish, WebSocket, stollar, navbat taymeri, bot
 | `RUST_LOG` | `info,tower_http=warn` | Jurnal darajasi |
 
 Token nomi aynan `BOT_TOKEN`, katta harflarda. Bot `BOT_TOKEN` va ochiq manzil ikkalasi bo‘lganda yoqiladi.
+
+### Xabar yozadigan AI
+
+Egasi admin panelda («Adminlar» → «Xabar yozadigan AI kalitlari») 4 tagacha Google AI Studio kaliti qo‘shadi (`admin_ai_key_add`, `admin_ai_key_remove`). Kalit avval Google’dan tekshiriladi, keyin `ai_keys` jadvalida bot tokeni bilan shifrlangan holda turadi (AES-256-GCM); ilovaga faqat oxirgi 4 belgisi qaytadi. Bot tokeni almashsa kalitlar qaytadan qo‘shiladi. `writer.rs` kuniga bir marta 12 xil taklif matnini uch tilda yozdiradi, o‘yinchi ma’lumoti yuborilmaydi. Raqam, havola, pul yoki sovrin va’dasi bor matn olinmaydi. Kalit rad etilsa keyingisi olinadi, hech biri ishlamasa tayyor matnlar ketadi. Limit loyihaga beriladi: bitta loyihaning bir necha kaliti limitni ko‘paytirmaydi.
 
 ## Marshrutlar
 

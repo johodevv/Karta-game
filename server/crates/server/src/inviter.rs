@@ -3,6 +3,7 @@
 //! «Yozmang» tugmasi bor.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,9 +15,9 @@ use crate::friends::{Person, Start};
 use crate::hub::Hub;
 use crate::protocol::{ServerMsg, TableSummary};
 use crate::telegram::{plain_name, thousands, Callback, Lang, Telegram};
+use crate::writer::{Texts, Writer};
 
-/// Ilovaga kirgan odam avval o'zi qarab oladi, keyin chaqiriladi; keyingi taklif ham tez kelmaydi.
-const SETTLE: Duration = Duration::from_secs(45);
+/// Taklifga kirmagan odam shuncha vaqtdan keyin yana chaqiriladi. O'ynab chiqqan odamga bu tegishli emas.
 const CALL_EVERY: Duration = Duration::from_secs(10 * 60);
 /// Odam ochgan stolga: u jonli raqib, shuning uchun tezroq va har bo'sh o'ringa bir nechta odam chaqiriladi
 /// (hammasi ham kelavermaydi).
@@ -48,16 +49,30 @@ pub struct Inviter {
     telegram: Option<Arc<Telegram>>,
     /// Ilovada bo'sh turganlar: qachondan beri va oxirgi taklif.
     idle: Mutex<HashMap<i64, Idle>>,
+    /// Shuncha soniya o'ynamay turgan odamni AI chaqiradi. Admin paneldan o'zgaradi.
+    settle: AtomicU64,
     /// Qaysi stolga oxirgi marta qachon chaqirilgan.
     rooms: Mutex<HashMap<String, Instant>>,
     letters: Mutex<Letters>,
+    /// Kalit qo'shilgan bo'lsa matnlarni har kuni AI yozadi.
+    pub writer: Arc<Writer>,
 }
 
 struct Idle {
+    /// Ilovaga kirgan.
     since: Instant,
+    /// Oxirgi marta stolda o'tirgan (hali o'ynamagan bo'lsa ilovaga kirgan) payti.
+    rested: Instant,
     called: Option<Instant>,
     /// Chaqirishga ruxsati (bazadan bir marta o'qiladi): ilovasi ochiq qolgan odam uxlagan bazani har 10 daqiqada uyg'otmasin.
     allowed: Option<bool>,
+}
+
+impl Idle {
+    fn new() -> Idle {
+        let now = Instant::now();
+        Idle { since: now, rested: now, called: None, allowed: None }
+    }
 }
 
 #[derive(Default)]
@@ -72,13 +87,40 @@ fn hour(now: u64) -> u64 {
 }
 
 impl Inviter {
-    pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Inviter {
-        Inviter { bank, hub, telegram, idle: Mutex::default(), rooms: Mutex::default(), letters: Mutex::default() }
+    pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>, writer: Arc<Writer>) -> Inviter {
+        Inviter {
+            bank,
+            hub,
+            telegram,
+            idle: Mutex::default(),
+            settle: AtomicU64::new(crate::admin::AI_IDLE),
+            rooms: Mutex::default(),
+            letters: Mutex::default(),
+            writer,
+        }
     }
 
     /// Ilovada bo'sh turganlarga taklif (AI stoliga bir vaqtda bitta odam). `busy`: stolda o'tirganlar, ularga xalaqit berilmaydi.
     pub async fn call(&self, room: &TableSummary, busy: &HashSet<i64>) -> bool {
-        self.call_after(room, busy, if room.hosted { SETTLE } else { HUMAN_SETTLE }).await
+        self.call_after(room, busy, if room.hosted { self.idle() } else { HUMAN_SETTLE }).await
+    }
+
+    pub fn idle(&self) -> Duration {
+        Duration::from_secs(self.settle.load(Ordering::Relaxed))
+    }
+
+    pub fn set_idle(&self, time: Duration) {
+        self.settle.store(time.as_secs(), Ordering::Relaxed);
+    }
+
+    /// Hozir stolda o'tirganlar (mashqda ham): bo'sh turish vaqti ular uchun o'yindan keyin sanaladi.
+    pub fn playing(&self, busy: &HashSet<i64>) {
+        let mut idle = self.idle.lock().expect("qulf");
+        for id in busy {
+            if let Some(i) = idle.get_mut(id) {
+                i.rested = Instant::now();
+            }
+        }
     }
 
     pub async fn call_after(&self, room: &TableSummary, busy: &HashSet<i64>, settle: Duration) -> bool {
@@ -91,9 +133,11 @@ impl Inviter {
             idle.retain(|id, i| free.contains(id) || i.called.is_some_and(|t| t.elapsed() < CALL_EVERY));
             free.iter()
                 .filter(|&&id| {
-                    let i =
-                        idle.entry(id).or_insert_with(|| Idle { since: Instant::now(), called: None, allowed: None });
-                    i.since.elapsed() >= settle && i.called.is_none_or(|t| t.elapsed() >= every)
+                    let i = idle.entry(id).or_insert_with(Idle::new);
+                    // AI taklifidan keyin o'ynab chiqqan odam yana bo'sh tursa, uzoq kutilmay chaqiriladi.
+                    let (from, again) =
+                        if room.hosted { (i.rested, i.called.is_some_and(|t| t < i.rested)) } else { (i.since, false) };
+                    from.elapsed() >= settle && (again || i.called.is_none_or(|t| t.elapsed() >= every))
                 })
                 .copied()
                 .collect()
@@ -159,6 +203,11 @@ impl Inviter {
 
     pub async fn write_now(&self) -> bool {
         let Some(tg) = self.telegram.as_ref() else { return false };
+        // Yozadigan odam bor bo'lsagina AI'dan bugungi matnlar so'raladi; ular tayyor bo'lguncha navbat kutadi.
+        let waiting = !self.letters.lock().expect("qulf").queue.is_empty();
+        if waiting && !self.writer.ready(unix_secs()) {
+            return false;
+        }
         let next = {
             let mut l = self.letters.lock().expect("qulf");
             let stale = l.filled.is_none_or(|t| t.elapsed() >= REFILL);
@@ -193,7 +242,8 @@ impl Inviter {
             balance: wallet.map_or(0, |w| w.balance),
             battle: matches!(battle, Ok(Some(b)) if b.closed_at.is_none() && b.ends_at > now as i64),
         };
-        let (text, play) = letter(lang, &name, turn(id, now), &facts);
+        let fresh = self.writer.today(now);
+        let (text, play) = letter(lang, &name, turn(id, now), &facts, fresh.as_deref());
         let link = Start { online: true, ..Start::default() };
         let body = json!({
             "chat_id": id,
@@ -239,7 +289,7 @@ impl Inviter {
         };
         let _ = tg.call("answerCallbackQuery", json!({"callback_query_id": cb.id, "text": text})).await;
         if let (true, Some(m)) = (saved, cb.message.as_ref()) {
-            let play = letter(lang, "", 0, &Facts::default()).1;
+            let play = letter(lang, "", 0, &Facts::default(), None).1;
             let link = Start { online: true, ..Start::default() };
             let body = json!({
                 "chat_id": m.chat.id,
@@ -276,15 +326,19 @@ struct Facts {
     battle: bool,
 }
 
-const LETTERS: usize = 12;
+pub(crate) const LETTERS: usize = 12;
+/// Sharti bor matnlarning o'rni: sovg'a, viloyatlar jangi, hisobdagi tanga.
+pub(crate) const GIFT: usize = 1;
+pub(crate) const BATTLE: usize = 3;
+pub(crate) const COINS: usize = 5;
 
 /// Har kuni navbatdagi matn, har kimga o'zinikidan boshlab: bir odamga ketma-ket ikki marta bir xil gap bormaydi.
 fn turn(id: i64, now: u64) -> usize {
     ((id as u64 % LETTERS as u64 + (now + DAY_SHIFT) / DAY) % LETTERS as u64) as usize
 }
 
-/// Xabar matni va o'yin tugmasi. `name` oxiriga «AI» shu yerda qo'shiladi.
-fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts) -> (String, &'static str) {
+/// Xabar matni va o'yin tugmasi. `name` oxiriga «AI» shu yerda qo'shiladi. `fresh`: AI bugun yozgan matnlar.
+fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts, fresh: Option<&Texts>) -> (String, &'static str) {
     let coins = thousands(facts.balance);
     let (texts, play): ([&str; LETTERS], _) = match lang {
         Lang::Uz => (
@@ -341,13 +395,14 @@ fn letter(lang: Lang, name: &str, pick: usize, facts: &Facts) -> (String, &'stat
     };
     let pick = pick % LETTERS;
     let fits = match pick {
-        1 => facts.gift,
-        3 => facts.battle,
-        5 => facts.balance >= 1_000,
+        GIFT => facts.gift,
+        BATTLE => facts.battle,
+        COINS => facts.balance >= 1_000,
         _ => true,
     };
     // To'g'ri kelmasa o'rniga umumiy gap: 7, 9 yoki 11.
-    let text = texts[if fits { pick } else { pick + 6 }].replace("{n}", &coins);
+    let pick = if fits { pick } else { pick + 6 };
+    let text = fresh.and_then(|t| t.get(lang, pick)).unwrap_or(texts[pick]).replace("{n}", &coins);
     (format!("🃏 {name} AI: {text}"), play)
 }
 
@@ -497,9 +552,8 @@ mod tests {
     async fn permission_is_read_once() {
         let bank = Bank::memory();
         bank.enter(&crate::auth::PlayerInfo::new(7, "Ali"), None, None, 1_000).await.unwrap();
-        let inviter = Inviter::new(bank.clone(), Arc::default(), None);
-        let idle = Idle { since: Instant::now(), called: None, allowed: None };
-        inviter.idle.lock().unwrap().insert(7, idle);
+        let inviter = Inviter::new(bank.clone(), Arc::default(), None, Writer::new(bank.clone(), "", None));
+        inviter.idle.lock().unwrap().insert(7, Idle::new());
         assert!(inviter.allowed(7).await);
         bank.set_calls(7, false).await.unwrap();
         assert!(inviter.allowed(7).await, "bazadan qayta so'ralmaydi");
@@ -530,19 +584,19 @@ mod tests {
     fn letters_say_who_writes() {
         let all = Facts { gift: true, balance: 12_500, battle: true };
         for lang in [Lang::Uz, Lang::Ru, Lang::En] {
-            let texts: HashSet<String> = (0..LETTERS).map(|p| letter(lang, "Sardor", p, &all).0).collect();
+            let texts: HashSet<String> = (0..LETTERS).map(|p| letter(lang, "Sardor", p, &all, None).0).collect();
             assert_eq!(texts.len(), LETTERS, "hammasi har xil");
             assert!(texts.iter().all(|t| t.starts_with("🃏 Sardor AI: ") && !t.contains("{n}")));
             // Yo'q narsa va'da qilinmaydi.
             for (p, sign) in [(1, "🎁"), (3, "⚔️"), (5, "💰")] {
-                assert!(letter(lang, "S", p, &all).0.contains(sign));
-                assert!(!letter(lang, "S", p, &Facts::default()).0.contains(sign));
+                assert!(letter(lang, "S", p, &all, None).0.contains(sign));
+                assert!(!letter(lang, "S", p, &Facts::default(), None).0.contains(sign));
             }
         }
         // Kuniga bir marta yozilganda ketma-ket 12 xabar ham takrorlanmaydi; sovg'asi ham, jang ham yo'q bo'lsa,
         // yonma-yon kunlarda baribir boshqa gap.
         for facts in [&all, &Facts::default()] {
-            let day = |d: u64| letter(Lang::Uz, "S", turn(777, d * DAY), facts).0;
+            let day = |d: u64| letter(Lang::Uz, "S", turn(777, d * DAY), facts, None).0;
             assert!((0..40).all(|d| day(d) != day(d + 1) && day(d) != day(d + 2) && day(d) != day(d + 3)));
         }
         assert_eq!((hour(0), hour(19 * 3_600)), (5, 0));

@@ -1033,6 +1033,7 @@ pub(crate) struct Memory {
     pub(crate) sources: crate::sources::MemSources,
     pub(crate) groups: crate::group::MemGroups,
     pub(crate) letters: HashMap<i64, crate::inviter::MemLetter>,
+    pub(crate) ai_keys: Vec<crate::writer::SealedKey>,
 }
 
 pub(crate) fn unix_now() -> i64 {

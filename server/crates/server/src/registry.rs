@@ -29,7 +29,7 @@ struct Entry {
 }
 
 /// AI stollari shu oraliqda ko'zdan kechiriladi.
-const ROOMS_EVERY: Duration = Duration::from_secs(5);
+const ROOMS_EVERY: Duration = Duration::from_secs(2);
 /// AI ochadigan stolning tikishi: yangi kelgan odam ham kira oladigan kichik summalar.
 const ROOM_STAKES: [u32; 4] = [100, 100, 500, 1_000];
 
@@ -190,11 +190,12 @@ impl Registry {
 
     /// AI'ning odam kutayotgan stoliga chaqirish. Hech qaysi stolda o'tirmaganlargina chaqiriladi.
     async fn invite_to_rooms(&self) {
+        let busy = self.seated();
+        self.social.inviter.playing(&busy);
         let rooms: Vec<TableSummary> = self.open_tables(50).into_iter().filter(|s| s.hosted).collect();
         if !self.ai_calls() || rooms.is_empty() {
             return;
         }
-        let busy = self.seated();
         for room in &rooms {
             self.social.inviter.call(room, &busy).await;
         }
@@ -300,8 +301,12 @@ impl Registry {
                         self.set_ai_wait(Duration::from_secs(wait));
                     }
                     self.set_ai_calls(s.calls);
+                    self.social.inviter.set_idle(Duration::from_secs(s.idle));
                     self.set_announces(s.announce);
                     self.set_ai_rooms(s.rooms);
+                    if let Err(e) = self.social.inviter.writer.load().await {
+                        tracing::warn!(error = ?e, "AI kalitlari o'qilmadi");
+                    }
                     match self.faces_changed().await {
                         Ok(()) => return,
                         Err(e) => tracing::warn!(error = ?e, "AI nomlari o'qilmadi, qayta urinaman"),

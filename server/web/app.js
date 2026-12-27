@@ -410,7 +410,7 @@
   }
 
   // Server javobiga shuncha vaqt beriladi: yurish xotirada bajariladi, qolganlari bazaga, ba'zilari Telegram'ga boradi.
-  const patience = (type) => (type === "ping" ? 4000 : type === "action" ? 5000 : ["share_invite", "check_task", "call_friend", "admin_add_channel", "admin_set_channel"].includes(type) ? 22000 : 12000);
+  const patience = (type) => (type === "ping" ? 4000 : type === "action" ? 5000 : ["share_invite", "check_task", "call_friend", "admin_add_channel", "admin_set_channel", "admin_ai_key_add"].includes(type) ? 22000 : 12000);
   function later(msg) {
     const key = JSON.stringify(msg);
     if (!outbox.some((x) => x.key === key)) outbox.push({ key, msg, at: Date.now() });
@@ -646,10 +646,15 @@
       case "admin":
         if (S.panel && m.channels.length > S.panel.channels.length) wipe("chat", "reward");
         if (S.panel && m.admins.length !== S.panel.admins.length) S.found = null;
+        if (S.panel && (m.ai_keys || []).length > (S.panel.ai_keys || []).length) { wipe("ai_key"); toast(t("task_done")); }
+        S.keySent = false;
         fillInsta(m);
         // Admin yozib turgan bo'lsa tegilmaydi, saqlangan bo'lsa «Bajarildi».
-        if (S.aiSent === m.ai_wait_s) toast(t("task_done"));
-        if (!S.panel || S.aiSent != null || S.form.ai_wait === String(S.panel.ai_wait_s)) S.form.ai_wait = String(m.ai_wait_s);
+        for (const k of ["ai_wait", "ai_idle"]) {
+          const now = String(m[k + "_s"]), sent = S.aiSent && S.aiSent.k === k;
+          if (sent && String(S.aiSent.n) === now) toast(t("task_done"));
+          if (!S.panel || sent || S.form[k] === String(S.panel[k + "_s"])) S.form[k] = now;
+        }
         S.aiSent = null;
         S.panel = m;
         render();
@@ -778,9 +783,14 @@
     // Tikishli o'yin ketayotganda bezovta qilinmaydi.
     if (S.table && S.table.stage === "playing" && S.table.mode !== "bot") return;
     if (S.table && S.table.code === m.code) return;
+    // Yangi odam birinchi o'yinini tanlayapti: AI taklifi oynani to'sib qo'ymaydi.
+    if (!m.from.id && S.modal && S.modal.kind === "hello") return;
     haptic("turn");
     sfx("call");
-    banner({ who: m.from, title: t("fr_calls", { name: nick(m.from.name, 14) }), sub: `${esc(gameName(m.game))} · ${coin(m.stake)}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
+    // AI (raqami 0) har safar boshqacha gap bilan chaqiradi.
+    const name = nick(m.from.name, 14);
+    const says = m.from.id ? [t("fr_calls", { name })] : t("ai_says", { name }).split("|");
+    banner({ who: m.from, title: says[Math.floor(Math.random() * says.length)], sub: `${esc(gameName(m.game))} · ${coin(m.stake)}`, act: ["answer-call", m.code, t("join")], ms: 15000 });
   }
   const friendList = () => ((S.friends && S.friends.list) || []).filter((x) => !x.me);
   // Yopiq stol ochiladi (saqlangan sozlamalar bilan), keyin do'st chaqiriladi yoki ulashish oynasi chiqadi.
@@ -1034,6 +1044,10 @@
     if (S.busy && (m.req === undefined || m.req === S.busy.req)) S.busy = null;
     if (S.btWait) { S.btWait = null; send({ type: "battle" }); } // jang shu orada tugagan bo'lishi mumkin
     S.instaSent = null;
+    if (S.keySent) {
+      S.keySent = false;
+      if (m.code === "bad_request") { toast(lang === "uz" && m.message ? m.message.charAt(0).toUpperCase() + m.message.slice(1) : t("adm_key_no"), true); return; }
+    }
     if (m.code === "stale" || m.code === "duplicate") { render(); return; }
     if (S.pendingJoin && m.req === undefined && ["not_found", "full", "started", "bot_table", "limit", "funds", "unavailable", "not_member"].includes(m.code)) {
       const silent = S.pendingJoin.silent;
@@ -2054,12 +2068,19 @@
     const me = p.admins.find((a) => a.id === S.me.id);
     const ai = me ? `<div class="row fw"><div class="grow"><b>${esc(t("adm_ai"))}</b><small>${esc(t("adm_ai_hint", { name: nick(S.me.name, 14) }))}</small></div>
       <button class="btn slim ${me.ai ? "green" : ""}" data-act="ai-face" data-v="${me.ai ? 0 : 1}">${esc(t(me.ai ? "ai_on" : "ai_off"))}</button></div>` : "";
-    const wait = owner ? `<div class="box"><div class="lbl">${esc(t("adm_ai_wait"))}</div>
-      <div class="inline">${input("ai_wait", t("adm_ai_wait"), "number")}<button class="btn slim gold" data-act="ai-wait">${esc(t("save"))}</button></div>
-      <div class="muted small">${esc(t(p.admins.some((a) => a.ai) ? "adm_ai_wait_hint" : "adm_ai_none"))}</div></div>` : "";
+    const plays = p.admins.some((a) => a.ai);
+    const wait = !owner ? "" : ["ai_wait", "ai_idle"].map((k) => `<div class="box"><div class="lbl">${esc(t("adm_" + k))}</div>
+      <div class="inline">${input(k, t("adm_" + k), "number")}<button class="btn slim gold" data-act="ai-time" data-v="${k}">${esc(t("save"))}</button></div>
+      <div class="muted small">${esc(t(plays || k === "ai_idle" ? `adm_${k}_hint` : "adm_ai_none"))}</div></div>`).join("");
     const rooms = !owner ? "" : ["rooms", "calls", "announce"].map((k) => { const on = k === "announce" ? p.announce : p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
-    const list = wait + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
+    // Kalitning o'zi serverdan qaytmaydi, faqat oxirgi 4 belgisi ko'rinadi.
+    const keys = !owner || !p.ai_keys ? "" : `<div class="box"><div class="lbl">${esc(t("adm_key"))} · ${p.ai_keys.length}/4</div>
+      ${p.ai_keys.map((k, i) => `<div class="inline" data-key="aikey${k.id}"><div class="grow"><b>${i + 1}. ••••${esc(k.tail)}</b> <span class="badge ${k.bad ? "red" : "gold"}">${esc(t(k.bad ? "adm_key_bad" : "adm_key_ok"))}</span></div>
+        <button class="btn slim red" data-act="ai-key-del" data-v="${k.id}">${esc(t("remove"))}</button></div>`).join("")}
+      ${p.ai_keys.length < 4 ? `<div class="inline">${input("ai_key", t("adm_key_ph"), "password")}<button class="btn slim gold" data-act="ai-key-add">${esc(t("adm_key_add"))}</button></div>` : ""}
+      <div class="muted small">${esc(p.ai_texts ? t("adm_key_done", { n: p.ai_texts, s: p.ai_sample || "" }) : t("adm_key_hint"))}</div></div>`;
+    const list = wait + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -3272,11 +3293,17 @@
       const q = (S.form.q || "").trim();
       if (q) send({ type: "admin_find", query: q });
     },
-    "ai-wait"() {
-      const n = parseInt(S.form.ai_wait, 10);
-      if (!(n === 0 || (n >= 5 && n <= 600))) { toast(t("adm_ai_wait_hint"), true); return; }
-      S.aiSent = send({ type: "admin_ai_wait", seconds: n }) ? n : null;
+    "ai-time"(k) {
+      const n = parseInt(S.form[k], 10);
+      if (!((n === 0 && k === "ai_wait") || (n >= 5 && n <= 600))) { toast(t(`adm_${k}_hint`), true); return; }
+      S.aiSent = send({ type: "admin_" + k, seconds: n }) ? { k, n } : null;
     },
+    "ai-key-add"() {
+      const key = (S.form.ai_key || "").trim();
+      if (key.length < 20) { toast(t("adm_key_ph"), true); return; }
+      if (send({ type: "admin_ai_key_add", key })) S.keySent = true;
+    },
+    "ai-key-del"(v) { ask({ title: t("adm_key_del_q"), yes: t("remove"), cls: "red" }, () => send({ type: "admin_ai_key_remove", id: parseInt(v, 10) })); },
     "ai-set"(v, el) { haptic("select"); send({ type: (el.dataset.k === "announce" ? "admin_" : "admin_ai_") + el.dataset.k, on: v === "1" }); },
     "ai-face"(v) { haptic("select"); send({ type: "admin_ai_face", on: v === "1" }); },
     "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },

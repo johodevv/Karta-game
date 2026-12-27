@@ -11,7 +11,7 @@ use kartaxona_server::admin::NewChannel;
 use kartaxona_server::app;
 use kartaxona_server::auth::{AuthConfig, PlayerInfo};
 use kartaxona_server::config::Config;
-use kartaxona_server::protocol::{GameKind, Stage, TableMode, TableSettings, TableSummary};
+use kartaxona_server::protocol::{ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use kartaxona_server::table::Timing;
 use kartaxona_server::telegram::{webhook_secret, TelegramConfig};
 use kartaxona_server::tour::{NewTour, TourStatus};
@@ -118,6 +118,7 @@ async fn setup_webhook_and_start_reply() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -302,6 +303,7 @@ async fn webhook_is_off_without_token() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: None,
     };
     let router = app::router(app::state(&config), &config);
@@ -360,6 +362,7 @@ async fn channel_tasks_pay_once_for_members() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![-1],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -467,6 +470,7 @@ async fn friends_get_messages_from_the_bot() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -561,6 +565,7 @@ async fn regions_battle_in_the_bot() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -728,6 +733,7 @@ async fn ad_links_show_where_people_come_from() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![-1],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -815,6 +821,7 @@ async fn slow_telegram_does_not_hold_players() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![-1],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -900,6 +907,7 @@ async fn call_everyone_in_the_group() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![900],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -979,6 +987,132 @@ async fn call_everyone_in_the_group() {
     assert!(report.contains("Chaqirildi: 7 kishi") && report.contains("jami 40"), "{report}");
 }
 
+/// Kalit bo'lsa matnni AI yozadi: birinchi model limitga tushsa ikkinchisi, u ham bo'lmasa tayyor matn ketadi.
+#[tokio::test]
+async fn ai_texts_are_written_fresh_with_a_safe_fallback() {
+    type Asked = Arc<Mutex<Vec<(String, String, String)>>>;
+    async fn gemini(
+        axum::extract::State((asked, works)): axum::extract::State<(Asked, bool)>,
+        axum::extract::Path(model): axum::extract::Path<String>,
+        headers: axum::http::HeaderMap,
+        body: String,
+    ) -> (axum::http::StatusCode, axum::Json<Value>) {
+        let key = headers["x-goog-api-key"].to_str().unwrap().to_string();
+        asked.lock().unwrap().push((model.clone(), key, body));
+        if asked.lock().unwrap().last().unwrap().1.contains("BEKOR") {
+            let e = json!({"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}});
+            return (axum::http::StatusCode::BAD_REQUEST, axum::Json(e));
+        }
+        if !works || !model.contains("lite") {
+            let e = json!({"error": {"code": 429, "status": "RESOURCE_EXHAUSTED"}});
+            return (axum::http::StatusCode::TOO_MANY_REQUESTS, axum::Json(e));
+        }
+        let part = |say: &str, gift: &str, battle: &str, coins: &str| {
+            let general: Vec<String> =
+                ["a", "b", "c", "d", "e", "f", "g", "h", "i"].iter().map(|x| say.replace('*', &x.repeat(3))).collect();
+            json!({"general": general, "gift": gift, "battle": battle, "coins": coins})
+        };
+        let draft = json!({
+            "uz": part("Yangi gap *: bir qo'l o'ynaymizmi?", "Yangi gap: sovg'angiz kutyapti!",
+                       "Yangi gap: viloyatlar jangi ketyapti!", "Yangi gap: hisobingizda {n} tanga bor"),
+            "ru": part("Новая мысль *: сыграем одну партию вместе?", "Новая мысль: ваш подарок ждёт!",
+                       "Новая мысль: идёт битва областей!", "Новая мысль: на счету монет: {n}"),
+            "en": part("A new idea *: shall we play one game?", "A new idea: your gift is waiting!",
+                       "A new idea: the battle of regions is on!", "A new idea: you have {n} coins"),
+        });
+        let thought = json!({"text": "o'ylayapman", "thought": true});
+        let parts = json!([thought, {"text": draft.to_string()}]);
+        let ok = json!({"candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": parts}}]});
+        (axum::http::StatusCode::OK, axum::Json(ok))
+    }
+
+    for works in [true, false] {
+        let asked: Asked = Arc::default();
+        // Kalitni tekshirish: Google notanish kalitga 400 qaytaradi.
+        async fn check(headers: axum::http::HeaderMap) -> axum::http::StatusCode {
+            let known = headers["x-goog-api-key"].to_str().unwrap().starts_with("SINOV");
+            if known {
+                axum::http::StatusCode::OK
+            } else {
+                axum::http::StatusCode::BAD_REQUEST
+            }
+        }
+        let router = Router::new()
+            .route("/v1beta/models", axum::routing::get(check))
+            .route("/v1beta/models/{model}", post(gemini))
+            .with_state((asked.clone(), works));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let calls: Calls = Arc::default();
+        let config = Config {
+            addr: "127.0.0.1:0".parse().unwrap(),
+            auth: AuthConfig { bot_token: Some("123:TEST".into()), dev_login: false, max_age_secs: 60 },
+            static_dir: None,
+            timing: Timing::default(),
+            max_tables: 10,
+            admin_ids: vec![],
+            ai_api: Some(base),
+            telegram: Some(TelegramConfig {
+                token: "123:TEST".into(),
+                public_url: "https://kartaxona.example".into(),
+                api_base: fake_telegram(calls.clone()).await,
+                mini_app: None,
+            }),
+        };
+        let state = app::state(&config);
+        let (bank, inviter) = (state.bank.clone(), &state.social.inviter);
+        for id in 501..=513 {
+            bank.ensure_player(&PlayerInfo::new(id, format!("Maxfiyjon{id}")), Some("uz"), 0).await.unwrap();
+            bank.age_player(id, 30 * 3_600);
+        }
+        bank.set_ai_face(501, true).await.unwrap();
+        let writer = &inviter.writer;
+        for wrong in ["qisqa", "BEGONA-kalit-0123456789abc", "SINOV kalit 0123456789 abcdef"] {
+            assert_eq!(writer.add_key(wrong, 1).await.unwrap_err().code, ErrorCode::BadRequest);
+        }
+        // Birinchi kalit keyin bekor qilingan: ikkinchisi ishlaydi. Beshinchisiga joy yo'q.
+        for key in ["SINOV-BEKOR-0123456789-aaaa", "SINOV-yaxshi-0123456789-bbbb"] {
+            writer.add_key(key, 1).await.unwrap();
+            assert!(writer.add_key(key, 1).await.is_err(), "ikki marta qo'shilmaydi");
+        }
+        assert!(!inviter.write_now().await, "avval ro'yxat olinadi");
+        let mut sent = 0;
+        for _ in 0..200 {
+            sent += usize::from(inviter.write_now().await);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(sent, 13, "matn kutilgani uchun hech kim qolib ketmaydi");
+        let texts: Vec<String> = calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m == "sendMessage")
+            .map(|(_, b)| b["text"].as_str().unwrap().to_string())
+            .collect();
+        assert!(texts.iter().all(|t| t.starts_with("🃏 Maxfiyjon501 AI: ")), "{texts:?}");
+        assert!(texts.iter().all(|t| t.contains("Yangi gap") == works), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("{n}") || t.contains("viloyat")), "jang yo'q: {texts:?}");
+
+        let rows = writer.keys().await.unwrap();
+        let tails: Vec<(&str, bool)> = rows.iter().map(|k| (k.tail.as_str(), k.bad)).collect();
+        assert_eq!(tails, [("aaaa", true), ("bbbb", false)]);
+        for key in ["SINOV-uchinchi-0123456789-cccc", "SINOV-tortinchi-0123456789-dddd"] {
+            writer.add_key(key, 1).await.unwrap();
+        }
+        assert!(writer.add_key("SINOV-beshinchi-0123456789-eeee", 1).await.is_err());
+        writer.remove_key(rows[0].id).await.unwrap();
+        assert_eq!(writer.keys().await.unwrap().len(), 3);
+
+        let asked = asked.lock().unwrap();
+        let good = asked.iter().filter(|(_, key, _)| !key.contains("BEKOR"));
+        let models: Vec<&str> = good.map(|(m, ..)| m.as_str()).take(2).collect();
+        assert_eq!(models, ["gemini-3.8-flash:generateContent", "gemini-3.5-flash-lite:generateContent"]);
+        assert!(asked.len() <= 8, "bekorga qayta-qayta so'ralmaydi: {}", asked.len());
+        assert!(!asked.iter().any(|(.., b)| b.contains("Maxfiyjon") || b.contains("50")), "o'yinchi haqida gap yo'q");
+    }
+}
+
 /// AI xabari: bir odamga bir marta, ismi «AI» bilan, o'chirish tugmasi ishlaydi.
 #[tokio::test]
 async fn ai_writes_once_and_can_be_silenced() {
@@ -991,6 +1125,7 @@ async fn ai_writes_once_and_can_be_silenced() {
         timing: Timing::default(),
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),
@@ -1049,6 +1184,7 @@ fn tg_config(api: String, timing: Timing) -> Config {
         timing,
         max_tables: 10,
         admin_ids: vec![],
+        ai_api: None,
         telegram: Some(TelegramConfig {
             token: "123:TEST".into(),
             public_url: "https://kartaxona.example".into(),

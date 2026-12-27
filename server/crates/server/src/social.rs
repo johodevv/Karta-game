@@ -17,6 +17,7 @@ use crate::hub::Hub;
 use crate::inviter::Inviter;
 use crate::protocol::{ApiError, ErrorCode, GameKind, ServerMsg, Stage, TableMode, TableSummary};
 use crate::telegram::{plain_name, thousands, Lang, Telegram};
+use crate::writer::Writer;
 
 /// Bitta do'stni qayta chaqirish oralig'i: ilovadagi va bot xabari bilan.
 const CALL_GAP_ONLINE: Duration = Duration::from_secs(20);
@@ -84,10 +85,10 @@ fn pass<K: std::hash::Hash + Eq + Copy>(map: &Mutex<HashMap<K, Instant>>, key: K
 }
 
 impl Social {
-    pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>) -> Arc<Social> {
+    pub fn new(bank: Bank, hub: Arc<Hub>, telegram: Option<Arc<Telegram>>, writer: Arc<Writer>) -> Arc<Social> {
         let battles = Battles::new(bank.clone(), Arc::clone(&hub), telegram.clone());
         Arc::new(Social {
-            inviter: Inviter::new(bank.clone(), Arc::clone(&hub), telegram.clone()),
+            inviter: Inviter::new(bank.clone(), Arc::clone(&hub), telegram.clone(), writer),
             crier: Crier::new(bank.clone(), telegram.clone()),
             battles,
             bank,

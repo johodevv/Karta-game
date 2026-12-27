@@ -20,6 +20,8 @@ pub struct Config {
     pub telegram: Option<TelegramConfig>,
     /// Egalar: Telegram raqamlari (`ADMIN_IDS`). Adminlarni ular qo'shadi.
     pub admin_ids: Vec<i64>,
+    /// Xabar yozadigan AI manzili. Bo'sh bo'lsa Google; testda soxta server.
+    pub ai_api: Option<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -72,6 +74,7 @@ impl Config {
             addr,
             admin_ids,
             telegram,
+            ai_api: var("GEMINI_API"),
             auth: AuthConfig {
                 bot_token: var("BOT_TOKEN"),
                 dev_login: var("DEV_LOGIN").as_deref() == Some("1"),

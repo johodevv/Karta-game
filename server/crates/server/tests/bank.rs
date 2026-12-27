@@ -8,6 +8,7 @@ use kartaxona_server::admin::AiSettings;
 use kartaxona_server::auth::PlayerInfo;
 use kartaxona_server::bank::{Ai, Bank, BankError, Pot, HOUSE, WELCOME_BONUS};
 use kartaxona_server::progress::{level_reward, CALENDAR, CALENDAR_ITEM};
+use kartaxona_server::writer::Writer;
 
 const DAY: u64 = 86_400;
 const NOW: u64 = 20_000 * DAY + 3_600;
@@ -1184,7 +1185,8 @@ async fn ai_flow(bank: Bank) {
     bank.set_ai_wait(60).await.unwrap();
     bank.set_ai_rooms(false).await.unwrap();
     bank.set_ai_calls(false).await.unwrap();
-    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true };
+    bank.set_ai_idle(40).await.unwrap();
+    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true, idle: 40 };
     assert_eq!(bank.ai_settings().await.unwrap(), ai(false, false));
     bank.set_ai_rooms(true).await.unwrap();
     bank.set_ai_calls(true).await.unwrap();
@@ -1214,6 +1216,33 @@ async fn postgres_ai() {
     let Some(url) = pg_url() else { return };
     Bank::migrate(&url).await.unwrap();
     ai_flow(Bank::postgres(&url).unwrap()).await;
+}
+
+/// AI kaliti bazada ochiq turmaydi, qayta yongan server uni o'qiy oladi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_ai_keys_are_not_readable() {
+    let Some(url) = pg_url() else { return };
+    Bank::migrate(&url).await.unwrap();
+    let google = axum::Router::new().route("/v1beta/models", axum::routing::get(|| async { "{}" }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Some(format!("http://{}", listener.local_addr().unwrap()));
+    tokio::spawn(async move { axum::serve(listener, google).await.unwrap() });
+    let key = "SINOV-baza-0123456789-zzzz";
+    let open = |secret: &str| Writer::new(Bank::postgres(&url).unwrap(), secret, base.clone());
+    let writer = open("token");
+    for k in writer.keys().await.unwrap() {
+        writer.remove_key(k.id).await.unwrap();
+    }
+    writer.add_key(key, 1).await.unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let row: String = sqlx::query_scalar("select row_to_json(k)::text from ai_keys k").fetch_one(&pool).await.unwrap();
+    assert!(!row.contains("SINOV") && !row.contains(&hex::encode("SINOV")), "{row}");
+    let state = |rows: Vec<kartaxona_server::writer::AiKeyRow>| rows.iter().map(|k| k.bad).collect::<Vec<_>>();
+    assert_eq!(state(open("token").keys().await.unwrap()), [false]);
+    assert_eq!(state(open("yangi token").keys().await.unwrap()), [true], "token almashsa kalit qayta so'raladi");
+    let id = writer.keys().await.unwrap()[0].id;
+    writer.remove_key(id).await.unwrap();
+    assert!(writer.keys().await.unwrap().is_empty());
 }
 
 /// AI xabarlari: bir marta belgilanadi, o'chirgan odamga yozilmaydi.

@@ -23,6 +23,7 @@ use crate::social::Social;
 use crate::telegram::{ad_visit, greets, same_secret, wants_battle, wants_start, wants_top, Telegram, Update};
 use crate::tour::{Deps, Tours};
 use crate::webjs::WebAppJs;
+use crate::writer::Writer;
 use crate::ws;
 
 pub struct AppState {
@@ -57,7 +58,9 @@ pub fn state(config: &Config) -> Arc<AppState> {
 pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
     let telegram = config.telegram.clone().map(Telegram::new);
     let hub = Arc::new(Hub::default());
-    let social = Social::new(bank.clone(), Arc::clone(&hub), telegram.clone());
+    let secret = config.auth.bot_token.as_deref().unwrap_or_default();
+    let writer = Writer::new(bank.clone(), secret, config.ai_api.clone());
+    let social = Social::new(bank.clone(), Arc::clone(&hub), telegram.clone(), writer);
     let registry = Registry::new(config.timing, config.max_tables, bank.clone(), Arc::clone(&social));
     let tours = Tours::start(Deps {
         bank: bank.clone(),

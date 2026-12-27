@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,6 +61,7 @@ async fn start_ai(turn_timeout: Duration, bank: Bank, ai_wait: Duration) -> (Soc
         },
         max_tables: 10,
         admin_ids: vec![-1],
+        ai_api: None,
         telegram: None,
     };
     let state = app::state_with_bank(&config, bank);
@@ -1614,10 +1616,29 @@ async fn owner_sets_when_the_ai_comes() {
         send(&mut vali, json!({"type": "leave", "code": t["code"]})).await;
         recv_until(&mut vali, "chiqdi", |v| v["type"] == "left").await;
     }
-    // Yangi server nusxasi saqlangan vaqtni o'qiydi.
+    // Bo'sh turgan odamni chaqirish vaqti ham shunday.
+    let inviter = &app.social.inviter;
+    assert_eq!(inviter.idle(), Duration::from_secs(15));
+    send(&mut vali, json!({"type": "admin_ai_idle", "seconds": 20})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    for bad in [0, 4, 601] {
+        send(&mut owner, json!({"type": "admin_ai_idle", "seconds": bad})).await;
+        assert_eq!(recv_until(&mut owner, "chegara", |v| v["type"] == "error").await["code"], "bad_request");
+    }
+    send(&mut owner, json!({"type": "admin_ai_idle", "seconds": 20})).await;
+    assert_eq!(recv_until(&mut owner, "panel", |v| v["type"] == "admin").await["ai_idle_s"], 20);
+    // AI kaliti: faqat ega qo'sha oladi, noto'g'risi saqlanmaydi, qolgan adminlar ro'yxatni ko'rmaydi.
+    for (ws, code) in [(&mut vali, "forbidden"), (&mut owner, "bad_request")] {
+        send(ws, json!({"type": "admin_ai_key_add", "key": "qisqa"})).await;
+        assert_eq!(recv_until(ws, "xato", |v| v["type"] == "error").await["code"], code);
+    }
+    send(&mut vali, json!({"type": "admin_ai_key_remove", "id": 1})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    // Yangi server nusxasi saqlangan vaqtlarni o'qiydi.
     app.registry.set_ai_wait(Duration::from_secs(30));
+    inviter.set_idle(Duration::from_secs(99));
     Arc::clone(&app.registry).load_settings().await;
-    assert_eq!(app.registry.ai_wait(), Duration::ZERO);
+    assert_eq!((app.registry.ai_wait(), inviter.idle()), (Duration::ZERO, Duration::from_secs(20)));
 }
 
 /// Onlayn zal bo'sh turmaydi: AI o'zi stol ochadi, odam stol ochsa joy beradi, odam kirsa o'ynaydi.
@@ -1717,6 +1738,30 @@ async fn ai_calls_only_free_players() {
     let g = recv_until(&mut guli, "taklif", |v| v["type"] == "friend_call").await;
     assert_ne!(a["code"], g["code"], "har kimga o'z stoli");
     assert_eq!(a["from"]["name"], "Soli AI");
+}
+
+/// Taklifga kirmagan odam tez-tez bezovta qilinmaydi, o'ynab chiqqan odam esa bo'sh tursa yana chaqiriladi.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ai_calls_again_after_a_game() {
+    let (addr, app) = start_copy(Duration::from_secs(10), Bank::memory()).await;
+    let (mut ali, _) = login_wallet(addr, 1, "Ali").await;
+    app.bank.set_ai_face(-1, true).await.unwrap();
+    app.registry.faces_changed().await.unwrap();
+    app.registry.tend_rooms().await;
+    let (inviter, rooms) = (&app.social.inviter, app.registry.open_tables(50));
+    let (none, me, idle) = (HashSet::new(), HashSet::from([-1]), Duration::from_millis(300));
+    assert!(!inviter.call_after(&rooms[0], &none, idle).await, "endi kirdi");
+    tokio::time::sleep(idle).await;
+    assert!(inviter.call_after(&rooms[0], &none, idle).await);
+    recv_until(&mut ali, "taklif", |v| v["type"] == "friend_call").await;
+    tokio::time::sleep(idle).await;
+    assert!(!inviter.call_after(&rooms[1], &none, idle).await, "kirmadi: hozircha tinch qo'yiladi");
+    inviter.playing(&me);
+    assert!(!inviter.call_after(&rooms[1], &me, idle).await, "o'ynayapti");
+    assert!(!inviter.call_after(&rooms[1], &none, idle).await, "o'yini endi tugadi");
+    tokio::time::sleep(idle).await;
+    assert!(inviter.call_after(&rooms[1], &none, idle).await);
+    recv_until(&mut ali, "yana taklif", |v| v["type"] == "friend_call").await;
 }
 
 /// Odam kutib turib mashqqa kirdi: AI baribir keladi (jonli serverda topilgan xato). Eski ilova bu paytda

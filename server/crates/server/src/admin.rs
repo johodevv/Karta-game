@@ -164,6 +164,9 @@ pub struct Stats {
     pub tables: i64,
 }
 
+/// Ega o'zgartirmagan bo'lsa AI shuncha soniyadan keyin chaqiradi.
+pub const AI_IDLE: u64 = 15;
+
 /// AI raqib sozlamalari (admin panel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AiSettings {
@@ -175,11 +178,13 @@ pub struct AiSettings {
     pub calls: bool,
     /// Odam ochgan stolni guruhga va ilovadagilarga aytadi.
     pub announce: bool,
+    /// Ilovada shuncha soniya o'ynamay turgan odamni AI o'z stoliga chaqiradi.
+    pub idle: u64,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings { wait: None, rooms: true, calls: true, announce: true }
+        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE }
     }
 }
 
@@ -346,15 +351,16 @@ impl Bank {
         match &self.store {
             Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
             Store::Pg(pool) => {
-                let row: Option<(Option<i32>, bool, bool, bool)> =
-                    sqlx::query_as("select wait_s, rooms, calls, announce from ai_settings")
+                let row: Option<(Option<i32>, bool, bool, bool, i32)> =
+                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s from ai_settings")
                         .fetch_optional(pool)
                         .await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce)| AiSettings {
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle)| AiSettings {
                     wait: wait.map(|s| s as u64),
                     rooms,
                     calls,
                     announce,
+                    idle: idle as u64,
                 }))
             }
         }
@@ -366,6 +372,18 @@ impl Bank {
             Store::Pg(pool) => {
                 let sql = "insert into ai_settings (wait_s) values ($1)
                            on conflict (id) do update set wait_s = excluded.wait_s";
+                sqlx::query(sql).bind(seconds as i32).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_ai_idle(&self, seconds: u64) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.idle = seconds,
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (idle_s) values ($1)
+                           on conflict (id) do update set idle_s = excluded.idle_s";
                 sqlx::query(sql).bind(seconds as i32).execute(pool).await?;
             }
         }

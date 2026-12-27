@@ -280,12 +280,18 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
     let mut stats: Stats = app.bank.stats().await?;
     stats.online = app.online.load(std::sync::atomic::Ordering::Relaxed);
     stats.tables = app.registry.len() as i64;
+    let writer = &app.social.inviter.writer;
+    let today = writer.today(crate::bank::unix_secs());
     Ok(ServerMsg::Admin {
+        ai_keys: if role == Role::Owner { writer.keys().await? } else { vec![] },
+        ai_texts: today.as_ref().map_or(0, |t| t.count()),
+        ai_sample: today.and_then(|t| t.get(crate::telegram::Lang::Uz, 0).map(str::to_string)),
         role,
         stats,
         admins: app.bank.admins(&app.owners).await?,
         channels: app.bank.channels().await?,
         ai_wait_s: app.registry.ai_wait().as_secs(),
+        ai_idle_s: app.social.inviter.idle().as_secs(),
         ai_rooms: app.registry.ai_rooms(),
         ai_calls: app.registry.ai_calls(),
         announce: app.registry.announces(),
@@ -594,6 +600,31 @@ async fn handle(
             app.bank.set_ai_wait(seconds).await?;
             app.registry.set_ai_wait(Duration::from_secs(seconds));
             tracing::info!(by = pid, seconds, "AI kirish vaqti o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiKeyAdd { key } => {
+            let r = need_role(app, pid, true).await?;
+            app.social.inviter.writer.add_key(&key, pid).await?;
+            tracing::info!(by = pid, "AI kaliti qo'shildi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiKeyRemove { id } => {
+            let r = need_role(app, pid, true).await?;
+            app.social.inviter.writer.remove_key(id).await?;
+            tracing::info!(by = pid, id, "AI kaliti o'chirildi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiIdle { seconds } => {
+            let r = need_role(app, pid, true).await?;
+            if !(5..=600).contains(&seconds) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "5 dan 600 soniyagacha"));
+            }
+            app.bank.set_ai_idle(seconds).await?;
+            app.social.inviter.set_idle(Duration::from_secs(seconds));
+            tracing::info!(by = pid, seconds, "AI chaqirish vaqti o'zgardi");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }

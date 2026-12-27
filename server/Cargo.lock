@@ -971,6 +971,7 @@ dependencies = [
 name = "kartaxona-server"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "axum",
  "form_urlencoded",
  "futures-util",
