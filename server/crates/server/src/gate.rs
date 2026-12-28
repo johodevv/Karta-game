@@ -13,7 +13,7 @@ use crate::admin::Task;
 use crate::app::AppState;
 use crate::bank::{Bank, BankError, Store};
 use crate::protocol::ServerMsg;
-use crate::telegram::Update;
+use crate::telegram::{Telegram, Update};
 
 /// A'zolik tasdig'i shuncha vaqt eslab qolinadi; Telegram javob bermagan bo'lsa qisqaroq.
 const MEMBER_TTL: Duration = Duration::from_secs(5 * 60);
@@ -91,9 +91,20 @@ pub async fn missing(app: &AppState, pid: i64) -> Result<Missing, BankError> {
 }
 
 async fn ask(app: &AppState, pid: i64) -> Result<Missing, BankError> {
+    let Some(tg) = app.telegram.as_ref() else { return Ok(Missing::default()) };
+    let out = lacks(&app.bank, tg, pid).await?;
+    if out.channels.is_empty() {
+        app.gate.keep(pid, if out.unsure { UNSURE_TTL } else { MEMBER_TTL });
+    } else {
+        app.gate.forget(pid);
+    }
+    Ok(out)
+}
+
+/// Telegram'ning hozirgi javobi, eslab qolinmaydi.
+pub(crate) async fn lacks(bank: &Bank, tg: &Telegram, pid: i64) -> Result<Missing, BankError> {
     let mut out = Missing::default();
-    let Some(tg) = app.telegram.as_ref() else { return Ok(out) };
-    let list = app.bank.required_channels().await?;
+    let list = bank.required_channels().await?;
     if list.is_empty() {
         return Ok(out);
     }
@@ -106,7 +117,7 @@ async fn ask(app: &AppState, pid: i64) -> Result<Missing, BankError> {
                 inside
             }
             // Telegram tanimadi, lekin bot uni shu guruhda ko'rgan.
-            Ok(None) => app.bank.group_has(ch.chat_id, pid).await?,
+            Ok(None) => bank.group_has(ch.chat_id, pid).await?,
             Err(e) => {
                 out.unsure = true;
                 tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi");
@@ -123,11 +134,6 @@ async fn ask(app: &AppState, pid: i64) -> Result<Missing, BankError> {
                 done: false,
             });
         }
-    }
-    if out.channels.is_empty() {
-        app.gate.keep(pid, if out.unsure { UNSURE_TTL } else { MEMBER_TTL });
-    } else {
-        app.gate.forget(pid);
     }
     Ok(out)
 }
@@ -206,18 +212,25 @@ pub async fn take_census(app: &AppState) -> Result<Census, BankError> {
     }
     let ids = app.bank.recent_players(CENSUS_DAYS, CENSUS_MAX).await?;
     out.played = ids.len();
-    let mut answers = stream::iter(ids).map(|id| ask(app, id)).buffer_unordered(AT_ONCE);
-    while let Some(m) = answers.next().await {
+    // So'nggi bir kunda o'ynagan-u, hozir guruhda yo'qlar: faqat o'ynab bo'lib chiqib ketganlar bo'lishi kerak.
+    let mut late = 0;
+    let day_ago = crate::bank::unix_now() - 86_400;
+    let mut answers =
+        stream::iter(ids).map(|(id, at)| async move { (ask(app, id).await, at >= day_ago) }).buffer_unordered(AT_ONCE);
+    while let Some((m, today)) = answers.next().await {
         let m = m?;
         match (m.channels.is_empty(), m.unsure) {
-            (false, _) => out.outside += 1,
+            (false, _) => {
+                out.outside += 1;
+                late += usize::from(today);
+            }
             (true, true) => out.unsure += 1,
             (true, false) => out.inside += 1,
         }
     }
     drop(answers);
     let Census { played, inside, outside, unsure } = out;
-    tracing::info!(played, inside, outside, unsure, "so'nggi kunlarda o'ynaganlar guruhda bormi");
+    tracing::info!(played, inside, outside, late, unsure, "so'nggi kunlarda o'ynaganlar guruhda bormi");
     *app.gate.census.lock().expect("qulf") = Some(out);
     Ok(out)
 }
@@ -237,25 +250,25 @@ impl Bank {
         }
     }
 
-    /// So'nggi `days` kunda tikish bilan o'ynaganlar.
-    async fn recent_players(&self, days: i64, max: i64) -> Result<Vec<i64>, BankError> {
+    /// So'nggi `days` kunda tikish bilan o'ynaganlar va oxirgi tikish vaqti.
+    async fn recent_players(&self, days: i64, max: i64) -> Result<Vec<(i64, i64)>, BankError> {
         let since = crate::bank::unix_now() - days * 86_400;
         match &self.store {
             Store::Memory(m) => {
                 let m = m.lock().expect("qulf");
-                let mut ids: Vec<i64> = m
-                    .ledger
-                    .iter()
-                    .filter(|(_, e)| e.kind == "stake" && e.at >= since)
-                    .filter_map(|(p, _)| *p)
-                    .collect();
-                ids.sort_unstable();
-                ids.dedup();
-                Ok(ids)
+                let mut last: HashMap<i64, i64> = HashMap::new();
+                for (p, e) in m.ledger.iter().filter(|(_, e)| e.kind == "stake" && e.at >= since) {
+                    if let Some(p) = p {
+                        let at = last.entry(*p).or_insert(e.at);
+                        *at = e.at.max(*at);
+                    }
+                }
+                Ok(last.into_iter().collect())
             }
-            Store::Pg(pool) => Ok(sqlx::query_scalar(
-                "select distinct player_id from ledger
-                 where kind = 'stake' and player_id > 0 and created_at >= to_timestamp($1::bigint) limit $2",
+            Store::Pg(pool) => Ok(sqlx::query_as(
+                "select player_id, extract(epoch from max(created_at))::bigint from ledger
+                 where kind = 'stake' and player_id > 0 and created_at >= to_timestamp($1::bigint)
+                 group by player_id limit $2",
             )
             .bind(since)
             .bind(max)

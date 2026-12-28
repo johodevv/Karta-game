@@ -243,6 +243,23 @@ impl Inviter {
             balance: wallet.map_or(0, |w| w.balance),
             battle: matches!(battle, Ok(Some(b)) if b.closed_at.is_none() && b.ends_at > now as i64),
         };
+        // Majburiy guruhga qo'shilmagan odam o'ynay olmaydi: unga avval qo'shilish taklif qilinadi.
+        let lacks = crate::gate::lacks(&self.bank, tg, id).await.map(|m| m.channels).unwrap_or_default();
+        if let Some(group) = lacks.into_iter().find(|c| c.kind.ends_with("group")) {
+            let done = self.bank.tasks(id).await.is_ok_and(|t| t.iter().any(|t| t.id == group.id && t.done));
+            let reward = if done { 0 } else { group.reward };
+            let (text, join, play) = join_letter(lang, &name, turn_of(id, now), &facts, reward);
+            let rows = json!([
+                [{"text": join, "url": group.link}],
+                [{"text": play, "web_app": {"url": tg.app_url(&Start { online: true, ..Start::default() })}}],
+                [switch(lang, true)],
+            ]);
+            let sent = self.post(tg, id, &text, rows).await;
+            if sent {
+                tracing::info!("guruhda yo'q o'yinchi guruhga chaqirildi");
+            }
+            return sent;
+        }
         let fresh = self.writer.today(now);
         let few = self.bank.games_played(id).await.ok().filter(|_| own_turn(id, now)).and_then(|g| few_games(lang, g));
         let (mut text, play) = letter(lang, &name, turn(id, now), &facts, fresh.as_deref());
@@ -250,14 +267,12 @@ impl Inviter {
             text = format!("🃏 {name} 🤖: {own}");
         }
         let link = Start { online: true, ..Start::default() };
-        let body = json!({
-            "chat_id": id,
-            "text": text,
-            "reply_markup": {"inline_keyboard": [
-                [{"text": play, "web_app": {"url": tg.app_url(&link)}}],
-                [switch(lang, true)],
-            ]},
-        });
+        let rows = json!([[{"text": play, "web_app": {"url": tg.app_url(&link)}}], [switch(lang, true)]]);
+        self.post(tg, id, &text, rows).await
+    }
+
+    async fn post(&self, tg: &Telegram, id: i64, text: &str, rows: serde_json::Value) -> bool {
+        let body = json!({"chat_id": id, "text": text, "reply_markup": {"inline_keyboard": rows}});
         match tg.call("sendMessage", body).await {
             Ok(_) => true,
             Err(e) => {
@@ -339,7 +354,72 @@ pub(crate) const COINS: usize = 5;
 
 /// Har kuni navbatdagi matn, har kimga o'zinikidan boshlab: bir odamga ketma-ket ikki marta bir xil gap bormaydi.
 fn turn(id: i64, now: u64) -> usize {
-    ((id as u64 % LETTERS as u64 + (now + DAY_SHIFT) / DAY) % LETTERS as u64) as usize
+    turn_of(id, now) % LETTERS
+}
+
+fn turn_of(id: i64, now: u64) -> usize {
+    (id as u64 % LETTERS as u64 + (now + DAY_SHIFT) / DAY) as usize
+}
+
+/// Guruhda yo'q o'yinchiga: qiziqarli sabab va ikki qadam (qo'shilish, keyin o'ynash).
+/// `reward`: qo'shilgani uchun hali olinmagan tanga.
+fn join_letter(
+    lang: Lang,
+    name: &str,
+    pick: usize,
+    facts: &Facts,
+    reward: i64,
+) -> (String, &'static str, &'static str) {
+    let coins = thousands(facts.balance);
+    let gift = thousands(reward);
+    let (mut texts, steps) = match lang {
+        Lang::Uz => (
+            vec![
+                "Hamma o‘yinchilar endi bitta guruhda 🔥\n\nQo‘shiling, u yerda raqib topish oson!".to_string(),
+                "Davramizda siz yetishmayapsiz 😄\n\nGuruhga qo‘shiling, keyin bir qo‘l o‘ynaymiz!".to_string(),
+            ],
+            ("1️⃣ Guruhga qo‘shilish", "2️⃣ Kirib o‘ynash"),
+        ),
+        Lang::Ru => (
+            vec![
+                "Все игроки теперь в одной группе 🔥\n\nВступайте, там легко найти соперника!".to_string(),
+                "В нашей компании не хватает вас 😄\n\nВступайте в группу, и сыграем партию!".to_string(),
+            ],
+            ("1️⃣ Вступить в группу", "2️⃣ Зайти и сыграть"),
+        ),
+        Lang::En => (
+            vec![
+                "All the players are in one group now 🔥\n\nJoin us, it’s easy to find an opponent there!".to_string(),
+                "Our circle is missing you 😄\n\nJoin the group and let’s play a game!".to_string(),
+            ],
+            ("1️⃣ Join the group", "2️⃣ Come and play"),
+        ),
+    };
+    if reward > 0 {
+        texts.push(match lang {
+            Lang::Uz => format!("Guruhga qo‘shilganga {gift} tanga sovg‘a 🎁\n\nQo‘shiling va o‘yindagi «Vazifalar»dan oling, keyin o‘ynaymiz!"),
+            Lang::Ru => format!("За вступление в группу дарим монеты: {gift} 🎁\n\nВступите, заберите их в разделе «Задания», и сыграем!"),
+            Lang::En => format!("Join the group and get {gift} coins 🎁\n\nCollect them in “Tasks” inside the game, then let’s play!"),
+        });
+    }
+    if facts.battle {
+        texts.push(match lang {
+            Lang::Uz => "Viloyatlar jangi ketyapti ⚔️ Viloyatingizga sizning g‘alabangiz kerak!\n\nGuruhga qo‘shiling va ochko qo‘shing.".into(),
+            Lang::Ru => "Идёт битва областей ⚔️ Вашей области нужна ваша победа!\n\nВступайте в группу и приносите очки.".into(),
+            Lang::En => "The battle of regions is on ⚔️ Your region needs your win!\n\nJoin the group and score points.".into(),
+        });
+    }
+    if facts.balance >= 1_000 {
+        texts.push(match lang {
+            Lang::Uz => {
+                format!("Hisobingizda {coins} tanga kutib turibdi 💰\n\nGuruhga qo‘shiling va o‘yinni davom ettiring!")
+            }
+            Lang::Ru => format!("На вашем счету ждут монеты: {coins} 💰\n\nВступайте в группу и продолжайте игру!"),
+            Lang::En => format!("Your balance has {coins} coins waiting 💰\n\nJoin the group and keep playing!"),
+        });
+    }
+    let text = &texts[pick % texts.len()];
+    (format!("🃏 {name} 🤖: {text}"), steps.0, steps.1)
 }
 
 /// Xabar matni va o'yin tugmasi. `name` oxiriga «AI» shu yerda qo'shiladi. `fresh`: AI bugun yozgan matnlar.
@@ -633,6 +713,18 @@ mod tests {
             assert!((0..40).all(|d| day(d) != day(d + 1) && day(d) != day(d + 2) && day(d) != day(d + 3)));
         }
         assert_eq!((hour(0), hour(19 * 3_600)), (5, 0));
+        // Guruhga chaqiruv: har kuni boshqa sabab, yo'q narsa aytilmaydi.
+        for lang in [Lang::Uz, Lang::Ru, Lang::En] {
+            let day = |d: u64, f: &Facts, reward| join_letter(lang, "Sardor", turn_of(777, d * DAY), f, reward).0;
+            let full: HashSet<String> = (0..5).map(|d| day(d, &all, 1_000)).collect();
+            assert_eq!(full.len(), 5);
+            assert!(full.iter().all(|t| t.starts_with("🃏 Sardor 🤖: ")));
+            for d in 0..10 {
+                let bare = day(d, &Facts::default(), 0);
+                assert!(!["🎁", "⚔️", "💰"].iter().any(|s| bare.contains(s)), "{bare}");
+                assert_ne!(bare, day(d + 1, &Facts::default(), 0));
+            }
+        }
         // Kam o'ynaganga o'z gapi kunora boradi, ko'p o'ynaganga yo'q.
         assert_ne!(own_turn(777, 0), own_turn(777, DAY));
         for lang in [Lang::Uz, Lang::Ru, Lang::En] {

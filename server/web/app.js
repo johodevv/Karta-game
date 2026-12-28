@@ -2199,7 +2199,7 @@
     const I = S.insight;
     if (!I) return now + spin();
     const G = I.members;
-    const group = G ? `<div class="sec">${esc(t("in_group"))}</div><div class="stats">${["played", "inside", "outside"].concat(G.unsure ? "unsure" : []).map((k) => tile(fmt(G[k]), t("in_g_" + k))).join("")}</div>` : "";
+    const group = G ? `<div class="sec">${esc(t("in_group"))}</div><div class="stats">${["played", "inside", "outside"].concat(G.unsure ? "unsure" : []).map((k) => tile(fmt(G[k]), t("in_g_" + k))).join("")}</div>${G.outside ? `<p class="muted small">${esc(t("in_g_note"))}</p>` : ""}` : "";
     const cols = ["fresh", "played", "games", "staked", "with_ai"];
     const days = `<div class="sec">${esc(t("in_days"))}</div><div class="dtable"><table><thead><tr><th></th>${cols.concat("commission", "ai_profit").map((k) => `<th>${esc(t("in_" + k))}</th>`).join("")}</tr></thead>
       <tbody>${I.days.map((d, i) => `<tr><td>${esc(i ? dayName(d.day) : t("in_today"))}</td>${cols.map((k) => `<td>${fmt(d[k])}</td>`).join("")}<td>${coin(d.commission)}</td><td>${profit(d.ai_profit)}</td></tr>`).join("")}</tbody></table></div>`;

@@ -1308,6 +1308,47 @@ fn tg_config(api: String, timing: Timing) -> Config {
     }
 }
 
+/// Majburiy guruhda yo'q odamga avval guruhga qo'shilish taklif qilinadi, a'zoga odatdagi xabar boradi.
+#[tokio::test]
+async fn outsiders_are_invited_to_the_group() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let state = app::state(&tg_config(api, Timing::default()));
+    let (bank, inviter) = (state.bank.clone(), &state.social.inviter);
+    let group = NewChannel {
+        chat_id: -100999,
+        kind: "supergroup".into(),
+        title: "Karta Xona".into(),
+        username: None,
+        link: "https://t.me/x".into(),
+        reward: 0,
+    };
+    bank.add_channel(&group, 900).await.unwrap();
+    let id = bank.channels().await.unwrap()[0].id;
+    bank.set_channel(id, true, 0, Some(true)).await.unwrap();
+    for (id, name) in [(501, "Sardor"), (302, "Azo"), (502, "Begona")] {
+        bank.ensure_player(&PlayerInfo::new(id, name), Some("uz"), 0).await.unwrap();
+    }
+    bank.age_player(302, 30 * 3_600);
+    bank.age_player(502, 30 * 3_600);
+    bank.set_ai_face(501, true).await.unwrap();
+    assert!(!inviter.write_now().await, "avval ro'yxat olinadi");
+    assert!(inviter.write_now().await && inviter.write_now().await);
+    assert!(!inviter.write_now().await, "har kimga bittadan");
+    let letter = |to: i64| {
+        let calls = calls.lock().unwrap();
+        calls.iter().find(|(m, b)| m == "sendMessage" && b["chat_id"] == to).map(|(_, b)| b.clone()).unwrap()
+    };
+    let (member, outsider) = (letter(302), letter(502));
+    let play = "https://kartaxona.example/?go=onlayn";
+    let kb = &outsider["reply_markup"]["inline_keyboard"];
+    assert_eq!(kb[0][0]["url"], "https://t.me/x");
+    assert_eq!((&kb[1][0]["web_app"]["url"], &kb[2][0]["callback_data"]), (&json!(play), &json!("ai_off")));
+    assert!(outsider["text"].as_str().unwrap().starts_with("🃏 Sardor 🤖: "));
+    assert!(outsider["text"].as_str().unwrap().to_lowercase().contains("qo‘shiling"), "{outsider}");
+    assert_eq!(member["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"], play);
+}
+
 /// Odam ochgan stol guruhga bitta taklif bo'lib chiqadi; stol to'lsa yoki yopilsa o'chadi.
 #[tokio::test]
 async fn open_tables_are_announced_in_the_group() {
