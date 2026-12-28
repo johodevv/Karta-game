@@ -4,9 +4,8 @@
 //! kichikroq sovrin va qisqa oltin a'zolik oladi.
 //!
 //! - Jangni ega admin paneldan boshlaydi, bir vaqtda faqat bitta jang bo'ladi.
-//! - Bot bilan mashq hisoblanmaydi. Bir juftlik kuniga ko'pi bilan `PAIR_DAILY` marta ochko beradi:
-//!   bir odam ikki hisob bilan viloyatini ko'tarib yubormaydi. Hamma AI birgalikda bitta raqib (`AI`):
-//!   ulardan ham kuniga shuncha ochko olinadi.
+//! - Bot bilan mashq hisoblanmaydi. Odam yoki AI ustidan har bir g'alaba ochko beradi, kunlik chegara
+//!   yo'q (egasining qarori): bir raqibni necha marta yutsa, shuncha ochko.
 //! - Viloyat birinchi ochkogacha o'zgartiriladi, keyin jang oxirigacha o'sha.
 //! - Sovrinlar bir martalik kalit bilan yoziladi: server o'chib yonsa ham ikki marta berilmaydi.
 //!
@@ -18,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::bank::{day_of, pg_credit, unix_now, Bank, BankError, Store};
+use crate::bank::{pg_credit, unix_now, Bank, BankError, Store};
 use crate::friends::Start;
 use crate::hub::Hub;
 use crate::protocol::{ApiError, ErrorCode, ServerMsg};
@@ -27,10 +26,6 @@ use crate::telegram::{thousands, Lang, Telegram};
 /// Katta sovrin oladigan o'yinchilar soni va buning uchun eng kam g'alaba.
 pub const TOP_N: usize = 5;
 pub const MIN_WINS: i32 = 10;
-/// Bir juftlikning bir kunda hisobga olinadigan o'yinlari.
-pub const PAIR_DAILY: i32 = 5;
-/// `battle_pairs` da AI raqibning o'rni (Telegram raqami 0 bo'lmaydi).
-pub const AI: i64 = 0;
 /// Jang davomiyligi (kun).
 pub const DAYS: [i64; 4] = [3, 7, 15, 30];
 pub const MAX_PRIZE: i64 = 10_000_000;
@@ -192,8 +187,7 @@ pub struct Scored {
     /// `None`: hali viloyat tanlamagan.
     pub region: Option<String>,
     pub wins: i32,
-    /// Shu o'yin ochko berdimi. Viloyati bor, lekin `false`: shu raqiblar bilan bugungi
-    /// `PAIR_DAILY` ta o'yin hisoblab bo'lingan.
+    /// Shu o'yin ochko berdimi (`false`: viloyat tanlanmagan).
     pub counted: bool,
 }
 
@@ -249,10 +243,6 @@ fn gold_days(top: bool) -> i32 {
     }
 }
 
-fn pair_key(a: i64, b: i64) -> (i64, i64) {
-    (a.min(b), a.max(b))
-}
-
 // ---------- xotiradagi daftar ----------
 
 struct MemRow {
@@ -265,7 +255,6 @@ struct MemRow {
 pub(crate) struct MemBattles {
     list: Vec<Battle>,
     rows: HashMap<(i32, i64), MemRow>,
-    pairs: HashMap<(i32, i64, i64, i64), i32>,
 }
 
 impl MemBattles {
@@ -408,24 +397,15 @@ impl Bank {
         }
     }
 
-    /// O'yin tugadi: g'oliblarning viloyatiga ochko. Jang ochiq bo'lmasa bo'sh ro'yxat.
-    pub async fn battle_score(
-        &self,
-        id: i32,
-        winners: &[i64],
-        losers: &[i64],
-        now: i64,
-    ) -> Result<Vec<Scored>, BankError> {
+    /// O'yin tugadi: har bir g'olibning viloyatiga bitta ochko. Jang ochiq bo'lmasa bo'sh ro'yxat.
+    pub async fn battle_score(&self, id: i32, winners: &[i64], now: i64) -> Result<Vec<Scored>, BankError> {
         let mut out = Vec::new();
-        if winners.is_empty() || losers.is_empty() {
+        if winners.is_empty() {
             return Ok(out);
         }
-        let day = day_of(now.max(0) as u64);
         // Tartib doim bir xil: bir vaqtda tugagan ikki o'yin bir-birini qulflab qolmaydi.
         let mut winners = winners.to_vec();
         winners.sort_unstable();
-        let mut losers = losers.to_vec();
-        losers.sort_unstable();
         match &self.store {
             Store::Memory(m) => {
                 let m = &mut m.lock().expect("qulf").battles;
@@ -437,18 +417,9 @@ impl Bank {
                         out.push(Scored { player: w, region: None, wins: 0, counted: false });
                         continue;
                     };
-                    let mut counted = false;
-                    for &l in &losers {
-                        let (a, b) = pair_key(w, l);
-                        let n = m.pairs.entry((id, day, a, b)).or_default();
-                        *n += 1;
-                        counted |= *n <= PAIR_DAILY;
-                    }
-                    if counted {
-                        r.wins += 1;
-                        r.last_win = now;
-                    }
-                    out.push(Scored { player: w, region: Some(r.region.clone()), wins: r.wins, counted });
+                    r.wins += 1;
+                    r.last_win = now;
+                    out.push(Scored { player: w, region: Some(r.region.clone()), wins: r.wins, counted: true });
                 }
             }
             Store::Pg(pool) => {
@@ -465,46 +436,18 @@ impl Bank {
                     return Ok(out);
                 }
                 for w in winners {
-                    let joined: Option<(String, i32)> = sqlx::query_as(
-                        "select region, wins from battle_players where battle_id = $1 and player_id = $2",
+                    let row: Option<(String, i32)> = sqlx::query_as(
+                        "update battle_players set wins = wins + 1, last_win = $3
+                         where battle_id = $1 and player_id = $2 returning region, wins",
                     )
                     .bind(id)
                     .bind(w)
+                    .bind(now)
                     .fetch_optional(&mut *tx)
                     .await?;
-                    let Some((region, wins)) = joined else {
-                        out.push(Scored { player: w, region: None, wins: 0, counted: false });
-                        continue;
-                    };
-                    let mut counted = false;
-                    for &l in &losers {
-                        let (a, b) = pair_key(w, l);
-                        let n: i32 = sqlx::query_scalar(
-                            "insert into battle_pairs (battle_id, day, a, b, n) values ($1, $2, $3, $4, 1)
-                             on conflict (battle_id, day, a, b) do update set n = battle_pairs.n + 1 returning n",
-                        )
-                        .bind(id)
-                        .bind(day as i32)
-                        .bind(a)
-                        .bind(b)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                        counted |= n <= PAIR_DAILY;
-                    }
-                    let (region, wins) = if counted {
-                        sqlx::query_as(
-                            "update battle_players set wins = wins + 1, last_win = $3
-                             where battle_id = $1 and player_id = $2 returning region, wins",
-                        )
-                        .bind(id)
-                        .bind(w)
-                        .bind(now)
-                        .fetch_one(&mut *tx)
-                        .await?
-                    } else {
-                        (region, wins)
-                    };
-                    out.push(Scored { player: w, region: Some(region), wins, counted });
+                    let counted = row.is_some();
+                    let (region, wins) = row.map_or((None, 0), |(r, n)| (Some(r), n));
+                    out.push(Scored { player: w, region, wins, counted });
                 }
                 tx.commit().await?;
             }
@@ -837,24 +780,21 @@ impl Battles {
     /// Odamlar o'rtasidagi o'yin tugadi (`outcome`: o'yinchi va yutganmi).
     /// `ai_lost`: yutqazganlar orasida AI bor.
     pub async fn game_over(&self, outcome: &[(i64, bool)], ai_lost: bool) {
-        let side = |won: bool| outcome.iter().filter(|o| o.1 == won).map(|o| o.0).collect::<Vec<i64>>();
-        let (winners, mut losers) = (side(true), side(false));
-        // Odam ham yutqazgan bo'lsa chegara o'sha odam bilan hisoblanadi.
-        if losers.is_empty() && ai_lost {
-            losers.push(AI);
-        }
-        if winners.is_empty() || losers.is_empty() {
+        let winners: Vec<i64> = outcome.iter().filter(|o| o.1).map(|o| o.0).collect();
+        // Hech kim yutqazmagan bo'lsa (durang) ochko yo'q.
+        let lost = ai_lost || outcome.iter().any(|o| !o.1);
+        if winners.is_empty() || !lost {
             return;
         }
-        if let Err(e) = self.score(&winners, &losers).await {
+        if let Err(e) = self.score(&winners).await {
             tracing::warn!(error = ?e, "jang ochkosi yozilmadi");
         }
     }
 
-    async fn score(&self, winners: &[i64], losers: &[i64]) -> Result<(), BankError> {
+    async fn score(&self, winners: &[i64]) -> Result<(), BankError> {
         let now = unix_now();
         let Some(b) = self.latest().await?.filter(|b| b.running(now)) else { return Ok(()) };
-        let scored = self.bank.battle_score(b.id, winners, losers, now).await?;
+        let scored = self.bank.battle_score(b.id, winners, now).await?;
         if !scored.iter().any(|s| self.hub.is_online(s.player)) {
             return Ok(());
         }

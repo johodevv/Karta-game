@@ -1883,7 +1883,6 @@
 
   // ---------- viloyatlar jangi ----------
   // Har g'alaba o'yinchi tanlagan viloyatga bitta ochko. Hamma hisob serverda (battle.rs), bu yerda faqat ko'rsatiladi.
-  const PAIR_DAILY = 5; // bir raqib (yoki hamma AI) bilan kuniga hisobga o'tadigan o'yinlar (battle.rs PAIR_DAILY)
   const rg = (id) => t("rg_" + id);
   const rgIcon = (id) => `<i class="rg-i">${ART.region(id)}</i>`;
   // Tor joyda nom ikki qatorga bo'linadi (Qoraqal-pog‘iston, Toshkent viloyati): `--ep` — eng uzun bo'lagining eni.
@@ -3110,8 +3109,7 @@
       const r = a.battle.region, pic = r ? ART.region(r) : ART.big("swords");
       if (!r) facts.push(`<span class="fact" data-key="bt">${pic}${esc(t("battle"))}<button class="btn slim green" data-act="bt-choose">${esc(t("bt_choose"))}</button></span>`);
       else if (a.battle.picked) fact(pic, esc(rg(r)) + I("check"), "up");
-      else if (a.battle.counted) fact(pic, `${esc(rg(r))}<b>+1</b>${a.battle.place ? esc(t("bt_place", { n: a.battle.place })) : ""}`, "up");
-      else fact(pic, esc(t(withAi(tbl) ? "bt_limit_ai" : "bt_limit", { n: PAIR_DAILY })));
+      else fact(pic, `${esc(rg(r))}<b>+1</b>${a.battle.place ? esc(t("bt_place", { n: a.battle.place })) : ""}`, "up");
     }
     if (a.done && a.done.streak > 1) fact(ART.big("fire"), `${esc(t("streak"))}<b>${a.done.streak}</b>`);
     if (a.done && a.done.points && friendList().length) fact(ART.big("friends"), `${esc(t("week"))}<b>+${a.done.points}</b>`);
@@ -3257,7 +3255,7 @@
     },
     "bt-help"() {
       const b = S.battle || { top_n: 5, min_wins: 10, top_prize: 1000000, all_prize: 100000, gold_top: 30, gold_all: 7 };
-      S.modal = { kind: "info", wide: true, title: t("battle"), text: t("bt_rules", { p: PAIR_DAILY, m: b.top_n, w: b.min_wins, a: fmt(b.top_prize), b: fmt(b.all_prize), g: b.gold_top, h: b.gold_all }) };
+      S.modal = { kind: "info", wide: true, title: t("battle"), text: t("bt_rules", { m: b.top_n, w: b.min_wins, a: fmt(b.top_prize), b: fmt(b.all_prize), g: b.gold_top, h: b.gold_all }) };
       render();
     },
     "bt-share"() {

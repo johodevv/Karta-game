@@ -68,7 +68,7 @@ Tugmalar:
 - Navbat kutayotganda karta oldindan tanlansa, yurish kelganda mos kelmagani o‘zi tushadi (`playableSel`).
 - Telefon ekraniga belgi (`addToHomeScreen`, Telegram 8.0): Vazifalarda turadi, uchinchi o‘yindan keyin bosh sahifada bir marta taklif qilinadi. Qo‘yilgani `homeScreenAdded` hodisasidan yoki `checkHomeScreenStatus` dan bilinadi.
 - Taklif: havoladagi `startapp=join_KOD` (server `welcome.invite` da qaytaradi) yoki `?join=KOD`. Turnir: `startapp=tour_ID` (`welcome.tour`) yoki `?tour=ID`.
-- Viloyatlar jangi: `startapp=viloyat` yoki `viloyat_<chaqirgan id>` (server `welcome.battle` da qaytaradi) yoki `?go=viloyat`: jang ekrani ochiladi, yangi odam avval viloyatini, keyin o‘yinni tanlaydi. Ochko serverda hisoblanadi (`battle.rs`), har g‘alabadan keyin `battle_win`, yakunda `battle_prize` keladi. `PAIR_DAILY` ikkala tomonda bir xil bo‘lsin.
+- Viloyatlar jangi: `startapp=viloyat` yoki `viloyat_<chaqirgan id>` (server `welcome.battle` da qaytaradi) yoki `?go=viloyat`: jang ekrani ochiladi, yangi odam avval viloyatini, keyin o‘yinni tanlaydi. Ochko serverda hisoblanadi (`battle.rs`), har g‘alabadan keyin `battle_win`, yakunda `battle_prize` keladi.
 - Bot nomi (`api/config`) `localStorage` da ham turadi (`kx.cfg`). Kelmay qolgan yoki server hali bilmagan bo‘lsa kirishda yana so‘raladi: busiz taklif havolasi Telegram’da ochilmaydi.
 - Taklif havolasi: `MINI_APP_NAME` bo‘lsa `https://t.me/<bot>/<nom>?startapp=join_KOD`, bo‘lmasa `https://t.me/<bot>?start=join_KOD` (bot «Stolga qo‘shilish» tugmasini yuboradi).
 - Telegram imkoniyatlari: orqaga tugmasi, tebranish (haptic), o‘yin paytida yopishdan oldin so‘rash, sarlavha rangi, pastga surib yopishni o‘chirish.

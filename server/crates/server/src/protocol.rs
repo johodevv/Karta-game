@@ -669,7 +669,7 @@ pub enum ServerMsg {
         battle: Option<Box<crate::battle::BattleView>>,
     },
     /// Jang paytida yutdim. `counted`: viloyatimga ochko yozildi. `region` yo'q: hali viloyat
-    /// tanlamaganman; bor, lekin `counted: false`: bu raqib bilan bugungi chegara to'lgan.
+    /// tanlamaganman.
     BattleWin {
         #[serde(skip_serializing_if = "Option::is_none")]
         region: Option<String>,

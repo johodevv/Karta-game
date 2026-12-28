@@ -733,7 +733,7 @@ async fn regions_battle_in_the_bot() {
     let (ali, _) = login(addr, 1).await;
     drop(ali);
     state.bank.battle_join(id, -1, "samarqand", now).await.unwrap();
-    state.bank.battle_score(id, &[-1], &[-2], now).await.unwrap();
+    state.bank.battle_score(id, &[-1], now).await.unwrap();
     let m = ask(write(2, -1, -1, "/viloyat"), -1, 1).await;
     let text = m["text"].as_str().unwrap();
     assert!(text.contains("🥇 Samarqand — 1") && text.contains("15 kun qoldi"), "{text}");
@@ -807,8 +807,8 @@ async fn regions_battle_in_the_bot() {
     state.social.battles.forget(); // jang bazaga chetdan yozildi
     let during = b.ends_at - 100;
     state.bank.battle_join(b.id, -1, "fargona", during).await.unwrap();
-    for i in 0..10 {
-        state.bank.battle_score(b.id, &[-1], &[-100 - i], during).await.unwrap();
+    for _ in 0..10 {
+        state.bank.battle_score(b.id, &[-1], during).await.unwrap();
     }
     let before = sent(-1).len();
     state.social.battles.close_due().await.unwrap();

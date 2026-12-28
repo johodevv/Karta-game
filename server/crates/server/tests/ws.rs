@@ -489,7 +489,7 @@ async fn regions_battle_from_start_to_prizes() {
         json!({"type": "battle_win", "region": "samarqand", "wins": 1, "place": 1, "total": 1, "counted": true})
     );
 
-    // Viloyat tanlamagan g'olibga eslatiladi; bir raqib bilan kuniga 5 o'yin hisoblanadi.
+    // Viloyat tanlamagan g'olibga eslatiladi; bir raqib ustidan har bir g'alaba ochko.
     let game = |a: (i64, bool), b: (i64, bool)| Finished {
         code: "AB23CD".into(),
         outcome: vec![a, b],
@@ -503,7 +503,7 @@ async fn regions_battle_from_start_to_prizes() {
     for i in 2..=6 {
         app.social.game_over(&game((-1, true), (-2, false))).await;
         let w = recv_until(&mut ali, "ochko", win).await;
-        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i.min(5)), Some(i <= 5)), "{w}");
+        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i), Some(true)), "{w}");
     }
     // Bot bilan o'yin (yolg'iz odam) ochko bermaydi.
     let alone = |ai_lost| Finished {
@@ -516,9 +516,9 @@ async fn regions_battle_from_start_to_prizes() {
     app.social.game_over(&alone(false)).await;
     send(&mut ali, json!({"type": "battle_join", "region": "buxoro"})).await;
     let b = recv_until(&mut ali, "almashmaydi", battle).await["battle"].clone();
-    assert_eq!(b["me"], json!({"region": "samarqand", "wins": 5, "place": 1}));
+    assert_eq!(b["me"], json!({"region": "samarqand", "wins": 6, "place": 1}));
     assert_eq!((b["top_of"].as_str(), b["top"][0]["name"].as_str()), (Some("samarqand"), Some("Ali")));
-    assert_eq!(b["regions"][0], json!({"id": "samarqand", "wins": 5, "players": 1}));
+    assert_eq!(b["regions"][0], json!({"id": "samarqand", "wins": 6, "players": 1}));
 
     // Jang havolasi: ekran ochilsin va taklif qilgan odam ham tanilsin.
     let mut guli = connect(addr).await;
@@ -527,13 +527,13 @@ async fn regions_battle_from_start_to_prizes() {
     assert_eq!((w["battle"].as_bool(), w["ref"]["from"]["name"].as_str()), (Some(true), Some("Ali")));
     recv_until(&mut guli, "bosh sahifadagi jang", battle).await;
 
-    // AI ustidan g'alaba ham ochko, lekin kuniga 5 tagacha. Yutqazgan odamga hech narsa.
+    // AI ustidan g'alaba ham ochko, chegarasiz. Yutqazgan odamga hech narsa.
     let lost = Finished { outcome: vec![(-1, false)], ..alone(true) };
     app.social.game_over(&lost).await;
-    for i in 6..=11 {
+    for i in 7..=13 {
         app.social.game_over(&alone(true)).await;
         let w = recv_until(&mut ali, "ochko", win).await;
-        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i.min(10)), Some(i <= 10)), "{w}");
+        assert_eq!((w["wins"].as_i64(), w["counted"].as_bool()), (Some(i), Some(true)), "{w}");
     }
 
     // To'xtatilsa sovrin yo'q.
@@ -553,12 +553,12 @@ async fn regions_battle_from_start_to_prizes() {
     bank.battle_join(b.id, -1, "xorazm", now).await.unwrap();
     bank.battle_join(b.id, -2, "xorazm", now).await.unwrap();
     bank.battle_join(b.id, -3, "navoiy", now).await.unwrap();
-    for i in 0..10 {
+    for _ in 0..10 {
         // Har safar boshqa raqib: kunlik chegara xalaqit bermaydi.
-        bank.battle_score(b.id, &[-1], &[-100 - i], now).await.unwrap();
+        bank.battle_score(b.id, &[-1], now).await.unwrap();
     }
-    bank.battle_score(b.id, &[-2], &[-3], now).await.unwrap();
-    bank.battle_score(b.id, &[-3], &[-2], now).await.unwrap();
+    bank.battle_score(b.id, &[-2], now).await.unwrap();
+    bank.battle_score(b.id, &[-3], now).await.unwrap();
     app.social.battles.forget();
     app.social.battles.close_due().await.unwrap();
     assert_eq!(bank.battle_latest().await.unwrap().unwrap().closed_at, None, "hali vaqti bor");
