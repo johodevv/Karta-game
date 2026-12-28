@@ -2598,7 +2598,9 @@
       const type = k < u ? "under" : k === m - 1 ? "win" : "beaten";
       const cards = Array.from({ length: p.count }, (_, c) => {
         const st = `--c:${c};--k:${k};z-index:${2 * k + 1}`;
-        return p._c ? tableCard(p._c[c], type, st) : backCard(`x${id}:${p.seat}:${c}`, type, st);
+        if (!p._c) return backCard(`x${id}:${p.seat}:${c}`, type, st);
+        // Yopiq tashlashda o'zim yopgan karta ham orqasi bilan yotadi: raqiblar ko'radigan stol bilan bir xil.
+        return tbl.closed_discards && type === "under" ? backCard(p._c[c], type, st) : tableCard(p._c[c], type, st);
       }).join("");
       const by = tbl.players > 2 ? `<span class="by" data-key="by${p.seat}" style="--k:${k};z-index:${2 * k + 2};${tbl.seats[p.seat] && tbl.seats[p.seat].bot ? "" : faceColor(tbl.seats[p.seat] && tbl.seats[p.seat].name)}">${faceInner(tbl.seats[p.seat])}</span>` : "";
       return `<div class="lay ${type}${k > u ? " cut" : ""}" data-key="l${p.seat}" data-seat-of="${p.seat}" title="${esc(seatName(tbl, p.seat))}">${cards}${by}</div>`;
