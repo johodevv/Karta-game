@@ -28,7 +28,7 @@ use crate::protocol::{
     ApiError, BuraView, DealResult, DurakTableView, ErrorCode, GameKind, GameMove, GameView, SeatView, Stage,
     TableMode, TableSettings, TableSummary, TableView,
 };
-use crate::skill;
+use crate::skill::Power;
 
 /// Vaqt sozlamalari.
 #[derive(Clone, Copy, Debug)]
@@ -955,10 +955,10 @@ impl TableState {
     }
 
     /// Stoldagi eng yangi o'yinchiga moslanadi, katta tikishda esa pastlamaydi. Har o'yinda biroz boshqacha.
-    pub fn set_ai_skill(&mut self, humans: &[i32]) {
+    pub fn set_ai_skill(&mut self, humans: &[i32], power: Power) {
         let weakest = humans.iter().copied().min().unwrap_or(AI_SKILL);
         let mood = self.rng.random_range(-4..=4);
-        self.ai_skill = (weakest + mood).clamp(0, skill::MAX).max(skill::floor(self.settings.stake));
+        self.ai_skill = power.play(weakest + mood, self.settings.stake);
     }
 
     /// Stoldagi AI'lar uchun kim qancha tikadi.
@@ -1625,7 +1625,7 @@ impl TableState {
             return self.bot_move(seat);
         }
         let mut dice = Dice::new(self.rng.random());
-        let effort = Effort::of(self.ai_skill.max(0) as u32, Some(Instant::now() + AI_THINK));
+        let effort = Effort::of(self.ai_skill, Some(Instant::now() + AI_THINK));
         match &self.game {
             Some(Game::Bura(g)) if !g.deal.is_finished() => {
                 let d = g.deal_seats.iter().position(|&s| s == seat)?;
@@ -3321,8 +3321,12 @@ mod tests {
             assert!(t.take_ai_meet().is_none());
             t.tick(at + Duration::from_secs(5));
             assert_eq!((t.take_ai_meet(), t.take_ai_meet()), (Some(vec![1]), None), "o'yin boshida bir marta");
-            t.set_ai_skill(&humans);
+            t.set_ai_skill(&humans, Power::Normal);
             assert!(range.contains(&t.ai_skill), "{stake} {humans:?}: {}", t.ai_skill);
+            t.set_ai_skill(&humans, Power::Max);
+            assert_eq!(t.ai_skill, 100);
+            t.set_ai_skill(&humans, Power::Easiest);
+            assert!(t.ai_skill <= range.end() - 30, "{stake} {humans:?}: {}", t.ai_skill);
         }
     }
 

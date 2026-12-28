@@ -12,6 +12,7 @@ use crate::bank::{LedgerEntry, Wallet};
 use crate::friends::{FriendsView, GameStats, OnlinePerson, Person, PlayerCard, RefProgress, RefStep};
 use crate::league::{BoardRow, LeagueInfo, RatingChange};
 use crate::quests::Quest;
+use crate::skill::Power;
 use crate::sources::Source;
 use crate::voice::VoiceMode;
 
@@ -229,6 +230,10 @@ pub enum ClientMsg {
     /// Faqat ega: ilovada necha soniya o'ynamay turgan odamni AI chaqirsin.
     AdminAiIdle {
         seconds: u64,
+    },
+    /// Faqat ega: AI umumiy kuchi, keyingi o'yinlardan boshlab.
+    AdminAiPower {
+        power: Power,
     },
     /// Faqat ega: hech kim stol ochmagan bo'lsa AI o'zi ochib tursinmi.
     AdminAiRooms {
@@ -530,6 +535,7 @@ pub enum ServerMsg {
         ai_wait_s: u64,
         /// Ilovada shuncha soniya o'ynamay turgan odamni AI chaqiradi.
         ai_idle_s: u64,
+        ai_power: Power,
         /// Xabar yozadigan AI kalitlari (faqat egaga, kalitning oxirgi 4 belgisi bilan).
         ai_keys: Vec<crate::writer::AiKeyRow>,
         /// AI bugun yozgan matnlar soni va bittasi namuna uchun.

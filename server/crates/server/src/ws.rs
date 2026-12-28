@@ -300,6 +300,7 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
         channels: app.bank.channels().await?,
         ai_wait_s: app.registry.ai_wait().as_secs(),
         ai_idle_s: app.social.inviter.idle().as_secs(),
+        ai_power: app.registry.power(),
         ai_rooms: app.registry.ai_rooms(),
         ai_calls: app.registry.ai_calls(),
         announce: app.registry.announces(),
@@ -769,6 +770,14 @@ async fn handle(
             app.bank.set_ai_idle(seconds).await?;
             app.social.inviter.set_idle(Duration::from_secs(seconds));
             tracing::info!(by = pid, seconds, "AI chaqirish vaqti o'zgardi");
+            conn.send(&admin_panel(app, r).await?);
+            Ok(())
+        }
+        ClientMsg::AdminAiPower { power } => {
+            let r = need_role(app, pid, true).await?;
+            app.bank.set_ai_power(power).await?;
+            app.registry.set_power(power);
+            tracing::info!(by = pid, ?power, "AI kuchi o'zgardi");
             conn.send(&admin_panel(app, r).await?);
             Ok(())
         }

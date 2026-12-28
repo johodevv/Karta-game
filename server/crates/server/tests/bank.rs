@@ -1145,12 +1145,18 @@ async fn ai_flow(bank: Bank) {
     let minted = bank.audit().await.unwrap().1;
 
     // AI kuchi: yangi odam bilan sodda; yutgan sari kuchayadi, yutqazsa pasayadi; Bura va Durak alohida.
-    use kartaxona_server::{protocol::GameKind::*, skill::NEW};
+    use kartaxona_server::{
+        protocol::GameKind::*,
+        skill::{Power, NEW},
+    };
     assert_eq!(bank.ai_skill(&[admin, a], Durak).await.unwrap(), [(admin, NEW), (a, NEW)]);
-    bank.ai_met(Durak, 2, &[(a, true), (admin, false)]).await.unwrap();
-    bank.ai_met(Durak, 2, &[(a, true)]).await.unwrap();
+    bank.ai_met(Power::Normal, Durak, 2, &[(a, true), (admin, false)]).await.unwrap();
+    bank.ai_met(Power::Normal, Durak, 2, &[(a, true)]).await.unwrap();
     assert_eq!(bank.ai_skill(&[a, admin], Durak).await.unwrap(), [(a, NEW + 20), (admin, NEW - 5)]);
     assert_eq!(bank.ai_skill(&[a], Bura).await.unwrap(), [(a, NEW)]);
+    // «Eng kuchli»da odamning o'z kuchi o'zgarmaydi.
+    bank.ai_met(Power::Max, Durak, 2, &[(a, false)]).await.unwrap();
+    assert_eq!(bank.ai_skill(&[a], Durak).await.unwrap(), [(a, NEW + 20)]);
 
     // Odam yutdi.
     let p1 = pot("ai", 1);
@@ -1238,8 +1244,7 @@ async fn ai_flow(bank: Bank) {
     bank.set_ai_rooms(false).await.unwrap();
     bank.set_ai_calls(false).await.unwrap();
     bank.set_ai_idle(40).await.unwrap();
-    let ai =
-        |rooms, calls| AiSettings { wait: Some(60), rooms, calls, announce: true, idle: 40, voice: Default::default() };
+    let ai = |rooms, calls| AiSettings { wait: Some(60), rooms, calls, idle: 40, ..Default::default() };
     assert_eq!(bank.ai_settings().await.unwrap(), ai(false, false));
     bank.set_ai_rooms(true).await.unwrap();
     bank.set_ai_calls(true).await.unwrap();
@@ -1248,6 +1253,12 @@ async fn ai_flow(bank: Bank) {
     assert!(!bank.ai_settings().await.unwrap().announce);
     bank.set_announce(true).await.unwrap();
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
+
+    assert_eq!(bank.ai_settings().await.unwrap().power, Power::Normal);
+    for power in Power::ALL {
+        bank.set_ai_power(power).await.unwrap();
+        assert_eq!(bank.ai_settings().await.unwrap().power, power);
+    }
 
     // Ovozli stol: avval faqat do'stlarga, ega o'zgartiradi.
     use kartaxona_server::voice::{VoiceMode, BAN};

@@ -2184,6 +2184,7 @@
     return `<b>${esc(x.name)}</b><small>${x.username ? "@" + esc(x.username) + " · " : ""}ID ${x.id}</small>`;
   }
 
+  const POWERS = ["easiest", "easy", "normal", "strong", "max"];
   function adminAdmins(p) {
     const owner = p.role === "owner";
     // Har bir admin faqat o'z ismi va rasmini AI raqibga beradi.
@@ -2194,6 +2195,13 @@
     const wait = !owner ? "" : ["ai_wait", "ai_idle"].map((k) => `<div class="box"><div class="lbl">${esc(t("adm_" + k))}</div>
       <div class="inline">${input(k, t("adm_" + k), "number")}<button class="btn slim gold" data-act="ai-time" data-v="${k}">${esc(t("save"))}</button></div>
       <div class="muted small">${esc(t(plays || k === "ai_idle" ? `adm_${k}_hint` : "adm_ai_none"))}</div></div>`).join("");
+    // AI kuchi: − pasaytiradi, + kuchaytiradi.
+    const pw = POWERS.indexOf(p.ai_power);
+    const power = !owner || pw < 0 ? "" : `<div class="box" data-key="aipower"><div class="lbl">${esc(t("adm_power"))}</div>
+      <div class="power"><button class="btn slim" data-act="ai-power" data-v="${POWERS[pw - 1] || ""}" aria-label="${esc(t("adm_power_less"))}" ${pw ? "" : "disabled"}>−</button>
+        <div class="grow"><b>${esc(t("adm_power_" + p.ai_power))}</b><span class="bars">${POWERS.map((_, i) => `<i class="${i <= pw ? "on" : ""}"></i>`).join("")}</span></div>
+        <button class="btn slim" data-act="ai-power" data-v="${POWERS[pw + 1] || ""}" aria-label="${esc(t("adm_power_more"))}" ${pw < POWERS.length - 1 ? "" : "disabled"}>+</button></div>
+      <div class="muted small">${esc(t(`adm_power_${p.ai_power}_hint`))}</div></div>`;
     const rooms = !owner ? "" : ["rooms", "calls", "announce"].map((k) => { const on = k === "announce" ? p.announce : p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
     const vo = !owner || !p.voice ? "" : `<div class="box" data-key="aivoice"><div class="lbl">${esc(t("vo_table"))}</div>${seg("voice", ["off", "friends", "all"], p.voice, (k) => t("vo_mode_" + k), null, "voice-mode")}<div class="muted small">${esc(t("vo_mode_hint"))}</div></div>`;
@@ -2203,7 +2211,7 @@
         <button class="btn slim red" data-act="ai-key-del" data-v="${k.id}">${esc(t("remove"))}</button></div>`).join("")}
       ${p.ai_keys.length < 4 ? `<div class="inline">${input("ai_key", t("adm_key_ph"), "password")}<button class="btn slim gold" data-act="ai-key-add">${esc(t("adm_key_add"))}</button></div>` : ""}
       <div class="muted small">${esc(p.ai_texts ? t("adm_key_done", { n: p.ai_texts, s: p.ai_sample || "" }) : t("adm_key_hint"))}</div></div>`;
-    const list = wait + vo + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
+    const list = power + wait + vo + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -3010,7 +3018,7 @@
   // ---------- o'yinchi kartochkalari ----------
   function cardBody(p, d) {
     const nums = d ? `<div class="nums"><div><b>${fmt(d.games)}</b>${esc(t("c_games"))}</div><div><b>${d.games ? Math.round((100 * d.wins) / d.games) : 0}%</b>${esc(t("c_wins"))}</div><div><b>${d.best}</b>${esc(t("c_best"))}</div></div>` : "";
-    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(p.ai ? `${t("ai_opp")} · ${t("ai_fit")}` : t("bot")) : "…";
+    const line = d ? `${lgIcon(d.league)}${esc(t("lg_" + d.league))} ${d.rating} · ${esc(t("lvl", { n: d.level }))}` : p.bot ? esc(t(p.ai ? "ai_opp" : "bot")) : "…";
     return `<div class="top">${face(p, "lg-a")}<div class="grow"><h3 class="cut">${seatHtml(p, p.name)}</h3><small>${line}</small></div></div>${nums}`;
   }
   function playerSheet(m) {
@@ -3476,6 +3484,7 @@
     },
     "ai-key-del"(v) { ask({ title: t("adm_key_del_q"), yes: t("remove"), cls: "red" }, () => send({ type: "admin_ai_key_remove", id: parseInt(v, 10) })); },
     "ai-set"(v, el) { haptic("select"); send({ type: (el.dataset.k === "announce" ? "admin_" : "admin_ai_") + el.dataset.k, on: v === "1" }); },
+    "ai-power"(v) { if (!v) return; haptic("select"); send({ type: "admin_ai_power", power: v }); },
     "ai-face"(v) { haptic("select"); send({ type: "admin_ai_face", on: v === "1" }); },
     "admin-add"(v) { send({ type: "admin_add", player: parseInt(v, 10) }); },
     // Ega tanlagan o'yinchiga tanga beradi: avval miqdor, keyin aniq son bilan tasdiq.

@@ -16,6 +16,7 @@ use kartaxona_server::bank::Bank;
 use kartaxona_server::config::Config;
 use kartaxona_server::handover::hand_over;
 use kartaxona_server::relay::RelayConfig;
+use kartaxona_server::skill::Power;
 use kartaxona_server::social::Finished;
 use kartaxona_server::table::Timing;
 use serde_json::{json, Value};
@@ -1707,6 +1708,11 @@ async fn owner_sets_when_the_ai_comes() {
     }
     send(&mut owner, json!({"type": "admin_ai_idle", "seconds": 20})).await;
     assert_eq!(recv_until(&mut owner, "panel", |v| v["type"] == "admin").await["ai_idle_s"], 20);
+    // AI kuchi ham.
+    send(&mut vali, json!({"type": "admin_ai_power", "power": "max"})).await;
+    assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
+    send(&mut owner, json!({"type": "admin_ai_power", "power": "easy"})).await;
+    assert_eq!(recv_until(&mut owner, "panel", |v| v["type"] == "admin").await["ai_power"], "easy");
     // AI kaliti: faqat ega qo'sha oladi, noto'g'risi saqlanmaydi, qolgan adminlar ro'yxatni ko'rmaydi.
     for (ws, code) in [(&mut vali, "forbidden"), (&mut owner, "bad_request")] {
         send(ws, json!({"type": "admin_ai_key_add", "key": "qisqa"})).await;
@@ -1717,7 +1723,9 @@ async fn owner_sets_when_the_ai_comes() {
     // Yangi server nusxasi saqlangan vaqtlarni o'qiydi.
     app.registry.set_ai_wait(Duration::from_secs(30));
     inviter.set_idle(Duration::from_secs(99));
+    app.registry.set_power(Power::Max);
     Arc::clone(&app.registry).load_settings().await;
+    assert_eq!(app.registry.power(), Power::Easy);
     assert_eq!((app.registry.ai_wait(), inviter.idle()), (Duration::ZERO, Duration::from_secs(20)));
 }
 

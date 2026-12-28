@@ -8,6 +8,7 @@
 use serde::Serialize;
 
 use crate::bank::{unix_now, Bank, BankError, Store, MINTED};
+use crate::skill::Power;
 use crate::table::Face;
 use crate::voice::VoiceMode;
 
@@ -176,6 +177,8 @@ pub struct Stats {
 /// Ega o'zgartirmagan bo'lsa AI shuncha soniyadan keyin chaqiradi.
 pub const AI_IDLE: u64 = 15;
 
+type AiSettingsRow = (Option<i32>, bool, bool, bool, i32, i32, i32);
+
 /// AI raqib sozlamalari (admin panel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AiSettings {
@@ -191,11 +194,21 @@ pub struct AiSettings {
     pub idle: u64,
     /// Ovozli stol kimlarga ochiq.
     pub voice: VoiceMode,
+    /// AI umumiy kuchi.
+    pub power: Power,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE, voice: VoiceMode::default() }
+        AiSettings {
+            wait: None,
+            rooms: true,
+            calls: true,
+            announce: true,
+            idle: AI_IDLE,
+            voice: VoiceMode::default(),
+            power: Power::default(),
+        }
     }
 }
 
@@ -370,17 +383,20 @@ impl Bank {
         match &self.store {
             Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
             Store::Pg(pool) => {
-                let row: Option<(Option<i32>, bool, bool, bool, i32, i32)> =
-                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice from ai_settings")
+                let row: Option<AiSettingsRow> =
+                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice, power from ai_settings")
                         .fetch_optional(pool)
                         .await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice)| AiSettings {
-                    wait: wait.map(|s| s as u64),
-                    rooms,
-                    calls,
-                    announce,
-                    idle: idle as u64,
-                    voice: VoiceMode::from_code(voice.into()),
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice, power)| {
+                    AiSettings {
+                        wait: wait.map(|s| s as u64),
+                        rooms,
+                        calls,
+                        announce,
+                        idle: idle as u64,
+                        voice: VoiceMode::from_code(voice.into()),
+                        power: Power::from_code(power.into()),
+                    }
                 }))
             }
         }
@@ -405,6 +421,18 @@ impl Bank {
                 let sql = "insert into ai_settings (idle_s) values ($1)
                            on conflict (id) do update set idle_s = excluded.idle_s";
                 sqlx::query(sql).bind(seconds as i32).execute(pool).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn set_ai_power(&self, power: Power) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.power = power,
+            Store::Pg(pool) => {
+                let sql = "insert into ai_settings (power) values ($1)
+                           on conflict (id) do update set power = excluded.power";
+                sqlx::query(sql).bind(i32::from(power.code())).execute(pool).await?;
             }
         }
         Ok(())

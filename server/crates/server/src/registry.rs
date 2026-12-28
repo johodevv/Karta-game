@@ -16,6 +16,7 @@ use crate::grouptable::{GroupLink, MAX_OPEN};
 use crate::handover::{SavedTable, TakenTable, WATCH};
 use crate::insight::LiveTable;
 use crate::protocol::{ApiError, ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
+use crate::skill::Power;
 use crate::social::Social;
 use crate::table::{MatchRef, TableState, Timing};
 use crate::voice::VoiceMode;
@@ -53,6 +54,8 @@ pub struct Registry {
     announces: AtomicBool,
     /// Ovozli stol kimlarga ochiq (`VoiceMode`).
     voice: AtomicU8,
+    /// AI umumiy kuchi (`Power`). Admin paneldan o'zgaradi.
+    power: AtomicU8,
     /// AI'ga nom bergan admin bormi; bo'lmasa AI umuman o'ynamaydi.
     ai_named: AtomicBool,
     max_tables: usize,
@@ -84,6 +87,7 @@ impl Registry {
             ai_calls: AtomicBool::new(true),
             announces: AtomicBool::new(true),
             voice: AtomicU8::new(VoiceMode::default().code()),
+            power: AtomicU8::new(Power::default().code()),
             ai_named: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
@@ -242,6 +246,14 @@ impl Registry {
 
     pub fn set_voice(&self, mode: VoiceMode) {
         self.voice.store(mode.code(), Ordering::Relaxed);
+    }
+
+    pub fn power(&self) -> Power {
+        Power::from_code(self.power.load(Ordering::Relaxed).into())
+    }
+
+    pub fn set_power(&self, power: Power) {
+        self.power.store(power.code(), Ordering::Relaxed);
     }
 
     pub fn announces(&self) -> bool {
@@ -413,6 +425,7 @@ impl Registry {
                     self.social.inviter.set_idle(Duration::from_secs(s.idle));
                     self.set_announces(s.announce);
                     self.set_voice(s.voice);
+                    self.set_power(s.power);
                     self.set_ai_rooms(s.rooms);
                     if let Err(e) = self.social.inviter.writer.load().await {
                         tracing::warn!(error = ?e, "AI kalitlari o'qilmadi");

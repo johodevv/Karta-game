@@ -167,7 +167,7 @@ fn measure() {
 /// Kuch shkalasi: yangi o'yinchiga oddiy botdek, yuqorisida ancha kuchli. O'yin hech qaysi kuchda cho'zilib ketmaydi.
 #[test]
 fn skill_scale_grows() {
-    let lost = |skill: u32| {
+    let lost = |skill: i32| {
         (0..300u64)
             .filter(|&i| {
                 let (mut rng, mut dice, me) = (Lcg(i / 2), Dice::new(i / 2), (i % 2) as usize);
@@ -194,6 +194,8 @@ fn skill_scale_grows() {
             })
             .count()
     };
-    let (new, mid, top) = (lost(10), lost(45), lost(80));
+    let (easy, new, mid, top) = (lost(-20), lost(10), lost(45), lost(80));
+    println!("300 o'yindan yutqazdi: {easy} {new} {mid} {top}");
     assert!((120..190).contains(&new) && mid + 25 < new && top < mid, "{new} {mid} {top}");
+    assert!(easy > new + 15, "juda oson: {easy} {new}");
 }
