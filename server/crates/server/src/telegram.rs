@@ -81,6 +81,8 @@ pub struct Callback {
 #[derive(Debug, Deserialize)]
 pub struct MemberChange {
     pub chat: Chat,
+    /// O'zgarishdan oldingi holati.
+    pub old_chat_member: Option<Member>,
     pub new_chat_member: Member,
 }
 
@@ -194,6 +196,7 @@ fn addressed_in_group(text: &str, bot: Option<&str>) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Welcome {
     pub chat_id: i64,
+    pub user: i64,
     pub text: String,
     pub play: String,
     pub rules: String,
@@ -224,9 +227,21 @@ pub fn service_message(update: &Update) -> Option<(i64, i64)> {
 const MAX_WELCOMES: usize = 10;
 /// Kutib olish xabari shuncha vaqt turadi; keyingi odam kelganda eskirganlari o'chiriladi.
 const WELCOME_KEEP: Duration = Duration::from_secs(10 * 60);
+/// Bir odam shu vaqt ichida qayta kutib olinmaydi: qo'shilgani ikki xil xabar bilan keladi, chiqib-kirishi ham mumkin.
+const WELCOME_ONCE: Duration = Duration::from_secs(60 * 60);
+
+/// Odam guruhga endi kirdi (kattaroq guruhda «X qo'shildi» yozuvi kelmasligi mumkin, bu xabar esa keladi).
+pub fn entered(update: &Update) -> Option<(i64, &User)> {
+    let c = update.chat_member.as_ref().filter(|c| matches!(c.chat.kind.as_str(), "group" | "supergroup"))?;
+    let came = c.new_chat_member.inside() && c.old_chat_member.as_ref().is_some_and(|m| !m.inside());
+    came.then_some((c.chat.id, &c.new_chat_member.user))
+}
 
 /// Har yangi kelgan odamga alohida kutib olish (botlar hisobga olinmaydi).
 pub fn welcome_for(update: &Update) -> Vec<Welcome> {
+    if let Some((chat, user)) = entered(update) {
+        return if user.is_bot { Vec::new() } else { vec![welcome_one(chat, user)] };
+    }
     let Some(msg) = update.message.as_ref() else { return Vec::new() };
     if !matches!(msg.chat.kind.as_str(), "group" | "supergroup") {
         return Vec::new();
@@ -276,7 +291,7 @@ fn welcome_one(chat_id: i64, user: &User) -> Welcome {
         Lang::Ru => ("🃏 Играть", "📜 Правила"),
         Lang::En => ("🃏 Play", "📜 Rules"),
     };
-    Welcome { chat_id, text, play: play.into(), rules: rules.into() }
+    Welcome { chat_id, user: user.id, text, play: play.into(), rules: rules.into() }
 }
 
 /// Kelgan xabarga javob. Shaxsiy chatda har xabarga, guruhda faqat botga
@@ -687,6 +702,8 @@ pub struct Telegram {
     /// Har guruhdagi oxirgi kutib olish xabari: yangisi chiqqach eskisi o'chiriladi,
     /// guruh bir xil xabarlar bilan to'lib ketmasin.
     welcomes: Mutex<HashMap<i64, Vec<(i64, std::time::Instant)>>>,
+    /// Kim qaysi guruhda qachon kutib olingani.
+    greeted: Mutex<HashMap<(i64, i64), std::time::Instant>>,
     /// Guruhda `/top` va `/viloyat` oxirgi marta qachon javob olgani: ketma-ket bosilsa bir marta yetadi.
     tops: Mutex<HashMap<(i64, &'static str), std::time::Instant>>,
 }
@@ -708,6 +725,7 @@ impl Telegram {
             fresh: http().pool_max_idle_per_host(0).build().expect("HTTP mijoz"),
             username: RwLock::new(None),
             welcomes: Mutex::default(),
+            greeted: Mutex::default(),
             tops: Mutex::default(),
         })
     }
@@ -1141,8 +1159,23 @@ impl Telegram {
         }
     }
 
+    /// Shu odam hozirgina kutib olinganmi; olinmagan bo'lsa belgilab qo'yadi.
+    fn greeted(&self, chat: i64, user: i64) -> bool {
+        let now = std::time::Instant::now();
+        let mut all = self.greeted.lock().expect("qulf");
+        all.retain(|_, at| now.duration_since(*at) < WELCOME_ONCE);
+        if all.contains_key(&(chat, user)) {
+            return true;
+        }
+        all.insert((chat, user), now);
+        false
+    }
+
     async fn welcome(&self, bot: Option<&str>, w: Welcome) {
         let Some(bot) = bot else { return };
+        if self.greeted(w.chat_id, w.user) {
+            return;
+        }
         let play = match self.config.mini_app.as_deref() {
             Some(app) => format!("https://t.me/{bot}/{app}"),
             None => format!("https://t.me/{bot}?start=play"),
@@ -1157,9 +1190,14 @@ impl Telegram {
             ]},
         });
         let sent = match self.call("sendMessage", body).await {
-            Ok(m) => m.get("message_id").and_then(Value::as_i64),
+            Ok(m) => {
+                tracing::info!("yangi a'zo kutib olindi");
+                m.get("message_id").and_then(Value::as_i64)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "kutib olish xabari yuborilmadi");
+                // Yuborilmagan bo'lsa ikkinchi xabar kelganda qayta uriniladi.
+                self.greeted.lock().expect("qulf").remove(&(w.chat_id, w.user));
                 return;
             }
         };
@@ -1515,6 +1553,37 @@ mod tests {
         assert_eq!(thousands(5000), "5 000");
         assert_eq!(thousands(1234567), "1 234 567");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn a_silent_join_is_welcomed_too() {
+        let step = |kind: &str, old: Value, new: Value| -> usize {
+            let member = |m: Value, bot: bool| {
+                let mut m = m;
+                m["user"] = json!({"id": 5, "is_bot": bot, "first_name": "Ali"});
+                m
+            };
+            let update = |bot: bool| -> Update {
+                serde_json::from_value(json!({"update_id": 4, "chat_member": {"chat": {"id": -100, "type": kind},
+                    "old_chat_member": member(old.clone(), bot), "new_chat_member": member(new.clone(), bot)}}))
+                .unwrap()
+            };
+            assert!(welcome_for(&update(true)).is_empty(), "bot kutib olinmaydi");
+            let w = welcome_for(&update(false));
+            assert!(w.iter().all(|w| w.chat_id == -100 && w.user == 5 && w.text.starts_with("👋 Xush kelibsiz, Ali!")));
+            w.len()
+        };
+        let is = |s: &str| json!({"status": s});
+        let muted = |inside: bool| json!({"status": "restricted", "is_member": inside});
+        assert_eq!(step("supergroup", is("left"), is("member")), 1);
+        assert_eq!(step("group", is("kicked"), is("member")), 1);
+        assert_eq!(step("supergroup", muted(false), muted(true)), 1);
+        // Ichida turgan odamning huquqi o'zgardi, odam chiqib ketdi yoki bu kanal: salom yo'q.
+        assert_eq!(step("supergroup", is("member"), is("administrator")), 0);
+        assert_eq!(step("supergroup", muted(true), is("member")), 0);
+        assert_eq!(step("supergroup", is("member"), is("left")), 0);
+        assert_eq!(step("supergroup", is("left"), is("kicked")), 0);
+        assert_eq!(step("channel", is("left"), is("member")), 0);
     }
 
     #[test]

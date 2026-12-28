@@ -22,7 +22,7 @@ use crate::registry::Registry;
 use crate::relay::Relay;
 use crate::social::Social;
 use crate::telegram::{
-    ad_visit, greets, same_secret, service_message, wants_battle, wants_start, wants_top, Telegram, Update,
+    ad_visit, entered, greets, same_secret, service_message, wants_battle, wants_start, wants_top, Telegram, Update,
 };
 use crate::tour::{Deps, Tours};
 use crate::webjs::WebAppJs;
@@ -181,7 +181,8 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
             if let Some((chat, lang)) = added(&update, bot.as_deref(), tg.bot_id()) {
                 return app.social.group_tables.greet(chat, lang).await;
             }
-            if let Some((chat, _)) = service_message(&update) {
+            let moved = service_message(&update).map(|(chat, _)| chat);
+            if let Some(chat) = moved.or_else(|| entered(&update).map(|(chat, _)| chat)) {
                 // Begona guruhda bot kelgan-ketganlarga aralashmaydi.
                 if app.groups.home(&app.bank).await.is_some_and(|home| home != chat) {
                     return;

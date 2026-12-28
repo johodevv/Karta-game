@@ -314,6 +314,27 @@ async fn setup_webhook_and_start_reply() {
     assert!(deleted.contains(&251) && deleted.contains(&252), "«qo'shildi» yozuvlari o'chdi: {deleted:?}");
     assert_eq!(deleted.iter().filter(|&&id| id > 1000).count(), 0, "har kimning kutib olishi o'z joyida qoladi");
 
+    // Katta guruh: «qo'shildi» yozuvi kelmaydi, faqat a'zolik o'zgargani. Ikkalasi kelsa ham salom bitta.
+    let silent = |id: i64, name: &str, old: &str, new: &str| {
+        let who = |status: &str| json!({"status": status, "user": {"id": id, "is_bot": false, "first_name": name}});
+        json!({"update_id": 500 + id, "chat_member": {"chat": {"id": -100555, "type": "supergroup"},
+            "from": {"id": id, "first_name": name}, "date": 1, "old_chat_member": who(old), "new_chat_member": who(new)}})
+        .to_string()
+    };
+    for body in [
+        silent(203, "Jasur", "left", "member"),
+        join(203, "Jasur"),
+        silent(202, "Hasan", "left", "member"),
+        silent(204, "Olim", "member", "left"),
+    ] {
+        assert!(http(addr, "POST", "/telegram/webhook", &header, &body).await.starts_with("HTTP/1.1 200"));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    let w = welcomes();
+    assert_eq!(w.len(), 3, "{w:?}");
+    assert!(w[2]["text"].as_str().unwrap().starts_with("👋 Xush kelibsiz, Jasur!"));
+    assert_eq!(w[2]["reply_markup"]["inline_keyboard"][0][0]["url"], "https://t.me/KartaXonaTestBot/play");
+
     // Buzilgan JSON ham 200: Telegram qayta-qayta yubormasin.
     let junk = http(addr, "POST", "/telegram/webhook", &header, "{oops").await;
     assert!(junk.starts_with("HTTP/1.1 200"));
