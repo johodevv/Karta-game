@@ -542,17 +542,46 @@
     S.visit = null;
     setTimeout(() => {
       if (v.task) { S.quiet = Date.now(); if (!send({ type: "check_task", id: v.task })) S.quiet = 0; }
-      else if (S.modal && S.modal.kind === "mustjoin") handlers["must-recheck"]();
+      else if (S.gate) checkJoin(true);
     }, 700);
   }
 
-  // Kirishda: oldin o'ynagan, lekin guruhda yo'q odam. Ochiq oyna yopilguncha kutiladi, stoldagiga xalaqit
-  // berilmaydi (keyingi stolda baribir so'raladi).
-  function askGroup(channels, left) {
-    if (!left || !channels.length || S.table || S.pendingJoin) return;
-    if (S.modal || document.hidden) { setTimeout(askGroup, 1500, channels, left - 1); return; }
-    S.modal = { kind: "mustjoin", channels, entry: true };
-    haptic("light");
+  // Majburiy guruhga qo'shilmagan odam: bu oyna hamma narsaning ustida turadi va faqat server a'zoligini
+  // tasdiqlagach yopiladi. Ketayotgan o'yin va uning natijasi to'silmaydi, keyingisi esa boshlanmaydi.
+  function askGroup(m) {
+    const old = S.gate;
+    const g = { channels: m.channels || [], unseen: !!m.unseen, play: !m.entry || !!(old && old.play), now: !m.entry || !!(old && old.now) };
+    // «Qo'shildim» bosilgan edi: topilmagani shu oynaning o'zida aytiladi.
+    const asked = old && old.busy;
+    g.no = !!(old && old.no) || asked === "tap";
+    if (asked === "tap") haptic("error"); else if (!old) haptic(m.entry ? "light" : "medium");
+    S.gate = g;
+    render();
+  }
+  function gateOn() {
+    const g = S.gate;
+    return !!g && (g.now || !(S.table && ["playing", "finished"].includes(S.table.stage)));
+  }
+  function checkJoin(quiet) {
+    const g = S.gate;
+    if (!g || g.busy) return;
+    g.busy = quiet ? "auto" : "tap";
+    if (!send({ type: "check_join" })) g.busy = null;
+    // Javob yo'qolsa tugma qulflanib qolmaydi.
+    setTimeout(() => { if (S.gate === g && g.busy) { g.busy = null; render(); } }, 8000);
+    render();
+  }
+  function joined() {
+    const g = S.gate;
+    S.gate = null;
+    if (!g) return;
+    haptic("success");
+    // Mukofoti ham shu yerda.
+    g.channels.filter((c) => c.reward).forEach((c) => { S.quiet = Date.now(); send({ type: "check_task", id: c.id }); });
+    if (g.play && S.lastPlay) {
+      if (S.lastPlay.type === "join_table") joinTable(S.lastPlay.code);
+      else send(S.lastPlay);
+    }
     render();
   }
 
@@ -738,11 +767,9 @@
       case "game_done": S.after.done = m; send({ type: "friends" }); render(); break;
       case "chat": onChat(m); break;
       case "must_join":
-        if (m.entry) { askGroup(m.channels || [], 40); break; }
-        S.modal = { kind: "mustjoin", channels: m.channels || [] };
-        haptic("medium");
-        render();
+        askGroup(m);
         break;
+      case "join_ok": joined(); break;
       case "friends": S.friends = Object.assign(m, { at: Date.now() }); render(); break;
       case "ref_progress":
         if (m.balance != null) { setBalance(m.balance); S.ref = null; } else if (S.ref) S.ref.games = m.games;
@@ -1125,7 +1152,7 @@
       if (silent || S.pendingJoin.code === store.get("table")) store.del("table");
       S.pendingJoin = null;
       S.afterOpen = null;
-      if (!silent && !(m.code === "not_member" && S.modal && S.modal.kind === "mustjoin")) toast(errText(m), true);
+      if (!silent && !(m.code === "not_member" && S.gate)) toast(errText(m), true);
       // Taklif yoki guruhdagi e'lon bilan kelgan, joy esa band: boshqa ochiq stollarni ko'rsatamiz.
       if (!silent && !S.table && !S.modal && ["not_found", "full", "started"].includes(m.code)) { handlers["open-list"](); return; }
       askRegion(); // stol topilmadi: bosh sahifada qolgan odamdan viloyati so'raladi
@@ -1142,7 +1169,7 @@
       return;
     }
     // Majburiy kanal oynasi o'zi tushuntiradi.
-    if (m.code === "not_member" && S.modal && S.modal.kind === "mustjoin") { render(); return; }
+    if (m.code === "not_member" && S.gate) { S.afterOpen = null; S.opening = 0; render(); return; }
     if (m.code === "not_member" && Date.now() - (S.quiet || 0) < 8000) { S.quiet = 0; render(); return; }
     haptic("error");
     S.afterOpen = null;
@@ -2171,13 +2198,15 @@
       ${["commission_24h", "commission_total", "coins_wallets", "coins_held", "minted_total"].map((k) => tile(coin(s[k]), t("st_" + k))).join("")}</div>`;
     const I = S.insight;
     if (!I) return now + spin();
+    const G = I.members;
+    const group = G ? `<div class="sec">${esc(t("in_group"))}</div><div class="stats">${["played", "inside", "outside"].concat(G.unsure ? "unsure" : []).map((k) => tile(fmt(G[k]), t("in_g_" + k))).join("")}</div>` : "";
     const cols = ["fresh", "played", "games", "staked", "with_ai"];
     const days = `<div class="sec">${esc(t("in_days"))}</div><div class="dtable"><table><thead><tr><th></th>${cols.concat("commission", "ai_profit").map((k) => `<th>${esc(t("in_" + k))}</th>`).join("")}</tr></thead>
       <tbody>${I.days.map((d, i) => `<tr><td>${esc(i ? dayName(d.day) : t("in_today"))}</td>${cols.map((k) => `<td>${fmt(d[k])}</td>`).join("")}<td>${coin(d.commission)}</td><td>${profit(d.ai_profit)}</td></tr>`).join("")}</tbody></table></div>`;
     const kinds = I.kinds.length ? `<div class="sec">${esc(t("in_kinds"))}</div><div class="stats">${I.kinds.map((k) => tile(fmt(k.games), kindName(k.game, k.mode))).join("")}</div>` : "";
     const top = I.top.length ? `<div class="sec">${esc(t("in_top"))}</div>${I.top.map((p, i) => `<div class="row" data-key="tp${p.id}"><span class="val">${i + 1}</span><div class="grow">${personLine(p)}</div><small>${esc(t("in_n_games", { n: fmt(p.games) }))}</small>${coin(p.balance)}</div>`).join("")}` : "";
     const recent = I.recent.length ? `<div class="sec">${esc(t("in_recent"))}</div>${I.recent.map((g) => `<div class="row"><div class="grow"><b class="cut">${aiList(g.who) || "—"}</b><small>${esc(dayName(g.at))} ${esc(hourName(g.at))} · ${esc(kindName(g.game, g.mode))}${g.won ? ` · ${aiList(t("in_won", { n: g.won }))}` : ""}</small></div>${g.stake ? coin(g.stake) : ""}</div>`).join("")}` : "";
-    return days + now + kinds + top + recent;
+    return days + group + now + kinds + top + recent;
   }
 
   function personLine(x) {
@@ -2197,11 +2226,11 @@
       <div class="muted small">${esc(t(plays || k === "ai_idle" ? `adm_${k}_hint` : "adm_ai_none"))}</div></div>`).join("");
     // AI kuchi: − pasaytiradi, + kuchaytiradi.
     const pw = POWERS.indexOf(p.ai_power);
-    const power = !owner || pw < 0 ? "" : `<div class="box" data-key="aipower"><div class="lbl">${esc(t("adm_power"))}</div>
+    const power = pw < 0 || !(owner || (me && me.ai)) ? "" : `<div class="box" data-key="aipower"><div class="lbl">${esc(t("adm_power"))}</div>
       <div class="power"><button class="btn slim" data-act="ai-power" data-v="${POWERS[pw - 1] || ""}" aria-label="${esc(t("adm_power_less"))}" ${pw ? "" : "disabled"}>−</button>
         <div class="grow"><b>${esc(t("adm_power_" + p.ai_power))}</b><span class="bars">${POWERS.map((_, i) => `<i class="${i <= pw ? "on" : ""}"></i>`).join("")}</span></div>
         <button class="btn slim" data-act="ai-power" data-v="${POWERS[pw + 1] || ""}" aria-label="${esc(t("adm_power_more"))}" ${pw < POWERS.length - 1 ? "" : "disabled"}>+</button></div>
-      <div class="muted small">${esc(t(`adm_power_${p.ai_power}_hint`))}</div></div>`;
+      <div class="muted small">${esc(t(`adm_power_${p.ai_power}_hint`))}</div><div class="muted small">${esc(t("adm_power_mine"))}</div></div>`;
     const rooms = !owner ? "" : ["rooms", "calls", "announce"].map((k) => { const on = k === "announce" ? p.announce : p["ai_" + k]; return `<div class="row fw" data-key="ai${k}"><div class="grow"><b>${esc(t("adm_ai_" + k))}</b><small>${esc(t(`adm_ai_${k}_hint`))}</small></div>
       <button class="btn slim ${on ? "green" : ""}" data-act="ai-set" data-k="${k}" data-v="${on ? 0 : 1}">${esc(t(on ? "ai_on" : "ai_off"))}</button></div>`; }).join("");
     const vo = !owner || !p.voice ? "" : `<div class="box" data-key="aivoice"><div class="lbl">${esc(t("vo_table"))}</div>${seg("voice", ["off", "friends", "all"], p.voice, (k) => t("vo_mode_" + k), null, "voice-mode")}<div class="muted small">${esc(t("vo_mode_hint"))}</div></div>`;
@@ -2211,7 +2240,7 @@
         <button class="btn slim red" data-act="ai-key-del" data-v="${k.id}">${esc(t("remove"))}</button></div>`).join("")}
       ${p.ai_keys.length < 4 ? `<div class="inline">${input("ai_key", t("adm_key_ph"), "password")}<button class="btn slim gold" data-act="ai-key-add">${esc(t("adm_key_add"))}</button></div>` : ""}
       <div class="muted small">${esc(p.ai_texts ? t("adm_key_done", { n: p.ai_texts, s: p.ai_sample || "" }) : t("adm_key_hint"))}</div></div>`;
-    const list = power + wait + vo + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI</span>${coin(a.coins)}` : ""}
+    const list = power + wait + vo + keys + rooms + ai + p.admins.map((a) => `<div class="row"><div class="grow">${personLine(a)}</div>${a.coins != null ? `<span class="badge">AI${a.power ? " · " + esc(t("adm_power_" + a.power)) : ""}</span>${coin(a.coins)}` : ""}
       ${a.owner ? `<span class="badge gold">${esc(t("owner"))}</span>` : owner ? `<button class="btn slim red" data-act="admin-remove" data-v="${a.id}">${esc(t("remove"))}</button>` : `<span class="badge">${esc(t("admin"))}</span>`}</div>`).join("");
     if (!owner) return `<div class="muted small center">${esc(t("owner_only"))}</div>${list}`;
     const found = S.found == null ? "" : !S.found.length ? `<div class="muted small center">${esc(t("not_found_player"))}</div>`
@@ -2876,7 +2905,7 @@
       case "rules": return { cls: "wide", html: rulesSheet(m) };
       case "leave": return { cls: "small", x: false, html: menuSheet() };
       case "result": return { cls: "wide res " + (S.table ? outcome(S.table) : ""), lock: true, x: false, html: resultSheet() };
-      case "mustjoin": return { html: mustJoinSheet(m) };
+      case "mustjoin": return { lock: true, x: false, html: mustJoinSheet(m) };
       case "wallet": return { cls: "wide", html: walletSheet() };
       case "calendar": return { cls: "wide", html: calendarSheet() };
       case "tournew": return { cls: "wide", html: tourCreateSheet() };
@@ -2891,7 +2920,7 @@
     }
   }
   function renderModal() {
-    const m = S.modal;
+    const m = gateOn() ? Object.assign({ kind: "mustjoin" }, S.gate) : S.modal;
     if (!m) { KXD.update($modal, "", ""); return; }
     const o = sheet(m);
     const x = o.x === false ? "" : `<button class="rbtn x" data-act="close" aria-label="${esc(t("close"))}">${ART.icon("close")}</button>`;
@@ -2957,7 +2986,8 @@
   function mustJoinSheet(m) {
     return `<h2>${esc(t("must_join_title"))}</h2><div class="body">${m.channels.map((x) => `<div class="row">${Big(x.kind === "channel" ? "bolt" : "friends")}
         <b class="grow cut2">${esc(x.title)}</b><button class="btn slim green" data-act="task-open" data-v="" data-k="${esc(x.link)}">${esc(t("join_group"))}</button></div>`).join("")}</div>
-      <button class="btn gold big" data-act="must-recheck">${esc(t("must_join_check"))}</button>`;
+      ${m.no ? `<div class="small center gwarn">${esc(t(m.unseen ? "must_join_unseen" : "must_join_no"))}</div>` : ""}
+      <button class="btn gold big" data-act="must-recheck" ${m.busy ? "disabled" : ""}>${esc(t(m.busy ? "must_join_busy" : "must_join_check"))}</button>`;
   }
 
   // Yangi kelgan odam: kim chaqirgani, sovg'a va qaysi o'yin. Tanlasa bot bilan birinchi o'yin boshlanadi.
@@ -3115,7 +3145,7 @@
   function syncTelegram() {
     if (!tg) return;
     try {
-      const deep = !!S.table || S.screen !== "home" || !!S.modal;
+      const deep = !gateOn() && (!!S.table || S.screen !== "home" || !!S.modal);
       if (tg.BackButton) {
         if (!backBound) { tg.BackButton.onClick(onBack); backBound = true; }
         if (deep) tg.BackButton.show(); else tg.BackButton.hide();
@@ -3125,6 +3155,7 @@
     } catch { /* eski versiya */ }
   }
   function onBack() {
+    if (gateOn()) return; // guruhga qo'shilmaguncha yopilmaydi
     if (S.modal && ["ask", "region"].includes(S.modal.kind)) { handlers["ask-no"](); return; }
     if (S.modal && !["result", "hello"].includes(S.modal.kind)) { S.modal = null; render(); return; }
     if (S.chatOpen) { S.chatOpen = false; render(); return; }
@@ -3349,17 +3380,7 @@
     "leave-yes"() { quitTable(); askRegion(); render(); },
     "leave-tasks"() { quitTable(); go("tasks"); },
     ready() { if (S.table) send({ type: "ready", code: S.table.code }); haptic("light"); },
-    "must-recheck"() {
-      const m = S.modal;
-      S.modal = null;
-      if (m && m.entry) m.channels.forEach((c) => send({ type: "check_task", id: c.id })); // mukofoti ham shu yerda
-      else if (S.lastPlay) {
-        if (S.lastPlay.type === "join_table") joinTable(S.lastPlay.code);
-        else send(S.lastPlay);
-      }
-      haptic("light");
-      render();
-    },
+    "must-recheck"() { haptic("light"); checkJoin(false); },
     // Kanal yoki sahifa ochiladi; odam qaytib kelganda mukofoti o'zi tekshiriladi (backToApp).
     "task-open"(v, el) {
       const link = el.dataset.k;

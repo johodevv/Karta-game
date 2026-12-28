@@ -11,5 +11,6 @@ pub mod bura;
 pub mod card;
 pub mod durak;
 mod quick;
+mod tree;
 
 pub use card::{Card, CardParseError, Rank, Suit};

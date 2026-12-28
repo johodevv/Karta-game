@@ -44,6 +44,12 @@ type Key = (i64, i64);
 #[derive(Default)]
 pub(crate) struct MemGroups(HashMap<Key, String>);
 
+impl MemGroups {
+    pub(crate) fn has(&self, chat: i64, user: i64) -> bool {
+        self.0.contains_key(&(chat, user))
+    }
+}
+
 /// Guruhda kim ko'ringani va qayerda chaqiruv ketayotgani.
 #[derive(Default)]
 pub struct Groups {

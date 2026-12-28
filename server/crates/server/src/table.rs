@@ -113,11 +113,11 @@ enum Closed {
 
 /// Natija oynasida ilovani yopgan raqib shuncha kutiladi (qayta kirishga ulgursin).
 const REMATCH_GRACE: Duration = Duration::from_secs(12);
-/// AI bitta yurish uchun ko'pi bilan shuncha xayoliy taqsimot va vaqt sarflaydi.
 /// Stoldagi odamning kuchi bazadan o'qilguncha.
 const AI_SKILL: i32 = 40;
 /// Hech kim ko'rmayotgan o'yinda yurishlar orasi.
 const DESERTED_STEP: Duration = Duration::from_millis(250);
+/// AI bitta yurish uchun ko'pi bilan shuncha vaqt sarflaydi.
 const AI_THINK: Duration = Duration::from_millis(25);
 
 const BOT_NAMES: [&str; 6] = ["Anvar", "Dilnoza", "Jasur", "Malika", "Bekzod", "Nodira"];
@@ -133,6 +133,8 @@ pub struct Face {
     pub photo: Option<String>,
     /// Hamyonidagi tanga: AI tikishi shundan.
     pub balance: i64,
+    /// Shu admin o'z nomidan o'ynaydigan AI uchun tanlagan kuch (`None`: hali tanlamagan).
+    pub power: Option<Power>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -157,6 +159,11 @@ struct Seat {
     /// AI kimning nomidan (va hamyonidan) o'ynayapti.
     #[serde(default)]
     ai_payer: Option<i64>,
+    /// Shu AI qanchalik kuchli o'ynaydi (0-100) va egasi tanlagan daraja.
+    #[serde(default)]
+    ai_skill: Option<i32>,
+    #[serde(default)]
+    ai_power: Option<Power>,
     connected: bool,
     /// Kutish xonasida ulanish qachon uzilgani (qaytmasa o'rnidan chiqariladi).
     #[serde(skip)]
@@ -175,6 +182,8 @@ impl Seat {
             ai: false,
             ai_photo: None,
             ai_payer: None,
+            ai_skill: None,
+            ai_power: None,
             connected: true,
             away_since: None,
             ready: false,
@@ -346,8 +355,6 @@ pub struct TableState {
     ai_hold: bool,
     /// Aktorga: AI bilan o'yin boshlandi, odamlarning kuchi o'qilsin.
     ai_meet: bool,
-    /// Shu o'yinda AI qanchalik kuchli (0-100).
-    ai_skill: i32,
     /// Guruhda ochilgan stol va u hammaga ochiladigan payt.
     group: Option<GroupLink>,
     open_at: Option<Instant>,
@@ -382,6 +389,7 @@ struct Saved {
     friendly: bool,
     #[serde(default)]
     unstaked: bool,
+    /// v=54 gacha: butun stol uchun bitta kuch edi.
     #[serde(default)]
     ai_skill: Option<i32>,
     #[serde(default)]
@@ -491,7 +499,6 @@ impl TableState {
             refund: false,
             ai_hold: false,
             ai_meet: false,
-            ai_skill: AI_SKILL,
             group: None,
             open_at: None,
         })
@@ -535,7 +542,7 @@ impl TableState {
             hosted: self.hosted,
             friendly: self.friendly,
             unstaked: self.unstaked,
-            ai_skill: Some(self.ai_skill),
+            ai_skill: None,
             group: self.group,
         };
         let state = serde_json::to_string(&saved).ok()?;
@@ -584,10 +591,12 @@ impl TableState {
             refund: false,
             ai_hold: false,
             ai_meet: false,
-            ai_skill: s.ai_skill.unwrap_or(AI_SKILL),
             group: None,
             open_at: None,
         };
+        for seat in t.seats.iter_mut().flatten().filter(|x| x.ai) {
+            seat.ai_skill = seat.ai_skill.or(s.ai_skill);
+        }
         if let Some(link) = s.group {
             t.set_group(link, now);
         }
@@ -795,9 +804,11 @@ impl TableState {
         self.can_join(player)?;
         self.forget_wish(player.id);
         // Kutilgan vaqt kuymaydi: odam bitta AI o'rniga o'tiradi, qolgan AI'lar joyida qoladi.
-        // Admin kelsa avval o'z nomidan o'tirgan AI o'rniga o'tadi.
-        let own = self.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.ai && s.ai_payer == Some(player.id)));
-        let free = own.or_else(|| self.seats.iter().position(Option::is_none));
+        // Admin kelsa avval o'z nomidan o'tirgan AI o'rniga o'tadi. AI o'zi ochgan stolda esa AI qoladi:
+        // aks holda stol bo'shab, admin yangi raqibni kutib qolardi.
+        let own = (!self.hosted)
+            .then(|| self.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.ai && s.ai_payer == Some(player.id))));
+        let free = own.flatten().or_else(|| self.seats.iter().position(Option::is_none));
         let free = free.or_else(|| self.seats.iter().rposition(|s| s.as_ref().is_some_and(|s| s.ai)));
         let free = free.expect("can_join tekshirdi");
         self.seats[free] = Some(Seat::human(player.clone()));
@@ -828,6 +839,23 @@ impl TableState {
         t.seats[0] = Some(seat);
         t.hosted = true;
         Ok(t)
+    }
+
+    /// AI ochgan stolga o'sha AI nomini bergan adminning o'zi kelyapti: AI boshqa admin nomiga o'tadi.
+    /// Boshqa tangasi yetadigan admin bo'lmasa o'z nomida qoladi.
+    pub fn change_face(&mut self, player_id: i64, faces: &[Face]) {
+        let stake = i64::from(self.settings.stake);
+        let others: Vec<&Face> = faces.iter().filter(|f| f.id != player_id && f.balance >= stake).collect();
+        if !self.hosted || self.stage != Stage::Waiting || others.is_empty() {
+            return;
+        }
+        let face = others[self.rng.random_range(0..others.len())];
+        let own = |s: &&mut Option<Seat>| s.as_ref().is_some_and(|s| s.ai && s.ai_payer == Some(player_id));
+        if let Some(seat) = self.seats.iter_mut().find(own) {
+            let new = Seat::ai(face);
+            self.host = new.name().to_string();
+            *seat = Some(new);
+        }
     }
 
     pub fn hosted(&self) -> bool {
@@ -955,10 +983,21 @@ impl TableState {
     }
 
     /// Stoldagi eng yangi o'yinchiga moslanadi, katta tikishda esa pastlamaydi. Har o'yinda biroz boshqacha.
-    pub fn set_ai_skill(&mut self, humans: &[i32], power: Power) {
+    /// `power`: AI kimning nomidan o'ynasa, o'sha admin tanlagan kuch.
+    pub fn set_ai_skill(&mut self, humans: &[i32], power: impl Fn(i64) -> Power) {
         let weakest = humans.iter().copied().min().unwrap_or(AI_SKILL);
-        let mood = self.rng.random_range(-4..=4);
-        self.ai_skill = power.play(weakest + mood, self.settings.stake);
+        for seat in self.seats.iter_mut().flatten().filter(|s| s.ai) {
+            let mood = self.rng.random_range(-4..=4);
+            let power = power(seat.ai_payer.unwrap_or(HOUSE));
+            seat.ai_power = Some(power);
+            seat.ai_skill = Some(power.play(weakest + mood, self.settings.stake));
+        }
+    }
+
+    /// Odam yengan yoki yutqazgan AI kuchi: bir nechta bo'lsa eng pasti.
+    pub fn ai_power(&self) -> Power {
+        let all = self.seats.iter().flatten().filter(|s| s.ai).filter_map(|s| s.ai_power);
+        all.min_by_key(|p| p.code()).unwrap_or_default()
     }
 
     /// Stoldagi AI'lar uchun kim qancha tikadi.
@@ -1158,6 +1197,7 @@ impl TableState {
             name: s.name().trim_end_matches(" AI").to_string(),
             photo: s.ai_photo.clone(),
             balance: 0,
+            power: s.ai_power,
         });
         let mut used: Vec<String> =
             self.seats.iter().flatten().filter(|s| s.is_bot()).map(|s| s.name().to_string()).collect();
@@ -1625,7 +1665,8 @@ impl TableState {
             return self.bot_move(seat);
         }
         let mut dice = Dice::new(self.rng.random());
-        let effort = Effort::of(self.ai_skill, Some(Instant::now() + AI_THINK));
+        let skill = self.seats[seat].as_ref().and_then(|s| s.ai_skill).unwrap_or(AI_SKILL);
+        let effort = Effort::of(skill, Some(Instant::now() + AI_THINK));
         match &self.game {
             Some(Game::Bura(g)) if !g.deal.is_finished() => {
                 let d = g.deal_seats.iter().position(|&s| s == seat)?;
@@ -3108,7 +3149,7 @@ mod tests {
 
         let mut t = make(2, TableMode::Public).unwrap();
         t.join(&p(1, "Ali"), now).unwrap();
-        let face = Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000 };
+        let face = Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000, power: None };
         assert!(t.ai_at.is_none() && !t.stand_in(&face, now));
         assert!(t.set_voice(5, false, now).is_err(), "begona odam o'zgartira olmaydi");
         t.set_voice(1, false, now).unwrap();
@@ -3161,7 +3202,13 @@ mod tests {
     }
 
     fn sardor() -> Face {
-        Face { id: 9, name: "Sardor".into(), photo: Some("https://t.me/i/9.jpg".into()), balance: 1_000_000 }
+        Face {
+            id: 9,
+            name: "Sardor".into(),
+            photo: Some("https://t.me/i/9.jpg".into()),
+            balance: 1_000_000,
+            power: None,
+        }
     }
 
     #[test]
@@ -3215,7 +3262,7 @@ mod tests {
         call_ai(&mut t, &[], late + Duration::from_secs(30));
         assert!(!t.has_ai() && t.start_at.is_none());
         // Admin o'zi o'tirgan stolda avval boshqa admin nomi, u bo'lmasa o'ziniki.
-        let me = || Face { id: 1, name: "Ali".into(), photo: None, balance: 1_000 };
+        let me = || Face { id: 1, name: "Ali".into(), photo: None, balance: 1_000, power: None };
         call_ai(&mut t, &[me(), sardor()], late + Duration::from_secs(60));
         assert_eq!(t.ai_names(), ["Sardor AI"]);
         t.allow_ai(1, false, late).unwrap();
@@ -3317,16 +3364,18 @@ mod tests {
             (1_000_000, vec![0], 100..=100),
         ] {
             let mut t = ai_table(GameKind::Durak, 2, TableMode::Public, stake, now);
-            call_ai(&mut t, &[Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000_000 }], at);
+            call_ai(&mut t, &[Face { id: 9, name: "Admin".into(), photo: None, balance: 5_000_000, power: None }], at);
             assert!(t.take_ai_meet().is_none());
             t.tick(at + Duration::from_secs(5));
             assert_eq!((t.take_ai_meet(), t.take_ai_meet()), (Some(vec![1]), None), "o'yin boshida bir marta");
-            t.set_ai_skill(&humans, Power::Normal);
-            assert!(range.contains(&t.ai_skill), "{stake} {humans:?}: {}", t.ai_skill);
-            t.set_ai_skill(&humans, Power::Max);
-            assert_eq!(t.ai_skill, 100);
-            t.set_ai_skill(&humans, Power::Easiest);
-            assert!(t.ai_skill <= range.end() - 30, "{stake} {humans:?}: {}", t.ai_skill);
+            let skill = |t: &TableState| t.seats[1].as_ref().unwrap().ai_skill.unwrap();
+            t.set_ai_skill(&humans, |_| Power::Normal);
+            assert!(range.contains(&skill(&t)), "{stake} {humans:?}: {}", skill(&t));
+            t.set_ai_skill(&humans, |id| if id == 9 { Power::Max } else { Power::Easy });
+            assert_eq!(t.ai_power(), Power::Max);
+            assert_eq!(skill(&t), 100);
+            t.set_ai_skill(&humans, |_| Power::Easiest);
+            assert!(skill(&t) <= range.end() - 30, "{stake} {humans:?}: {}", skill(&t));
         }
     }
 
@@ -3334,7 +3383,7 @@ mod tests {
     fn ai_plays_for_the_coins_of_its_admin() {
         let now = Instant::now();
         let at = now + Duration::from_secs(30);
-        let rich = |id, balance| Face { id, name: format!("Admin{id}"), photo: None, balance };
+        let rich = |id, balance| Face { id, name: format!("Admin{id}"), photo: None, balance, power: None };
         // Katta tikishda ham o'ynaydi: egasining tangasi yetsa bo'ldi, faqat shunday adminlar olinadi.
         let mut t = ai_table(GameKind::Durak, 2, TableMode::Public, 1_000_000, now);
         call_ai(&mut t, &[rich(8, 999_999), rich(9, 1_000_000)], at);
@@ -3357,7 +3406,7 @@ mod tests {
     #[test]
     fn ai_stands_in_for_an_invited_admin() {
         let now = Instant::now();
-        let face = |id: i64, balance| Face { id, name: format!("Admin{id}"), photo: None, balance };
+        let face = |id: i64, balance| Face { id, name: format!("Admin{id}"), photo: None, balance, power: None };
         // Do'stlar stoli: faqat chaqirilgan admin o'rniga, bitta o'ringa.
         let mut t = ai_table(GameKind::Durak, 3, TableMode::Friends, 500, now);
         assert!(!t.stand_in(&face(9, 499), now), "tangasi yetmaydi");
@@ -3452,5 +3501,25 @@ mod tests {
         t.join(&p(2, "Vali"), now).unwrap();
         t.tick(now + Duration::from_secs(5));
         assert_eq!((t.stage(), t.settings().stake), (Stage::Playing, 100));
+    }
+
+    /// AI stoli shu adminning o'z nomidan ochilgan bo'lsa ham o'yin darhol boshlanadi (AI o'rnini olib qo'ymaydi).
+    #[test]
+    fn admin_plays_at_the_ai_room_in_own_name() {
+        let now = Instant::now();
+        let timing = Timing { start_countdown: Duration::from_secs(5), ai_wait: Duration::from_secs(15), ..fast() };
+        for (game, others) in [(GameKind::Bura, vec![]), (GameKind::Durak, vec![7])] {
+            let set = TableSettings { stake: 100, ..settings(game, 2, TableMode::Public) };
+            let mut t = TableState::new_room("R".into(), set, &sardor(), timing).unwrap();
+            let other = |id| Face { id, name: "Vali".into(), ..sardor() };
+            let faces: Vec<Face> = [sardor()].into_iter().chain(others.iter().map(|&id| other(id))).collect();
+            t.change_face(9, &faces);
+            assert_eq!(t.ai_bills(), [(others.first().copied().unwrap_or(9), 100)]);
+            t.join(&p(9, "Sardor"), now).unwrap();
+            assert!(t.has_ai() && t.start_at == Some(now + Duration::from_secs(5)));
+            t.tick(now + Duration::from_secs(5));
+            assert_eq!((t.stage(), t.settings().game), (Stage::Playing, game));
+            assert_eq!(matches!(t.game, Some(Game::Bura(_))), game == GameKind::Bura);
+        }
     }
 }

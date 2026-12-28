@@ -12,7 +12,8 @@ use crate::bot;
 use crate::bura::{penalty_for, Combination, Deal};
 use crate::card::Card;
 use crate::durak::{Durak, DurakAction};
-use crate::quick::{b_mask, Budget, QuickBura, QuickDurak, Step};
+use crate::quick::{b_known, b_mask, d_known, Budget, BuraWorld, DurakWorld, Hidden, QuickBura, QuickDurak, Step};
+use crate::tree::think;
 
 /// Kichik tasodifiy sonlar manbasi (splitmix64): crate tashqi kutubxonasiz qoladi.
 pub struct Dice(u64);
@@ -44,22 +45,30 @@ pub struct Effort {
     pub steps: u32,
     /// Necha foiz yurishi beparvo (tasodifiy) bo'ladi: yangi o'yinchi bilan odamdek adashadi.
     pub slip: u32,
+    /// Yurishlar daraxti bilan (bir necha yurish oldinga) shuncha marta o'ynab ko'rish; 0: daraxtsiz.
+    pub deep: u32,
     /// Server band bo'lsa ham shu paytdan keyin to'xtaydi va eng yaxshi topilganini yuradi.
     pub until: Option<Instant>,
 }
 
-/// Ko'proq o'ylash foydasi shu yerdan keyin deyarli sezilmaydi.
+/// Daraxtsiz o'ylashda foyda shu yerdan keyin deyarli sezilmaydi, undan kuchlisi daraxt bilan o'ylaydi.
 const FULL: f64 = 300.0;
+/// Daraxt: eng kam va eng ko'p urinish (`Effort::deep`).
+const DEEP: (f64, f64) = (1000.0, 6000.0);
+/// Sinab ko'rishga intilish (`think`). Bura'da bitta tarqatish natijasi mayda farqlanadi, shuning uchun kam.
+const DURAK_CURIOUS: f64 = 0.7;
+const BURA_CURIOUS: f64 = 0.2;
 
 impl Effort {
-    /// `skill` 0-100 (-20 gacha pasaysa beparvoligi 40% ga yetadi). 20 gacha oddiy botdek, ba'zan beparvo; undan keyin tobora ko'proq o'ylaydi (80 dan
-    /// to'liq kuchda); 40 dan chiqqan kartalarni eslab, oxirini to'liq hisoblaydi.
+    /// `skill` 0-100 (-20 gacha pasaysa beparvoligi 40% ga yetadi). 20 gacha oddiy botdek, ba'zan beparvo; undan keyin tobora ko'proq o'ylaydi
+    /// (80 dan yuqorisi bir necha yurish oldinga hisoblaydi); 40 dan chiqqan kartalarni eslab, oxirini to'liq hisoblaydi.
     pub fn of(skill: i32, until: Option<Instant>) -> Effort {
         let s = skill.clamp(-20, 100);
         let worlds = if s < 20 { 0 } else { FULL.powf((f64::from(s - 15) / 65.0).min(1.0)).round() as u32 };
         // O'rta kuchda ham ozgina kutilmagan yurish: ikki raqib bir xil yurishlarni cheksiz takrorlab qolmaydi.
         let slip = if s < 40 { (20 - s).max(2) as u32 } else { 0 };
-        Effort { worlds, steps: if s < 40 { 0 } else { 20_000 }, slip, until }
+        let deep = if s <= 80 { 0 } else { (DEEP.0 * (DEEP.1 / DEEP.0).powf(f64::from(s - 80) / 20.0)).round() as u32 };
+        Effort { worlds, steps: if s < 40 { 0 } else { 20_000 }, slip, deep, until }
     }
 }
 
@@ -150,6 +159,23 @@ pub fn bura_move(deal: &Deal, seat: usize, effort: Effort, dice: &mut Dice) -> O
     // Dasta tugagan ikki kishilik ochiq o'yinda raqib qo'li aniq: bitta to'liq hisob yetadi.
     let known = effort.worlds > 0 && n == 2 && deal.stock_len() == 0 && !deal.config().closed_discards;
     let effort = if known { Effort { worlds: 1, ..effort } } else { effort };
+    // Uch-to'rt kishida daraxt oddiy solishtirishdan zaif chiqdi (o'lchangan), u faqat ikki kishida.
+    if effort.deep > 0 && !known && n == 2 {
+        let start = QuickBura::of(deal);
+        let extra = i64::from(so_far) - i64::from(mine(&start));
+        let closed = deal.config().closed_discards;
+        let mut hidden = Hidden::new(start, seat, b_known(deal));
+        // Bu yerda hech kim kombinatsiya bilan chiqmagan: bunday taqsimot bo'lishi mumkin emas.
+        let world = || {
+            let q = (0..12)
+                .map(|_| if closed { QuickBura::of(&deal.imagine(seat, dice)) } else { hidden.deal(dice) })
+                .find(|q| q.mover().0 == seat)?;
+            let extra = if closed { i64::from(so_far) - i64::from(mine(&q)) } else { extra };
+            Some(BuraWorld { q, me: seat, extra })
+        };
+        let best = think(seat, effort, BURA_CURIOUS, world);
+        return best.and_then(|b| moves.into_iter().find(|c| b_mask(c) == b)).or(Some(usual));
+    }
     let world = || {
         // Bu yerda hech kim kombinatsiya bilan chiqmagan: bunday taqsimot bo'lishi mumkin emas.
         let d = (0..12).map(|_| deal.imagine(seat, dice)).find(|d| d.can_act(seat))?;
@@ -214,6 +240,12 @@ pub fn durak_move(game: &Durak, seat: usize, effort: Effort, dice: &mut Dice) ->
         if let Some(sure) = durak_endgame(game, seat, &moves, effort, dice) {
             return Some(sure);
         }
+    }
+    if effort.deep > 0 && moves.len() > 1 {
+        let mut hidden = Hidden::new(QuickDurak::of(game), seat, d_known(game));
+        let world = || Some(DurakWorld { q: hidden.deal(dice), first: Some(seat) });
+        let best = think(seat, effort, DURAK_CURIOUS, world);
+        return best.and_then(|b| moves.into_iter().find(|m| Step::of(m) == b)).or(Some(usual));
     }
     let steps = moves.iter().map(Step::of).collect::<Vec<_>>();
     let pick = |a: &DurakAction| steps[moves.iter().position(|m| m == a).expect("ro'yxatdan")];

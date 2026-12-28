@@ -1711,8 +1711,19 @@ async fn owner_sets_when_the_ai_comes() {
     // AI kuchi ham.
     send(&mut vali, json!({"type": "admin_ai_power", "power": "max"})).await;
     assert_eq!(recv_until(&mut vali, "taqiq", |v| v["type"] == "error").await["code"], "forbidden");
-    send(&mut owner, json!({"type": "admin_ai_power", "power": "easy"})).await;
-    assert_eq!(recv_until(&mut owner, "panel", |v| v["type"] == "admin").await["ai_power"], "easy");
+    // Egasining AI'si tanlanmasa ham bor kuchi bilan; boshqa admin o'zinikini o'zi tanlaydi, bir-biriga tegmaydi.
+    let panel = async |ws: &mut Ws, ask: Value| {
+        send(ws, ask).await;
+        recv_until(ws, "panel", |v| v["type"] == "admin").await["ai_power"].clone()
+    };
+    assert_eq!(panel(&mut owner, json!({"type": "admin"})).await, "max");
+    bank.add_admin(-2, -1).await.unwrap();
+    assert_eq!(panel(&mut vali, json!({"type": "admin"})).await, "normal");
+    assert_eq!(panel(&mut vali, json!({"type": "admin_ai_power", "power": "strong"})).await, "strong");
+    assert_eq!(panel(&mut owner, json!({"type": "admin"})).await, "max");
+    assert_eq!(panel(&mut owner, json!({"type": "admin_ai_power", "power": "easy"})).await, "easy");
+    assert_eq!(app.registry.power_of(-1, bank.ai_powers().await.unwrap().get(&-1).copied()), Power::Easy);
+    bank.remove_admin(-2).await.unwrap();
     // AI kaliti: faqat ega qo'sha oladi, noto'g'risi saqlanmaydi, qolgan adminlar ro'yxatni ko'rmaydi.
     for (ws, code) in [(&mut vali, "forbidden"), (&mut owner, "bad_request")] {
         send(ws, json!({"type": "admin_ai_key_add", "key": "qisqa"})).await;
@@ -1723,9 +1734,7 @@ async fn owner_sets_when_the_ai_comes() {
     // Yangi server nusxasi saqlangan vaqtlarni o'qiydi.
     app.registry.set_ai_wait(Duration::from_secs(30));
     inviter.set_idle(Duration::from_secs(99));
-    app.registry.set_power(Power::Max);
     Arc::clone(&app.registry).load_settings().await;
-    assert_eq!(app.registry.power(), Power::Easy);
     assert_eq!((app.registry.ai_wait(), inviter.idle()), (Duration::ZERO, Duration::from_secs(20)));
 }
 
@@ -1937,6 +1946,7 @@ async fn ai_calls_only_free_players() {
     let inviter = &app.social.inviter;
     assert!(!inviter.call(&room, &app.registry.seated()).await, "endi kirgan odam darhol chaqirilmaydi");
     let (mut guli, _) = login_wallet(addr, 4, "Guli").await;
+    tokio::time::sleep(Duration::from_millis(100)).await; // salomdan keyin ro'yxatga qo'shiladi
     assert!(inviter.call_after(&room, &app.registry.seated(), Duration::ZERO).await);
     assert!(
         !inviter.call_after(&room, &app.registry.seated(), Duration::ZERO).await,

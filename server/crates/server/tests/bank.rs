@@ -1254,11 +1254,14 @@ async fn ai_flow(bank: Bank) {
     bank.set_announce(true).await.unwrap();
     assert_eq!(bank.ai_settings().await.unwrap(), ai(true, true));
 
-    assert_eq!(bank.ai_settings().await.unwrap().power, Power::Normal);
+    // AI kuchi har adminda alohida.
+    assert!(!bank.ai_powers().await.unwrap().contains_key(&admin));
     for power in Power::ALL {
-        bank.set_ai_power(power).await.unwrap();
-        assert_eq!(bank.ai_settings().await.unwrap().power, power);
+        bank.set_ai_power(admin, power).await.unwrap();
+        assert_eq!(bank.ai_powers().await.unwrap().get(&admin), Some(&power));
+        assert!(bank.ai_faces().await.unwrap().iter().all(|f| f.id != admin || f.power == Some(power)));
     }
+    assert!(!bank.ai_powers().await.unwrap().contains_key(&a));
 
     // Ovozli stol: avval faqat do'stlarga, ega o'zgartiradi.
     use kartaxona_server::voice::{VoiceMode, BAN};

@@ -54,8 +54,8 @@ pub struct Registry {
     announces: AtomicBool,
     /// Ovozli stol kimlarga ochiq (`VoiceMode`).
     voice: AtomicU8,
-    /// AI umumiy kuchi (`Power`). Admin paneldan o'zgaradi.
-    power: AtomicU8,
+    /// O'yin egalari: ularning nomidan o'ynaydigan AI, boshqacha tanlanmasa, bor kuchi bilan o'ynaydi.
+    owners: std::sync::OnceLock<Vec<i64>>,
     /// AI'ga nom bergan admin bormi; bo'lmasa AI umuman o'ynamaydi.
     ai_named: AtomicBool,
     max_tables: usize,
@@ -87,7 +87,7 @@ impl Registry {
             ai_calls: AtomicBool::new(true),
             announces: AtomicBool::new(true),
             voice: AtomicU8::new(VoiceMode::default().code()),
-            power: AtomicU8::new(Power::default().code()),
+            owners: Default::default(),
             ai_named: AtomicBool::new(true),
             max_tables,
             next_conn: AtomicU64::new(1),
@@ -248,12 +248,14 @@ impl Registry {
         self.voice.store(mode.code(), Ordering::Relaxed);
     }
 
-    pub fn power(&self) -> Power {
-        Power::from_code(self.power.load(Ordering::Relaxed).into())
+    pub fn set_owners(&self, ids: &[i64]) {
+        let _ = self.owners.set(ids.to_vec());
     }
 
-    pub fn set_power(&self, power: Power) {
-        self.power.store(power.code(), Ordering::Relaxed);
+    /// Shu admin nomidan o'ynaydigan AI kuchi. Tanlanmagan bo'lsa egasiniki eng kuchli, boshqalarniki moslashadi.
+    pub fn power_of(&self, admin: i64, chosen: Option<Power>) -> Power {
+        let owner = self.owners.get().is_some_and(|o| o.contains(&admin));
+        chosen.unwrap_or(if owner { Power::Max } else { Power::Normal })
     }
 
     pub fn announces(&self) -> bool {
@@ -425,7 +427,6 @@ impl Registry {
                     self.social.inviter.set_idle(Duration::from_secs(s.idle));
                     self.set_announces(s.announce);
                     self.set_voice(s.voice);
-                    self.set_power(s.power);
                     self.set_ai_rooms(s.rooms);
                     if let Err(e) = self.social.inviter.writer.load().await {
                         tracing::warn!(error = ?e, "AI kalitlari o'qilmadi");

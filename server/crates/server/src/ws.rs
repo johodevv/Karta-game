@@ -9,7 +9,6 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
@@ -19,6 +18,7 @@ use crate::admin::{NewChannel, Stats, ICON_REWARD, INSTAGRAM};
 use crate::app::AppState;
 use crate::auth::{authenticate, Session};
 use crate::friends::{parse_start, Start};
+use crate::gate;
 use crate::insight::LivePerson;
 use crate::protocol::{ApiError, ClientMsg, ErrorCode, GameKind, Role, ServerMsg, TableMode};
 use crate::registry::normalize_code;
@@ -174,10 +174,10 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     if let Ok(slot) = Arc::clone(&app.precheck).try_acquire_owned() {
         let (app, conn, asks) = (Arc::clone(&app), conn.clone(), !new);
         tokio::spawn(async move {
-            // Oldin kirgan odam guruhda bo'lmasa qo'shilish darhol so'raladi, yangisidan esa stolga o'tirganda.
-            if let Ok((missing, _)) = missing_channels(&app, player.id).await {
-                if asks && !missing.is_empty() {
-                    conn.send(&ServerMsg::MustJoin { channels: missing, entry: true });
+            // Oldin kirgan odam guruhda bo'lmasa qo'shilish darhol so'raladi, yangisidan esa birinchi o'yinda.
+            if let Ok(missing) = gate::missing(&app, player.id).await {
+                if asks && !missing.channels.is_empty() {
+                    conn.send(&ServerMsg::must_join(missing, true));
                 }
             }
             drop(slot);
@@ -284,10 +284,12 @@ async fn need_role(app: &AppState, player: i64, owner: bool) -> Result<Role, Api
 }
 
 /// Admin panelning to'liq holati.
-async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> {
+async fn admin_panel(app: &AppState, pid: i64, role: Role) -> Result<ServerMsg, ApiError> {
     let mut stats: Stats = app.bank.stats().await?;
     stats.online = app.online.load(std::sync::atomic::Ordering::Relaxed);
     stats.tables = app.registry.len() as i64;
+    let admins = app.bank.admins(&app.owners).await?;
+    let chosen = admins.iter().find(|a| a.id == pid).and_then(|a| a.power);
     let writer = &app.social.inviter.writer;
     let today = writer.today(crate::bank::unix_secs());
     Ok(ServerMsg::Admin {
@@ -296,24 +298,17 @@ async fn admin_panel(app: &AppState, role: Role) -> Result<ServerMsg, ApiError> 
         ai_sample: today.and_then(|t| t.get(crate::telegram::Lang::Uz, 0).map(str::to_string)),
         role,
         stats,
-        admins: app.bank.admins(&app.owners).await?,
+        admins,
         channels: app.bank.channels().await?,
         ai_wait_s: app.registry.ai_wait().as_secs(),
         ai_idle_s: app.social.inviter.idle().as_secs(),
-        ai_power: app.registry.power(),
+        ai_power: app.registry.power_of(pid, chosen),
         ai_rooms: app.registry.ai_rooms(),
         ai_calls: app.registry.ai_calls(),
         announce: app.registry.announces(),
         voice: app.registry.voice(),
     })
 }
-
-/// A'zolik tasdig'i shuncha vaqt eslab qolinadi; Telegram javob bermagan bo'lsa qisqaroq.
-const MEMBER_TTL: Duration = Duration::from_secs(15 * 60);
-/// Telegram tanimaydigan odamdan guruhga qo'shilish shuncha marta so'raladi.
-const UNSEEN_ASKS: u8 = 3;
-const MAX_UNSEEN: usize = 10_000;
-const UNSURE_TTL: Duration = Duration::from_secs(60);
 
 /// `id` o'yinchisining kartochkasi (`viewer` uchun).
 async fn card(
@@ -336,70 +331,13 @@ async fn card(
     Ok(())
 }
 
-/// Majburiy kanal va guruhlardan o'yinchi hali a'zo bo'lmaganlari. Telegram javob bermasa
-/// (bot kanalda admin emas va h.k.) o'yinchi to'xtatilmaydi. `true`: hammasida Telegram bu odamni hali
-/// tanimaydi, ya'ni a'zo emasligi taxmin.
-async fn missing_channels(app: &AppState, pid: i64) -> Result<(Vec<crate::admin::Task>, bool), ApiError> {
-    let none = || Ok((Vec::new(), false));
-    let Some(tg) = app.telegram.as_ref() else { return none() };
-    let sure = |until: &std::time::Instant| *until > std::time::Instant::now();
-    if app.owners.contains(&pid) || app.members.lock().expect("qulf").get(&pid).is_some_and(sure) {
-        return none();
-    }
-    let list = app.bank.required_channels().await?;
-    if list.is_empty() {
-        return none();
-    }
-    let answers = join_all(list.iter().map(|ch| tg.membership(ch.chat_id, pid))).await;
-    let (mut missing, mut keep, mut guess) = (Vec::new(), MEMBER_TTL, true);
-    for (ch, answer) in list.into_iter().zip(answers) {
-        match answer {
-            Ok(Some(true)) => {}
-            Ok(known) => {
-                guess &= known.is_none();
-                missing.push(crate::admin::Task {
-                    id: ch.id,
-                    kind: ch.kind,
-                    title: ch.title,
-                    link: ch.link,
-                    reward: ch.reward,
-                    done: false,
-                });
-            }
-            Err(e) => {
-                keep = UNSURE_TTL;
-                tracing::warn!(error = %e, channel = ch.id, "majburiy kanal a'zoligini tekshirib bo'lmadi");
-            }
-        }
-    }
-    if missing.is_empty() {
-        let mut m = app.members.lock().expect("qulf");
-        m.retain(|_, until| sure(until));
-        m.insert(pid, std::time::Instant::now() + keep);
-    }
-    Ok((missing, guess))
-}
-
 /// O'yinchi majburiy kanallarning hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
 async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
-    let (missing, guess) = missing_channels(app, pid).await?;
-    if missing.is_empty() {
+    let missing = gate::missing(app, pid).await?;
+    if missing.channels.is_empty() {
         return Ok(());
     }
-    if guess {
-        let mut asked = app.unseen.lock().expect("qulf");
-        if asked.len() > MAX_UNSEEN {
-            asked.clear();
-        }
-        let n = asked.entry(pid).or_default();
-        // Qo'shilgan bo'lsa ham Telegram tanimayotgan bo'lishi mumkin: odam bu yerda qamalib qolmaydi.
-        if *n >= UNSEEN_ASKS {
-            tracing::info!("Telegram o'yinchini tanimadi, guruhsiz o'tkazildi");
-            return Ok(());
-        }
-        *n += 1;
-    }
-    conn.send(&ServerMsg::MustJoin { channels: missing, entry: false });
+    conn.send(&ServerMsg::must_join(missing, false));
     Err(ApiError::new(ErrorCode::NotMember, "o'ynash uchun avval kanalga qo'shiling"))
 }
 
@@ -567,7 +505,7 @@ async fn handle(
             app.bank.set_voice_mode(mode).await?;
             app.registry.set_voice(mode);
             tracing::info!(by = pid, ?mode, "ovozli stol sozlamasi o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminChatBan { player, banned } => {
@@ -662,6 +600,17 @@ async fn handle(
             conn.send(&tasks_msg(app, pid).await?);
             Ok(())
         }
+        ClientMsg::CheckJoin => {
+            // «Qo'shildim»: eslab qolingani emas, Telegram'ning hozirgi javobi.
+            app.gate.forget(pid);
+            let missing = gate::missing(app, pid).await?;
+            conn.send(&if missing.channels.is_empty() {
+                ServerMsg::JoinOk
+            } else {
+                ServerMsg::must_join(missing, true)
+            });
+            Ok(())
+        }
         ClientMsg::CheckTask { id } => {
             let ch = app
                 .bank
@@ -688,7 +637,7 @@ async fn handle(
         }
         ClientMsg::Admin => {
             let r = need_role(app, pid, false).await?;
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminLive => {
@@ -701,7 +650,7 @@ async fn handle(
         }
         ClientMsg::AdminInsight => {
             need_role(app, pid, false).await?;
-            conn.send(&ServerMsg::Insight { insight: app.bank.insight().await? });
+            conn.send(&ServerMsg::Insight { insight: app.bank.insight().await?, members: app.gate.census() });
             Ok(())
         }
         ClientMsg::AdminFind { query } => {
@@ -745,21 +694,21 @@ async fn handle(
             app.bank.set_ai_wait(seconds).await?;
             app.registry.set_ai_wait(Duration::from_secs(seconds));
             tracing::info!(by = pid, seconds, "AI kirish vaqti o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiKeyAdd { key } => {
             let r = need_role(app, pid, true).await?;
             app.social.inviter.writer.add_key(&key, pid).await?;
             tracing::info!(by = pid, "AI kaliti qo'shildi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiKeyRemove { id } => {
             let r = need_role(app, pid, true).await?;
             app.social.inviter.writer.remove_key(id).await?;
             tracing::info!(by = pid, id, "AI kaliti o'chirildi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiIdle { seconds } => {
@@ -770,15 +719,15 @@ async fn handle(
             app.bank.set_ai_idle(seconds).await?;
             app.social.inviter.set_idle(Duration::from_secs(seconds));
             tracing::info!(by = pid, seconds, "AI chaqirish vaqti o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiPower { power } => {
-            let r = need_role(app, pid, true).await?;
-            app.bank.set_ai_power(power).await?;
-            app.registry.set_power(power);
+            // Har admin faqat o'z nomidan o'ynaydigan AI kuchini tanlaydi.
+            let r = need_role(app, pid, false).await?;
+            app.bank.set_ai_power(pid, power).await?;
             tracing::info!(by = pid, ?power, "AI kuchi o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiRooms { on } => {
@@ -787,7 +736,7 @@ async fn handle(
             app.registry.set_ai_rooms(on);
             app.registry.tend_rooms().await;
             tracing::info!(by = pid, on, "AI o'zi stol ochishi o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiCalls { on } => {
@@ -795,7 +744,7 @@ async fn handle(
             app.bank.set_ai_calls(on).await?;
             app.registry.set_ai_calls(on);
             tracing::info!(by = pid, on, "AI chaqiruvlari o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAnnounce { on } => {
@@ -803,7 +752,7 @@ async fn handle(
             app.bank.set_announce(on).await?;
             app.registry.set_announces(on);
             tracing::info!(by = pid, on, "stollarni e'lon qilish o'zgardi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiFace { on } => {
@@ -811,7 +760,7 @@ async fn handle(
             app.bank.set_ai_face(pid, on).await?;
             app.registry.faces_changed().await?;
             tracing::info!(player = pid, on, "AI raqib shu admin nomidan");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAdd { player } => {
@@ -823,7 +772,7 @@ async fn handle(
                 e => e.into(),
             })?;
             tracing::info!(by = pid, player, "admin qo'shildi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminRemove { player } => {
@@ -834,7 +783,7 @@ async fn handle(
             app.bank.remove_admin(player).await?;
             app.registry.faces_changed().await?;
             tracing::info!(by = pid, player, "admin o'chirildi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAddChannel { chat, reward } => {
@@ -846,7 +795,7 @@ async fn handle(
             let new = tg.verify_channel(&chat, reward).await.map_err(|m| ApiError::new(ErrorCode::BadRequest, m))?;
             let ch = app.bank.add_channel(&new, pid).await?;
             tracing::info!(by = pid, channel = ch.id, title = %ch.title, "kanal qo'shildi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminSetChannel { id, active, reward, required } => {
@@ -854,9 +803,9 @@ async fn handle(
             app.bank.set_channel(id, active, reward, required).await?;
             if required == Some(true) {
                 // Yangi majburiy kanal: hamma qaytadan tekshiriladi.
-                app.members.lock().expect("qulf").clear();
+                app.gate.reset();
             }
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminSetInstagram { name, reward } => {
@@ -868,7 +817,7 @@ async fn handle(
                 .ok_or_else(|| ApiError::new(ErrorCode::BadRequest, "Instagram nomi noto'g'ri. Masalan: kartaxona"))?;
             app.bank.add_channel(&page, pid).await?;
             tracing::info!(by = pid, link = %page.link, reward, "Instagram sahifasi saqlandi");
-            conn.send(&admin_panel(app, r).await?);
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminSources => {

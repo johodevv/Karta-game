@@ -5,6 +5,8 @@
 //! Ular boshqa adminlarni qo'shadi va o'chiradi. Adminlar statistikani
 //! ko'radi va kanallarni boshqaradi.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 use crate::bank::{unix_now, Bank, BankError, Store, MINTED};
@@ -40,6 +42,9 @@ pub struct AdminRow {
     pub ai: bool,
     /// AI shu admin nomidan o'ynasa: hamyonidagi tanga (AI tikishi shundan).
     pub coins: Option<i64>,
+    /// Shu admin nomidan o'ynaydigan AI kuchi (o'zi tanlagan bo'lsa).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power: Option<Power>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -177,7 +182,7 @@ pub struct Stats {
 /// Ega o'zgartirmagan bo'lsa AI shuncha soniyadan keyin chaqiradi.
 pub const AI_IDLE: u64 = 15;
 
-type AiSettingsRow = (Option<i32>, bool, bool, bool, i32, i32, i32);
+type AiSettingsRow = (Option<i32>, bool, bool, bool, i32, i32);
 
 /// AI raqib sozlamalari (admin panel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,21 +199,11 @@ pub struct AiSettings {
     pub idle: u64,
     /// Ovozli stol kimlarga ochiq.
     pub voice: VoiceMode,
-    /// AI umumiy kuchi.
-    pub power: Power,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings {
-            wait: None,
-            rooms: true,
-            calls: true,
-            announce: true,
-            idle: AI_IDLE,
-            voice: VoiceMode::default(),
-            power: Power::default(),
-        }
+        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE, voice: VoiceMode::default() }
     }
 }
 
@@ -217,6 +212,7 @@ impl Default for AiSettings {
 pub(crate) struct MemAdmin {
     admins: Vec<i64>,
     faces: Vec<i64>,
+    powers: HashMap<i64, Power>,
     pub(crate) ai: AiSettings,
     channels: Vec<Channel>,
     games: Vec<(GameRecord, i64)>,
@@ -310,6 +306,7 @@ impl Bank {
             }
         };
         let faces = self.ai_faces().await?;
+        let powers = self.ai_powers().await?;
         let mut out: Vec<AdminRow> = rows
             .into_iter()
             .map(|(id, name, username)| AdminRow {
@@ -319,6 +316,7 @@ impl Bank {
                 owner: owners.contains(&id),
                 ai: faces.iter().any(|f| f.id == id),
                 coins: faces.iter().find(|f| f.id == id).map(|f| f.balance),
+                power: powers.get(&id).copied(),
             })
             .collect();
         out.sort_by_key(|a| (!a.owner, a.id));
@@ -363,18 +361,32 @@ impl Bank {
                 let m = m.lock().expect("qulf");
                 let face = |id: &i64| {
                     let p = m.players.get(id)?;
-                    Some(Face { id: *id, name: p.name.clone(), photo: p.photo.clone(), balance: m.balances_of(*id) })
+                    Some(Face {
+                        id: *id,
+                        name: p.name.clone(),
+                        photo: p.photo.clone(),
+                        balance: m.balances_of(*id),
+                        power: m.admin.powers.get(id).copied(),
+                    })
                 };
                 Ok(m.admin.faces.iter().filter_map(face).collect())
             }
             Store::Pg(pool) => {
-                let rows: Vec<(i64, String, Option<String>, i64)> = sqlx::query_as(
-                    "select p.id, p.name, p.photo, coalesce(w.balance, 0) from ai_faces f
-                     join players p on p.id = f.player_id left join wallets w on w.player_id = p.id order by p.id",
+                let rows: Vec<(i64, String, Option<String>, i64, Option<i32>)> = sqlx::query_as(
+                    "select p.id, p.name, p.photo, coalesce(w.balance, 0), k.power from ai_faces f
+                     join players p on p.id = f.player_id left join wallets w on w.player_id = p.id
+                     left join ai_power k on k.player_id = p.id order by p.id",
                 )
                 .fetch_all(pool)
                 .await?;
-                Ok(rows.into_iter().map(|(id, name, photo, balance)| Face { id, name, photo, balance }).collect())
+                let face = |(id, name, photo, balance, power): (i64, String, Option<String>, i64, Option<i32>)| Face {
+                    id,
+                    name,
+                    photo,
+                    balance,
+                    power: power.map(|p| Power::from_code(p.into())),
+                };
+                Ok(rows.into_iter().map(face).collect())
             }
         }
     }
@@ -384,19 +396,16 @@ impl Bank {
             Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai),
             Store::Pg(pool) => {
                 let row: Option<AiSettingsRow> =
-                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice, power from ai_settings")
+                    sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice from ai_settings")
                         .fetch_optional(pool)
                         .await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice, power)| {
-                    AiSettings {
-                        wait: wait.map(|s| s as u64),
-                        rooms,
-                        calls,
-                        announce,
-                        idle: idle as u64,
-                        voice: VoiceMode::from_code(voice.into()),
-                        power: Power::from_code(power.into()),
-                    }
+                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice)| AiSettings {
+                    wait: wait.map(|s| s as u64),
+                    rooms,
+                    calls,
+                    announce,
+                    idle: idle as u64,
+                    voice: VoiceMode::from_code(voice.into()),
                 }))
             }
         }
@@ -426,16 +435,31 @@ impl Bank {
         Ok(())
     }
 
-    pub async fn set_ai_power(&self, power: Power) -> Result<(), BankError> {
+    /// Admin o'z nomidan o'ynaydigan AI kuchini tanlaydi.
+    pub async fn set_ai_power(&self, admin: i64, power: Power) -> Result<(), BankError> {
         match &self.store {
-            Store::Memory(m) => m.lock().expect("qulf").admin.ai.power = power,
+            Store::Memory(m) => {
+                m.lock().expect("qulf").admin.powers.insert(admin, power);
+            }
             Store::Pg(pool) => {
-                let sql = "insert into ai_settings (power) values ($1)
-                           on conflict (id) do update set power = excluded.power";
-                sqlx::query(sql).bind(i32::from(power.code())).execute(pool).await?;
+                let sql = "insert into ai_power (player_id, power) values ($1, $2)
+                           on conflict (player_id) do update set power = excluded.power";
+                sqlx::query(sql).bind(admin).bind(i32::from(power.code())).execute(pool).await?;
             }
         }
         Ok(())
+    }
+
+    /// Kim qaysi kuchni tanlagan.
+    pub async fn ai_powers(&self) -> Result<HashMap<i64, Power>, BankError> {
+        match &self.store {
+            Store::Memory(m) => Ok(m.lock().expect("qulf").admin.powers.clone()),
+            Store::Pg(pool) => {
+                let rows: Vec<(i64, i32)> =
+                    sqlx::query_as("select player_id, power from ai_power").fetch_all(pool).await?;
+                Ok(rows.into_iter().map(|(id, p)| (id, Power::from_code(p.into()))).collect())
+            }
+        }
     }
 
     pub async fn set_ai_rooms(&self, on: bool) -> Result<(), BankError> {

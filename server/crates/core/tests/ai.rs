@@ -20,8 +20,14 @@ impl Lcg {
     }
 }
 
+/// `DEEP` dan yuqorisi: daraxt bilan, shuncha urinish.
+const DEEP: u32 = 1000;
+
 fn effort(worlds: u32) -> Effort {
-    Effort { worlds, steps: 20_000, slip: 0, until: None }
+    if worlds > DEEP {
+        return Effort { deep: worlds - DEEP, ..effort(1) };
+    }
+    Effort { worlds, steps: 20_000, slip: 0, deep: 0, until: None }
 }
 
 /// Bitta o'yin: `smart` o'rinda AI, qolganlari oddiy bot. Qaytadi: AI yutqazdimi (durang `None`).
@@ -92,12 +98,13 @@ fn ai_beats_the_plain_bot() {
 
 #[test]
 fn ai_follows_the_rules_at_every_table() {
-    for seed in 0..6 {
+    for seed in 0..12 {
+        let worlds = if seed < 6 { 6 } else { DEEP + 40 };
         for players in 2..=4 {
-            durak_game(players, seed % 2 == 0, seed, seed as usize % players, 6);
-            bura_series(BuraConfig { closed_discards: seed % 2 == 0, ..duel(players) }, seed, 6);
+            durak_game(players, seed % 2 == 0, seed, seed as usize % players, worlds);
+            bura_series(BuraConfig { closed_discards: seed % 2 == 0, ..duel(players) }, seed, worlds);
         }
-        bura_series(BuraConfig { teams: true, closed_discards: seed % 2 == 0, ..duel(4) }, seed, 6);
+        bura_series(BuraConfig { teams: true, closed_discards: seed % 2 == 0, ..duel(4) }, seed, worlds);
     }
 }
 
@@ -139,6 +146,43 @@ fn imagined_world_keeps_only_what_the_seat_can_see() {
         }
         assert!(hands.len() > 1 && deals.len() > 1, "seed {seed}: yashirin kartalar aralashmadi");
     }
+}
+
+/// Daraxt bilan o'ylaydigan AI ham yashirin kartalarni bilmaydi: raqiblar qo'li va dasta butunlay boshqa bo'lsa
+/// ham (ko'rinadigani bir xil), xuddi shu yurishni tanlaydi.
+#[test]
+fn deep_ai_ignores_what_it_cannot_see() {
+    let effort = Effort { deep: 120, ..effort(300) };
+    let (mut durak, mut bura) = (0, 0);
+    for seed in 0..40u64 {
+        let players = 2 + seed as usize % 3;
+        let (mut rng, mut dice) = (Lcg(seed), Dice::new(seed));
+        let mut g = Durak::new(DurakConfig { players, passing: seed % 2 == 0 }, rng.deck(), None).unwrap();
+        let mut d = Deal::new(duel(players), rng.deck(), None).unwrap();
+        for step in 0..25 {
+            for s in 0..players {
+                let Some(mv) = ai::durak_move(&g, s, effort, &mut Dice::new(step)) else { continue };
+                assert_eq!(Some(mv), ai::durak_move(&g.imagine(s, &mut dice), s, effort, &mut Dice::new(step)));
+                durak += 1;
+            }
+            if let Some((s, a)) = (0..players).find_map(|s| Some((s, bot::durak_move(&g.view(s))?))) {
+                g.act(s, a).unwrap();
+            }
+            if d.is_finished() {
+                continue;
+            }
+            let who = d.combination_lead().map_or(d.turn(), |c| c.seat);
+            let other = d.imagine(who, &mut dice);
+            // Ikki kishida: ko'pchilikda daraxt ishlatilmaydi.
+            if players == 2 && other.combination_lead().map_or(other.turn(), |c| c.seat) == who {
+                let mv = ai::bura_move(&d, who, effort, &mut Dice::new(step));
+                assert_eq!(mv, ai::bura_move(&other, who, effort, &mut Dice::new(step)));
+                bura += 1;
+            }
+            d.play(who, &bot::bura_move(&d.view(who)).unwrap()).unwrap();
+        }
+    }
+    assert!(durak > 500 && bura > 100, "{durak} {bura}");
 }
 
 /// Kuch va tezlikni o'lchash (qo'lda): cargo test --release -p kartaxona-core --test ai measure -- --ignored --nocapture

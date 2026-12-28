@@ -11,6 +11,7 @@ use kartaxona_server::admin::NewChannel;
 use kartaxona_server::app;
 use kartaxona_server::auth::{AuthConfig, PlayerInfo};
 use kartaxona_server::config::Config;
+use kartaxona_server::gate;
 use kartaxona_server::protocol::{ErrorCode, GameKind, Stage, TableMode, TableSettings, TableSummary};
 use kartaxona_server::table::Timing;
 use kartaxona_server::telegram::{webhook_secret, TelegramConfig};
@@ -395,6 +396,7 @@ async fn channel_tasks_pay_once_for_members() {
     };
     let state = app::state(&config);
     state.telegram.clone().unwrap().setup().await.unwrap();
+    let watched = std::sync::Arc::clone(&state);
     let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -451,15 +453,44 @@ async fn channel_tasks_pay_once_for_members() {
     let (mut back, _) = login(addr, 2).await;
     let ask = recv(&mut back, "must_join").await;
     assert_eq!((ask["entry"].as_bool(), ask["channels"][0]["id"].as_i64()), (Some(true), Some(id)));
-    // Do'stining havolasi bilan kirgan, bot hali tanimaydigan odamdan ham so'raladi, lekin u qamalib qolmaydi.
+    // «Qo'shildim» bosildi, lekin qo'shilmagan: oyna yopilmaydi, necha marta bossa ham.
+    for _ in 0..4 {
+        send(&mut back, json!({"type": "check_join"})).await;
+        let again = recv(&mut back, "must_join").await;
+        assert_eq!((again["type"].as_str(), again.get("unseen")), (Some("must_join"), None));
+    }
+    // Do'stining havolasi bilan kirgan, Telegram botga ko'rsatmayotgan odam ham guruhsiz o'ynay olmaydi.
     let (mut unseen, _) = login(addr, 60).await;
-    for _ in 0..3 {
+    for _ in 0..5 {
         send(&mut unseen, table.clone()).await;
-        assert_eq!(recv(&mut unseen, "must_join").await["type"], "must_join");
+        let must = recv(&mut unseen, "must_join").await;
+        assert_eq!((must["type"].as_str(), must["unseen"].as_bool()), (Some("must_join"), Some(true)));
         assert_eq!(recv(&mut unseen, "state").await["code"], "not_member");
     }
+    // Ilovada turgan hamma odam aylanib tekshiriladi, a'zo va ega bezovta qilinmaydi.
+    let (mut inside, _) = login(addr, 70).await;
+    gate::round(&watched).await;
+    for ws in [&mut back, &mut unseen] {
+        assert_eq!(recv(ws, "must_join").await["entry"], true);
+    }
+    send(&mut inside, json!({"type": "check_join"})).await;
+    assert_eq!(recv(&mut inside, "join_ok").await["type"], "join_ok");
+    // Bot uni guruhda ko'rdi (yozdi yoki qo'shildi): oyna o'zi yopiladi. Chiqib ketsa darhol yana chiqadi.
+    let chat = watched.bank.required_channels().await.unwrap()[0].chat_id;
+    let seen = |status: &str| {
+        serde_json::from_value(json!({"chat_member": {"chat": {"id": chat, "type": "supergroup"},
+            "new_chat_member": {"status": status, "user": {"id": -60, "is_bot": false, "first_name": "Yangi"}}}}))
+        .unwrap()
+    };
+    assert_eq!(gate::touched(&seen("member")), [-60]);
+    watched.bank.group_seen(chat, -60, "Yangi").await.unwrap();
+    gate::recheck(&watched, vec![-60], true).await;
+    assert_eq!(recv(&mut unseen, "join_ok").await["type"], "join_ok");
     send(&mut unseen, table.clone()).await;
     assert_eq!(recv(&mut unseen, "state").await["type"], "state");
+    watched.bank.group_left(chat, -60).await.unwrap();
+    gate::recheck(&watched, vec![-60], true).await;
+    assert_eq!(recv(&mut unseen, "must_join").await["entry"], true);
     send(&mut owner, table).await;
     let st = recv(&mut owner, "state").await;
     assert_eq!(st["type"], "state");

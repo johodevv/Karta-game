@@ -7,11 +7,13 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use crate::ai::Dice;
 use crate::bura::{self, Deal};
 use crate::card::Card;
 #[cfg(test)]
 use crate::card::{Rank, Suit};
 use crate::durak::{Durak, DurakAction, FIRST_ROUND_CAP, HAND_SIZE, ROUND_CAP};
+use crate::tree::World;
 
 const SUIT: u64 = 0x1_1111_1111;
 const NONE: u8 = 255;
@@ -405,7 +407,7 @@ impl QuickDurak {
         !self.finished && self.top == self.end && count(u64::from(!self.out) & ((1 << self.n) - 1)) == 2
     }
 
-    fn steps(&self, s: usize, out: &mut Vec<Step>) {
+    pub(crate) fn steps(&self, s: usize, out: &mut Vec<Step>) {
         let hand = self.hands[s];
         out.clear();
         if self.len == 0 {
@@ -657,6 +659,12 @@ impl QuickBura {
         let hand = self.hands[s];
         if self.plays == 0 {
             let c = bits(hand).min_by_key(|&c| self.cheap(c)).expect("qo'l bo'sh emas");
+            // Bir mastdagi ochkoli to'plam birga: hammasini urish qiyin.
+            let plain = hand & !self.trump;
+            let group = (0..4).map(|s| plain & SUIT << s).max_by_key(|&g| (count(g), b_points(g))).unwrap_or(0);
+            if count(group) >= 2 && b_points(group) >= 10 {
+                return group;
+            }
             return 1 << c;
         }
         let k = self.k;
@@ -688,6 +696,22 @@ impl QuickBura {
 
     fn mine(&self, me: usize) -> u32 {
         self.points[me] + if self.teams { self.points[(me + 2) % 4] } else { 0 }
+    }
+
+    /// Oxirigacha o'ynash: hammaning ochkosi.
+    fn run(mut self) -> [u32; 4] {
+        while !self.finished {
+            if self.n == 2 && self.top == self.end {
+                let rest = self.solve(0, 0, 200);
+                self.points[0] += rest;
+                self.points[1] = 120 - self.points[0].min(120);
+                break;
+            }
+            let (s, c) = self.mover();
+            let cards = c.unwrap_or_else(|| self.habit(s));
+            self.play(s, cards);
+        }
+        self.points
     }
 
     /// Oxirigacha o'ynab ko'rish: `me` (sherikligida jufti) nechta ochko to'playdi.
@@ -744,7 +768,185 @@ impl QuickBura {
     }
 }
 
-/// `Step` ni haqiqiy dvigatel tushunadigan harakatga aylantirish.
+// ---------- Ko'rinmaydigan kartalar va daraxt ----------
+
+/// Ko'rinmaydigan kartalarni qayta-qayta tarqatish: raqiblar qo'lida nechta noma'lum karta borligi ma'lum,
+/// qaysilari ekani emas. Haqiqiy joylashuv faqat «noma'lumlar to'plami» sifatida olinadi.
+pub(crate) struct Hidden<Q> {
+    base: Q,
+    cards: Vec<u8>,
+    /// O'rin va undagi noma'lum kartalar soni.
+    hands: Vec<(usize, usize)>,
+    /// Dastadagi noma'lum o'rinlar.
+    stock: Vec<usize>,
+}
+
+pub(crate) trait Table: Clone {
+    fn hands(&mut self) -> &mut [u64; 4];
+    fn stock(&mut self) -> &mut [u8; 36];
+    fn shape(&self) -> (usize, std::ops::Range<usize>);
+}
+
+impl<Q: Table> Hidden<Q> {
+    /// `known`: `me` biladigan kartalar (o'zinikidan tashqari): ochiq kozir va ochiq olinganlar.
+    pub(crate) fn new(mut base: Q, me: usize, known: u64) -> Hidden<Q> {
+        let (n, top) = base.shape();
+        let (mut cards, mut hands, mut stock) = (Vec::new(), Vec::new(), Vec::new());
+        for s in (0..n).filter(|&s| s != me) {
+            let secret = base.hands()[s] & !known;
+            if secret != 0 {
+                cards.extend(bits(secret));
+                hands.push((s, count(secret)));
+                base.hands()[s] &= known;
+            }
+        }
+        for i in top {
+            let c = base.stock()[i];
+            if known >> c & 1 == 0 {
+                cards.push(c);
+                stock.push(i);
+            }
+        }
+        // Haqiqiy tartibidan iz qolmaydi.
+        cards.sort_unstable();
+        Hidden { base, cards, hands, stock }
+    }
+
+    pub(crate) fn deal(&mut self, dice: &mut Dice) -> Q {
+        dice.shuffle(&mut self.cards);
+        let mut q = self.base.clone();
+        let mut next = self.cards.iter().copied();
+        for &(s, k) in &self.hands {
+            for c in next.by_ref().take(k) {
+                q.hands()[s] |= 1 << c;
+            }
+        }
+        for (&i, c) in self.stock.iter().zip(next) {
+            q.stock()[i] = c;
+        }
+        q
+    }
+}
+
+impl Table for QuickDurak {
+    fn hands(&mut self) -> &mut [u64; 4] {
+        &mut self.hands
+    }
+    fn stock(&mut self) -> &mut [u8; 36] {
+        &mut self.stock
+    }
+    fn shape(&self) -> (usize, std::ops::Range<usize>) {
+        (self.n, self.top..self.end)
+    }
+}
+
+impl Table for QuickBura {
+    fn hands(&mut self) -> &mut [u64; 4] {
+        &mut self.hands
+    }
+    fn stock(&mut self) -> &mut [u8; 36] {
+        &mut self.stock
+    }
+    fn shape(&self) -> (usize, std::ops::Range<usize>) {
+        (self.n, self.top..self.end)
+    }
+}
+
+/// Durak'da `me` biladigan kartalar.
+pub(crate) fn d_known(g: &Durak) -> u64 {
+    g.open.iter().fold(1 << d_bit(g.trump_card), |m, c| m | 1 << d_bit(*c))
+}
+pub(crate) fn b_known(d: &Deal) -> u64 {
+    1 << b_bit(d.trump_card)
+}
+
+/// Daraxtdagi Durak: birinchi yurish albatta AI niki (bir nechta odam tashlashi mumkin bo'lgan payt ham).
+#[derive(Clone)]
+pub(crate) struct DurakWorld {
+    pub q: QuickDurak,
+    pub first: Option<usize>,
+}
+
+impl World for DurakWorld {
+    type Move = Step;
+    fn turn(&self) -> Option<usize> {
+        (!self.q.finished).then(|| self.first.unwrap_or_else(|| self.q.mover()))
+    }
+    fn moves(&self, seat: usize, out: &mut Vec<Step>) {
+        self.q.steps(seat, out);
+    }
+    fn usual(&self, seat: usize) -> Step {
+        self.q.habit(seat)
+    }
+    fn step(&mut self, seat: usize, m: Step) {
+        self.first = None;
+        self.q.play(seat, m);
+    }
+    fn playout(self) -> [f64; 4] {
+        let mut q = self.q;
+        for _ in 0..400 {
+            if q.finished {
+                break;
+            }
+            let s = q.mover();
+            let step = q.habit(s);
+            q.play(s, step);
+        }
+        match q.loser {
+            Some(l) if q.finished => std::array::from_fn(|s| if s == l { 0.0 } else { 1.0 }),
+            _ => [0.5; 4],
+        }
+    }
+}
+
+/// Daraxtdagi ikki kishilik Bura. `extra`: AI ning ko'rinishdagi ochkosi bilan xayoldagisi farqi (yopiq to'plamlarda).
+#[derive(Clone)]
+pub(crate) struct BuraWorld {
+    pub q: QuickBura,
+    pub me: usize,
+    pub extra: i64,
+}
+
+impl World for BuraWorld {
+    type Move = u64;
+    fn turn(&self) -> Option<usize> {
+        // Dasta tugagach qolgani aniq hisoblanadi (`playout`).
+        let sure = self.q.top == self.q.end;
+        (!self.q.finished && !sure).then(|| self.q.mover().0)
+    }
+    fn moves(&self, seat: usize, out: &mut Vec<u64>) {
+        if let (_, Some(c)) = self.q.mover() {
+            out.push(c);
+            return;
+        }
+        let plays = self.q.plays;
+        out.extend(parts(self.q.hands[seat]).filter(|&m| {
+            if plays > 0 {
+                count(m) == self.q.k
+            } else {
+                (0..4).any(|s| m & !(SUIT << s) == 0)
+            }
+        }));
+    }
+    fn usual(&self, seat: usize) -> u64 {
+        self.q.mover().1.unwrap_or_else(|| self.q.habit(seat))
+    }
+    fn step(&mut self, seat: usize, m: u64) {
+        self.q.play(seat, m);
+    }
+    fn playout(self) -> [f64; 4] {
+        let mine = i64::from(self.q.clone().run()[self.me]) + self.extra;
+        let value = |p: i64| {
+            let small = p as f64 / 120.0;
+            let (me, they) = (bura::penalty_for(p as u32, 2), bura::penalty_for(120 - p as u32, 2));
+            let gain = if p == 60 { 0.0 } else { f64::from(they) - f64::from(me) };
+            0.5 + (gain + small - 0.5) / 14.0
+        };
+        let mine = mine.clamp(0, 120);
+        std::array::from_fn(|s| value(if s == self.me { mine } else { 120 - mine }))
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn durak_action(q: &QuickDurak, step: Step) -> DurakAction {
     let cards = |m: u64| bits(m).map(d_card).collect::<Vec<_>>();
@@ -760,7 +962,6 @@ pub(crate) fn durak_action(q: &QuickDurak, step: Step) -> DurakAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::Dice;
     use crate::bura::BuraConfig;
     use crate::card::deck36;
     use crate::durak::DurakConfig;

@@ -10,6 +10,7 @@ pub mod battle;
 pub mod config;
 pub mod crier;
 pub mod friends;
+pub mod gate;
 pub mod group;
 pub mod grouptable;
 pub mod handover;

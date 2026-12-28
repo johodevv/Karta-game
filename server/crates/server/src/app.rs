@@ -1,6 +1,5 @@
 //! HTTP marshrutlari.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, State};
@@ -46,11 +45,8 @@ pub struct AppState {
     pub web: Option<String>,
     /// Telegram skripti nusxasi (`/telegram-web-app.js`).
     pub web_app_js: Arc<WebAppJs>,
-    /// Majburiy kanallarga a'zoligi yaqinda tasdiqlangan o'yinchilar (qachongacha hisobga olinadi):
-    /// Telegram'dan har safar so'ralmaydi.
-    pub members: std::sync::Mutex<HashMap<i64, std::time::Instant>>,
-    /// Bot hali tanimaydigan odamga guruhga qo'shilish necha marta so'ralgani.
-    pub unseen: std::sync::Mutex<HashMap<i64, u8>>,
+    /// Majburiy kanal va guruhlar tekshiruvi.
+    pub gate: crate::gate::Gate,
     /// Kirishda a'zolikni oldindan tekshirish: bir vaqtda shuncha odam uchun.
     pub precheck: Arc<tokio::sync::Semaphore>,
     pub groups: Groups,
@@ -70,6 +66,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
     let writer = Writer::new(bank.clone(), secret, config.ai_api.clone());
     let social = Social::new(bank.clone(), Arc::clone(&hub), telegram.clone(), writer);
     let registry = Registry::new(config.timing, config.max_tables, bank.clone(), Arc::clone(&social));
+    registry.set_owners(&config.admin_ids);
     let tours = Tours::start(Deps {
         bank: bank.clone(),
         registry: Arc::clone(&registry),
@@ -90,8 +87,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         tours,
         web: config.static_dir.as_deref().and_then(web_version),
         web_app_js: Default::default(),
-        members: Default::default(),
-        unseen: Default::default(),
+        gate: Default::default(),
         precheck: Arc::new(tokio::sync::Semaphore::new(4)),
         groups: Default::default(),
         relay: config.relay.clone().map(Relay::start),
@@ -148,10 +144,21 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                 }
                 return app.social.inviter.pressed(cb).await;
             }
-            if let Some(c) = change(&update) {
+            let (c, ids) = (change(&update), crate::gate::touched(&update));
+            if c.is_some() || !ids.is_empty() {
                 // Guruhda kim borligini yozish javobni kutdirmaydi.
                 let app = Arc::clone(&app);
-                tokio::spawn(async move { app.groups.note(&app.bank, c).await });
+                let moved = update.chat_member.is_some()
+                    || update
+                        .message
+                        .as_ref()
+                        .is_some_and(|m| m.left_chat_member.is_some() || !m.new_chat_members.is_empty());
+                tokio::spawn(async move {
+                    if let Some(c) = c {
+                        app.groups.note(&app.bank, c).await;
+                    }
+                    crate::gate::recheck(&app, ids, moved).await;
+                });
             }
             if let Some(call) = wants_call(&update, tg.username().as_deref()) {
                 // Faqat o'z guruhimizda va faqat o'yin egasi yoki adminlari, qolganida bot jim turadi.

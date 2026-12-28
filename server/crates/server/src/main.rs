@@ -131,6 +131,8 @@ async fn main() {
     if let Some(tg) = state.telegram.clone() {
         tokio::spawn(tg.setup_with_retry());
     }
+    tokio::spawn(kartaxona_server::gate::watch(Arc::clone(&state)));
+    tokio::spawn(kartaxona_server::gate::count(Arc::clone(&state)));
     let social = Arc::clone(&state.social);
     let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap_or_else(|e| {

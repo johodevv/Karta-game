@@ -197,6 +197,8 @@ pub enum ClientMsg {
     },
     /// Obuna vazifalari.
     Tasks,
+    /// Majburiy guruhga qo'shildim: javobi `JoinOk` yoki yana `MustJoin`.
+    CheckJoin,
     /// Obunani tekshirish va mukofot olish.
     CheckTask {
         id: i64,
@@ -452,6 +454,9 @@ pub enum ServerMsg {
     Insight {
         #[serde(flatten)]
         insight: crate::insight::Insight,
+        /// O'ynaganlarning nechtasi majburiy guruhda bor.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        members: Option<crate::gate::Census>,
     },
     /// `People` javobi.
     People {
@@ -520,12 +525,17 @@ pub enum ServerMsg {
     },
     /// O'ynash uchun avval shu kanal yoki guruhlarga qo'shilish kerak.
     /// Keyin `not_member` xatosi keladi.
-    /// `entry`: ilovaga kirishda so'raldi (o'ynab yurgan, lekin guruhda yo'q odam), xato kelmaydi.
+    /// `entry`: o'yin bosilmasdan so'raldi (kirishda, davriy tekshiruvda, `CheckJoin` javobida), xato kelmaydi.
     MustJoin {
         channels: Vec<Task>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         entry: bool,
+        /// Telegram bu odamni guruhda botga ko'rsatmayapti: qo'shilgan bo'lsa bitta xabar yozsin.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        unseen: bool,
     },
+    /// Hamma majburiy guruhda bor: qo'shilish oynasi yopiladi.
+    JoinOk,
     Admin {
         role: Role,
         stats: Stats,
@@ -969,5 +979,11 @@ mod tests {
             r#"{"type":"error","req":3,"code":"not_found","message":"yo'q"}"#
         );
         assert_eq!(serde_json::to_string(&ServerMsg::Pong).unwrap(), r#"{"type":"pong"}"#);
+    }
+}
+
+impl ServerMsg {
+    pub fn must_join(m: crate::gate::Missing, entry: bool) -> ServerMsg {
+        ServerMsg::MustJoin { channels: m.channels, entry, unseen: m.unseen }
     }
 }

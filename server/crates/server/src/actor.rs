@@ -250,7 +250,7 @@ impl Actor {
         let stayed = self.state.played_through();
         let met: Vec<(i64, bool)> = self.state.outcome().into_iter().filter(|o| stayed.contains(&o.0)).collect();
         let s = self.state.settings();
-        if let Err(e) = self.bank.ai_met(self.registry.power(), s.game, s.players, &met).await {
+        if let Err(e) = self.bank.ai_met(self.state.ai_power(), s.game, s.players, &met).await {
             tracing::warn!(error = ?e, "o'yinchi kuchi yozilmadi");
         }
     }
@@ -445,7 +445,9 @@ impl Actor {
             match self.bank.ai_skill(&ids, self.state.settings().game).await {
                 Ok(list) => {
                     let list: Vec<i32> = list.iter().map(|x| x.1).collect();
-                    self.state.set_ai_skill(&list, self.registry.power());
+                    let faces = self.bank.ai_faces().await.unwrap_or_default();
+                    let chosen = |id: i64| faces.iter().find(|f| f.id == id).and_then(|f| f.power);
+                    self.state.set_ai_skill(&list, |id| self.registry.power_of(id, chosen(id)));
                 }
                 Err(e) => tracing::warn!(error = ?e, "o'yinchi kuchi o'qilmadi, AI o'rtacha o'ynaydi"),
             }
@@ -594,6 +596,12 @@ impl Actor {
                         return;
                     }
                 };
+                if self.state.keeps_room() && self.state.can_join(&player).is_ok() {
+                    match self.bank.ai_faces().await {
+                        Ok(faces) => self.state.change_face(player.id, &faces),
+                        Err(e) => tracing::warn!(error = ?e, "AI nomlari o'qilmadi"),
+                    }
+                }
                 if self.state.stakes_with_ai()
                     && self.state.seat_of(player.id).is_none()
                     && self.state.can_join(&player).is_ok()
