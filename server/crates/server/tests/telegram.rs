@@ -59,6 +59,9 @@ async fn fake_telegram(calls: Calls) -> String {
                 if user == -60 {
                     return Json(json!({"ok": false, "description": "Bad Request: PARTICIPANT_ID_INVALID"}));
                 }
+                if user == -61 {
+                    return Json(json!({"ok": false, "description": "Bad Request: member not found"}));
+                }
                 let status = match (chat, user) {
                     (-100777, 123) => "administrator",
                     (-100888, 123) => "member",
@@ -467,6 +470,11 @@ async fn channel_tasks_pay_once_for_members() {
         assert_eq!((must["type"].as_str(), must["unseen"].as_bool()), (Some("must_join"), Some(true)));
         assert_eq!(recv(&mut unseen, "state").await["code"], "not_member");
     }
+    // Telegram «member not found» desa ham shunday.
+    let (mut lost, _) = login(addr, 61).await;
+    send(&mut lost, table.clone()).await;
+    assert_eq!(recv(&mut lost, "must_join").await["unseen"], true);
+    assert_eq!(recv(&mut lost, "state").await["code"], "not_member");
     // Ilovada turgan hamma odam aylanib tekshiriladi, a'zo va ega bezovta qilinmaydi.
     let (mut inside, _) = login(addr, 70).await;
     gate::round(&watched).await;

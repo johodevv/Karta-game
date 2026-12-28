@@ -824,7 +824,11 @@ impl Telegram {
     /// to'g'ri stolga kirgan, botga yozmagan va guruhda ko'rinmagan), odatda bu a'zo emasligini bildiradi.
     pub async fn membership(&self, chat_id: i64, user_id: i64) -> Result<Option<bool>, String> {
         let v = match self.ask("getChatMember", json!({ "chat_id": chat_id, "user_id": user_id })).await {
-            Err(e) if e.contains("PARTICIPANT_ID_INVALID") || e.contains("user not found") => return Ok(None),
+            Err(e)
+                if ["PARTICIPANT_ID_INVALID", "user not found", "member not found"].iter().any(|w| e.contains(w)) =>
+            {
+                return Ok(None);
+            }
             answer => answer?,
         };
         Ok(Some(match v.get("status").and_then(Value::as_str) {
