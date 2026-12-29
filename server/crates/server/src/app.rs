@@ -125,6 +125,8 @@ async fn web_app_js(State(app): State<Arc<AppState>>, headers: HeaderMap) -> axu
     app.web_app_js.respond(&headers)
 }
 
+/// Odam ilovada tanlagan til shuncha kutiladi, kechiksa javob o'zbekcha ketadi.
+const LANG_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// `/start` javobi bazani ko'pi bilan shuncha kutadi.
 const START_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
@@ -138,6 +140,11 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     }
     if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
+            let chosen = match update.private_from() {
+                Some(id) => tokio::time::timeout(LANG_WAIT, app.bank.contact(id)).await,
+                None => Ok(Ok(None)),
+            };
+            update.speak(chosen.ok().and_then(Result::ok).flatten().and_then(|c| c.0));
             if let Some(cb) = update.callback_query.as_ref() {
                 if crate::grouptable::ours(cb) {
                     return app.social.group_tables.pressed(&app.registry, cb).await;

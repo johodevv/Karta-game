@@ -50,8 +50,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Telegram tili. Til ko'rsatilmagan bo'lsa o'zbekcha, tarjima yo'q
-    /// tillarda inglizcha (TZ 5-bo'lim).
+    /// Odam tanlagan til (`Update::speak`). Tanlanmagan bo'lsa o'zbekcha.
     pub fn from_code(code: Option<&str>) -> Lang {
         match code.map(|c| c.get(..2).unwrap_or(c).to_ascii_lowercase()) {
             None => Lang::Uz,
@@ -70,6 +69,34 @@ pub struct Update {
     /// Xabar ostidagi tugma bosildi.
     #[serde(default)]
     pub callback_query: Option<Callback>,
+}
+
+impl Update {
+    /// Botga shaxsan yozgan yoki shaxsiy xabar tugmasini bosgan odam.
+    pub fn private_from(&self) -> Option<i64> {
+        let private = |m: &Message| m.chat.kind == "private";
+        match &self.callback_query {
+            Some(cb) => cb.message.as_ref().is_some_and(private).then_some(cb.from.id),
+            None => self.message.as_ref().filter(|m| private(m))?.from.as_ref().map(|u| u.id),
+        }
+    }
+
+    /// Bot hammaga o'zbekcha javob beradi, Telegram ilovasining tili hisobga olinmaydi. Boshqa tilda faqat
+    /// uni ilovada o'zi tanlagan odamga (`chosen`).
+    pub fn speak(&mut self, chosen: Option<String>) {
+        let messages = [self.message.as_mut(), self.callback_query.as_mut().and_then(|cb| cb.message.as_mut())];
+        for m in messages.into_iter().flatten() {
+            for u in m.from.iter_mut().chain(&mut m.new_chat_members).chain(&mut m.left_chat_member) {
+                u.language_code = chosen.clone();
+            }
+        }
+        if let Some(cb) = &mut self.callback_query {
+            cb.from.language_code = chosen;
+        }
+        if let Some(c) = &mut self.chat_member {
+            c.new_chat_member.user.language_code = None;
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -936,8 +963,9 @@ impl Telegram {
         .await?;
         for (lang, start, top, battle, help) in [
             (None, "O‘yinni ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
-            (Some("ru"), "Открыть игру", "Лучшие за неделю", "Битва областей", "Как играть"),
-            (Some("en"), "Open the game", "Best of the week", "Battle of regions", "How to play"),
+            // Oldin shu tillarga alohida qo'yilgan ro'yxatlar ham o'zbekcha bo'ladi.
+            (Some("ru"), "O‘yinni ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
+            (Some("en"), "O‘yinni ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
         ] {
             let mut body = json!({"commands": [
                 {"command": "start", "description": start},
@@ -953,8 +981,8 @@ impl Telegram {
         // Guruhlarda birinchi o'rinda stol ochish turadi.
         for (lang, open, top, battle, help) in [
             (None, "Stol ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
-            (Some("ru"), "Открыть стол", "Лучшие за неделю", "Битва областей", "Как играть"),
-            (Some("en"), "Open a table", "Best of the week", "Battle of regions", "How to play"),
+            (Some("ru"), "Stol ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
+            (Some("en"), "Stol ochish", "Hafta kuchlilari", "Viloyatlar jangi", "Qanday o‘ynaladi"),
         ] {
             let mut body = json!({"scope": {"type": "all_group_chats"}, "commands": [
                 {"command": "oyna", "description": open},

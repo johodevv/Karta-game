@@ -730,6 +730,57 @@ async fn inviter_is_reminded_about_friends_who_did_not_play() {
     assert_eq!(kb[1][0]["callback_data"], "ai_off");
 }
 
+/// Bot Telegram ilovasining tiliga qaramaydi: hammaga o'zbekcha, ilovada boshqa til tanlaganga o'sha tilda.
+#[tokio::test]
+async fn bot_speaks_uzbek_until_another_language_is_chosen() {
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = tg_config(api, Timing::default());
+    let state = app::state(&config);
+    state.telegram.clone().unwrap().setup().await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app::router(state.clone(), &config);
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let start = |code: &'static str| async move {
+        let body = json!({"update_id": 1, "message": {"message_id": 1, "chat": {"id": -85, "type": "private"},
+            "from": {"id": -85, "first_name": "Ali", "language_code": code}, "text": "/start"}});
+        let header = format!("X-Telegram-Bot-Api-Secret-Token: {}\r\n", webhook_secret("123:TEST"));
+        let ok = http(addr, "POST", "/telegram/webhook", &header, &body.to_string()).await;
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+    };
+    let last = |n: usize| {
+        let calls = calls.clone();
+        async move {
+            for _ in 0..100 {
+                let sent: Vec<String> = calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(m, _)| m == "sendMessage")
+                    .map(|(_, b)| b["text"].as_str().unwrap().to_string())
+                    .collect();
+                if sent.len() == n {
+                    return sent[n - 1].clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("javob kelmadi");
+        }
+    };
+    start("ru").await;
+    assert!(last(1).await.starts_with("Salom, Ali!"));
+    let (_ws, _) = login(addr, 85).await;
+    start("en").await;
+    assert!(last(2).await.starts_with("Salom, Ali!"), "ilovaga kirgan, lekin til tanlamagan");
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    send(&mut ws, json!({"type": "hello", "init_data": "dev:85:P85", "lang": "ru"})).await;
+    recv(&mut ws, "welcome").await;
+    start("en").await;
+    assert!(last(3).await.starts_with("Привет, Ali!"));
+}
+
 /// Aksiya xabari: navbatdagi har bir odamga bir marta, «yozmang» degan va botni to'xtatganlarga emas.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promo_letter_goes_once_to_everyone() {

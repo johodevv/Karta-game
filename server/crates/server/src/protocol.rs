@@ -92,6 +92,9 @@ pub enum ClientMsg {
         /// Telegram `start_param` bermaydi.
         #[serde(default)]
         start: Option<String>,
+        /// Ilovada o'zi tanlagan til: bot ham shu tilda yozadi.
+        #[serde(default)]
+        lang: Option<String>,
     },
     CreateTable {
         #[serde(flatten)]

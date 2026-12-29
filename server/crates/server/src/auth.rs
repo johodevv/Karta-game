@@ -36,7 +36,7 @@ impl PlayerInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     pub player: PlayerInfo,
-    /// Foydalanuvchi tili (Telegram `language_code`).
+    /// Ilovada o'zi tanlagan til (`Hello`). Telegram ilovasining tili hisobga olinmaydi.
     pub lang: Option<String>,
     /// Telegram foydalanuvchi nomi (@siz).
     pub username: Option<String>,
@@ -166,7 +166,7 @@ pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Ses
             photo: user.get("photo_url").and_then(|v| v.as_str()).and_then(clean_photo),
             gold: false,
         },
-        lang: user.get("language_code").and_then(|v| v.as_str()).map(|s| s.chars().take(8).collect()),
+        lang: None,
         username: user
             .get("username")
             .and_then(|v| v.as_str())
@@ -238,7 +238,7 @@ mod tests {
     fn valid_init_data() {
         let s = authenticate(&signed(0, ALI), &config(), NOW).unwrap();
         assert_eq!(s.player, PlayerInfo::new(15, "Ali <3 Valiyev"));
-        assert_eq!(s.lang.as_deref(), Some("uz"));
+        assert_eq!(s.lang, None, "Telegram ilovasining tili tanlov emas");
         assert_eq!(s.start_param.as_deref(), Some("join_AB12CD"));
     }
 

@@ -124,9 +124,7 @@
     const saved = store.get("lang");
     if (LANGS.includes(saved)) return saved;
     const code = ((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || navigator.language || "").toLowerCase();
-    if (!code || code.startsWith("uz")) return "uz";
-    if (code.startsWith("ru")) return "ru";
-    return "en";
+    return code.startsWith("ru") ? "ru" : "uz";
   }
   let lang = detectLang();
   function t(key, vars) {

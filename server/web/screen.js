@@ -201,12 +201,16 @@
     }
     return "";
   }
+  // Odam ilovada o'zi tanlagan til: bot ham unga shu tilda yozadi (tanlamagan bo'lsa o'zbekcha).
+  function chosenLang() {
+    try { return JSON.parse(localStorage.getItem("kx.lang")) || undefined; } catch { return undefined; }
+  }
   function open() {
     // Bot tugmasi orqali ochilganda taklif qilgan do'st sahifa manzilida keladi (?ref=15).
     const ref = parseInt(q.get("ref") || "", 10);
     const s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
     s.early = [];
-    s.onopen = () => s.send(JSON.stringify({ type: "hello", init_data: initData(), start: ref ? "ref_" + ref : undefined }));
+    s.onopen = () => s.send(JSON.stringify({ type: "hello", init_data: initData(), start: ref ? "ref_" + ref : undefined, lang: chosenLang() }));
     s.onmessage = (e) => s.early.push(e.data);
     return s;
   }

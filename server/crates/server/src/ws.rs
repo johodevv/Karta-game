@@ -94,9 +94,9 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     // 1. Kirish: birinchi xabar `hello` bo'lishi kerak.
     let session = match timeout(HELLO_TIMEOUT, stream.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<ClientMsg>(&t) {
-            Ok(ClientMsg::Hello { init_data, start }) => {
-                authenticate(&init_data, &app.auth, now_unix()).map(|s| (s, start)).map_err(|e| e.to_string())
-            }
+            Ok(ClientMsg::Hello { init_data, start, lang }) => authenticate(&init_data, &app.auth, now_unix())
+                .map(|s| (Session { lang: lang.filter(|l| ["uz", "ru", "en"].contains(&l.as_str())), ..s }, start))
+                .map_err(|e| e.to_string()),
             _ => Err("birinchi xabar hello bo'lishi kerak".to_string()),
         },
         _ => Err("kirish ma'lumoti kelmadi".to_string()),
