@@ -149,10 +149,9 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
                 // Guruhda kim borligini yozish javobni kutdirmaydi.
                 let app = Arc::clone(&app);
                 let moved = update.chat_member.is_some()
-                    || update
-                        .message
-                        .as_ref()
-                        .is_some_and(|m| m.left_chat_member.is_some() || !m.new_chat_members.is_empty());
+                    || update.message.as_ref().is_some_and(|m| {
+                        m.chat.kind == "private" || m.left_chat_member.is_some() || !m.new_chat_members.is_empty()
+                    });
                 tokio::spawn(async move {
                     if let Some(c) = c {
                         app.groups.note(&app.bank, c).await;

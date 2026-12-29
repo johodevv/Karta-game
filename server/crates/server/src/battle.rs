@@ -809,6 +809,8 @@ impl Battles {
                     place: at.map_or(0, |i| i + 1),
                     total: at.map_or(0, |i| table[i].wins),
                     counted: s.counted,
+                    // Teng ochkoda oldin yig'gan yuqorida: o'tish uchun bitta ortiq kerak.
+                    ahead: at.filter(|i| *i > 0).map(|i| table[i - 1].wins - table[i].wins + 1),
                 },
             );
         }

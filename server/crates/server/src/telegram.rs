@@ -15,7 +15,9 @@ use sha2::{Digest, Sha256};
 
 use crate::admin::NewChannel;
 use crate::battle::{prize_lines, BattleNow};
-use crate::friends::{gold_dots, parse_start, Start, WeekTop, GOLD_DAILY, GOLD_DAYS, GOLD_EVERY, REF_GOAL, REF_REWARD};
+use crate::friends::{
+    gold_dots, parse_start, Start, WeekTop, GOLD_DAILY, GOLD_DAYS, GOLD_EVERY, REF_FIRST, REF_GOAL, REF_REWARD,
+};
 
 #[derive(Clone)]
 pub struct TelegramConfig {
@@ -155,7 +157,12 @@ pub struct Reply {
 }
 
 /// Havola qismini kodlash (`encodeURIComponent` kabi).
-fn enc(s: &str) -> String {
+/// Botni to'xtatgan yoki hech qachon START bosmagan (faqat ilovaga kirgan) odam haqidagi javob.
+pub(crate) fn cannot_write(e: &str) -> bool {
+    ["blocked", "deactivated", "chat not found", "initiate", "PEER_ID_INVALID"].iter().any(|w| e.contains(w))
+}
+
+pub(crate) fn enc(s: &str) -> String {
     s.bytes().fold(String::new(), |mut out, b| {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
@@ -569,19 +576,20 @@ fn top_text(lang: Lang, top: &WeekTop) -> String {
 
 /// Do'st havolasi bilan kelgan odamga birinchi xabar.
 fn friend_text(lang: Lang, name: &str) -> String {
-    let (hi, gift, both) = (comma(name), thousands(crate::bank::WELCOME_BONUS), thousands(REF_REWARD));
+    let (hi, gift) = (comma(name), thousands(crate::bank::WELCOME_BONUS));
+    let (first, rest) = (thousands(REF_FIRST), thousands(REF_REWARD - REF_FIRST));
     match lang {
         Lang::Uz => format!(
             "Salom{hi}! Do‘stingiz sizni KartaXona’ga chaqirdi: Bura va Durak to‘g‘ridan-to‘g‘ri Telegram ichida.\n\n\
-             🎁 Kirganingizga {gift} tanga\n🤝 {REF_GOAL} ta o‘yin o‘ynasangiz, ikkalangizga {both} tangadan"
+             🎁 Kirganingizga {gift} tanga\n🤝 Birinchi o‘yindan keyin ikkalangizga {first} tangadan, {REF_GOAL} ta o‘yindan keyin yana {rest} tangadan"
         ),
         Lang::Ru => format!(
             "Привет{hi}! Друг зовёт вас в KartaXona: Бура и Дурак прямо в Telegram.\n\n\
-             🎁 За вход {gift} монет\n🤝 Сыграйте {REF_GOAL} партии — каждому из вас по {both} монет"
+             🎁 За вход {gift} монет\n🤝 После первой партии каждому из вас по {first} монет, после {REF_GOAL} партий ещё по {rest}"
         ),
         Lang::En => format!(
             "Hi{hi}! A friend invites you to KartaXona: Bura and Durak right inside Telegram.\n\n\
-             🎁 {gift} coins for joining\n🤝 Play {REF_GOAL} games and you both get {both} coins"
+             🎁 {gift} coins for joining\n🤝 {first} coins for both of you after your first game, {rest} more after {REF_GOAL} games"
         ),
     }
 }
@@ -836,6 +844,15 @@ impl Telegram {
     /// Foydalanuvchi chatda a'zomi.
     pub async fn is_member(&self, chat_id: i64, user_id: i64) -> Result<bool, String> {
         Ok(self.membership(chat_id, user_id).await?.unwrap_or(false))
+    }
+
+    /// Bot shu odamga yoza oladimi (START bosgan va botni to'xtatmagan). Odamga hech narsa yuborilmaydi:
+    /// faqat «yozyapti…» belgisi so'raladi, yozib bo'lmaydigan odamga Telegram uni ham rad etadi.
+    pub async fn can_write(&self, user_id: i64) -> Result<bool, String> {
+        match self.ask("sendChatAction", json!({"chat_id": user_id, "action": "typing"})).await {
+            Err(e) if cannot_write(&e) => Ok(false),
+            answer => answer.map(|_| true),
+        }
     }
 
     /// Chatga a'zomi. `None`: Telegram bu odamni botga hali «tanishtirmagan» (do'stining havolasi bilan
@@ -1391,7 +1408,7 @@ mod tests {
         });
         let r = reply_for(&update("private", Some("uz"), "/start ref_77"), None).unwrap();
         assert!(r.text.starts_with("Salom, Ali! Do‘stingiz sizni"), "{}", r.text);
-        assert!(r.text.contains("5 000 tanga") && r.text.contains("3 000 tangadan"), "{}", r.text);
+        assert!(r.text.contains("5 000 tanga") && r.text.contains("ikkalangizga 1 000 tangadan"), "{}", r.text);
         assert_eq!(tg.app_url(&r.link), "https://x/?ref=77");
         assert_eq!(tg.link_url("b", &r.link), "https://t.me/b/play?startapp=ref_77");
         let r = reply_for(&update("private", Some("uz"), "/start join_AB23CD_77"), None).unwrap();
@@ -1401,7 +1418,7 @@ mod tests {
         assert_eq!(tg.app_url(&friends), "https://x/?go=friends");
         for lang in ["ru", "en"] {
             let t = reply_for(&update("private", Some(lang), "/start ref_77"), None).unwrap().text;
-            assert!(t.contains("5 000") && t.contains("3 000"), "{t}");
+            assert!(t.contains("5 000") && t.contains("1 000") && t.contains("2 000"), "{t}");
         }
     }
 

@@ -1,4 +1,4 @@
-//! Majburiy kanal va guruhlar: qo'shilmagan odam o'ynay olmaydi. Hamma doimiy tekshiriladi: kirishda,
+//! Majburiy START, kanal va guruhlar: botda START bosmagan (yoki botni to'xtatgan) va qo'shilmagan odam o'ynay olmaydi. Hamma doimiy tekshiriladi: kirishda,
 //! stolga o'tirishda, ilovada turgan paytida va guruhdan chiqqan zahoti.
 
 use std::collections::HashMap;
@@ -18,6 +18,8 @@ use crate::telegram::{Telegram, Update};
 /// A'zolik tasdig'i shuncha vaqt eslab qolinadi; Telegram javob bermagan bo'lsa qisqaroq.
 const MEMBER_TTL: Duration = Duration::from_secs(5 * 60);
 const UNSURE_TTL: Duration = Duration::from_secs(60);
+/// Bot yoza olishi tasdiqlangan odamdan shuncha vaqt qayta so'ralmaydi.
+const START_TTL: Duration = Duration::from_secs(60 * 60);
 /// Ilovada turganlar shu oraliqda qayta ko'riladi (tasdig'i eskirmaganlar uchun Telegram so'ralmaydi).
 const ROUND: Duration = Duration::from_secs(45);
 /// Telegram'ga bir vaqtda shuncha so'rov.
@@ -31,6 +33,8 @@ const CENSUS_MAX: i64 = 2_000;
 pub struct Gate {
     /// A'zoligi yaqinda tasdiqlanganlar (qachongacha hisobga olinadi).
     members: Mutex<HashMap<i64, Instant>>,
+    /// Botda START bosganlar.
+    started: Mutex<HashMap<i64, Instant>>,
     census: Mutex<Option<Census>>,
 }
 
@@ -47,11 +51,19 @@ pub struct Census {
 /// Qo'shilmagan joylari.
 #[derive(Default)]
 pub struct Missing {
+    /// Botda START bosmagan yoki botni to'xtatgan: bot unga yoza olmaydi.
+    pub start: bool,
     pub channels: Vec<Task>,
     /// Hech birida Telegram bu odamni botga ko'rsatmadi: guruhda bo'lsa bitta xabar yozishi yetadi.
     pub unseen: bool,
     /// Telegram javob bermadi.
     unsure: bool,
+}
+
+impl Missing {
+    pub fn any(&self) -> bool {
+        self.start || !self.channels.is_empty()
+    }
 }
 
 impl Gate {
@@ -87,7 +99,41 @@ pub async fn missing(app: &AppState, pid: i64) -> Result<Missing, BankError> {
     if app.telegram.is_none() || app.owners.contains(&pid) || app.gate.sure(pid) {
         return Ok(Missing::default());
     }
-    ask(app, pid).await
+    look(app, pid).await
+}
+
+/// START va kanallar, ikkalasi birdan so'raladi.
+async fn look(app: &AppState, pid: i64) -> Result<Missing, BankError> {
+    let (out, started) = tokio::join!(ask(app, pid), started(app, pid));
+    let mut out = out?;
+    if !started {
+        app.gate.forget(pid);
+        tracing::info!("START bosmagan odamdan START so'raldi");
+        out.start = true;
+    }
+    Ok(out)
+}
+
+/// Bot bu odamga yoza oladimi. Telegram javob bermasa odam to'xtatilmaydi.
+async fn started(app: &AppState, pid: i64) -> bool {
+    let Some(tg) = app.telegram.as_ref() else { return true };
+    let now = Instant::now();
+    if app.gate.started.lock().expect("qulf").get(&pid).is_some_and(|until| *until > now) {
+        return true;
+    }
+    let (ok, ttl) = match tg.can_write(pid).await {
+        Ok(ok) => (ok, START_TTL),
+        Err(e) => {
+            tracing::warn!(error = %e, "START bosilganini tekshirib bo'lmadi");
+            (true, UNSURE_TTL)
+        }
+    };
+    let mut m = app.gate.started.lock().expect("qulf");
+    m.retain(|_, until| *until > now);
+    if ok {
+        m.insert(pid, now + ttl);
+    }
+    ok
 }
 
 async fn ask(app: &AppState, pid: i64) -> Result<Missing, BankError> {
@@ -141,7 +187,7 @@ pub(crate) async fn lacks(bank: &Bank, tg: &Telegram, pid: i64) -> Result<Missin
 /// Ilovadagi odamga qo'shilish oynasini ko'rsatish.
 async fn show(app: &AppState, pid: i64) {
     match missing(app, pid).await {
-        Ok(m) if !m.channels.is_empty() => {
+        Ok(m) if m.any() => {
             app.hub.send(pid, &ServerMsg::must_join(m, true));
         }
         Ok(_) => {}
@@ -168,7 +214,8 @@ pub fn touched(update: &Update) -> Vec<i64> {
     if let Some(c) = &update.chat_member {
         return vec![c.new_chat_member.user.id];
     }
-    let Some(m) = update.message.as_ref().filter(|m| m.chat.kind != "private") else { return Vec::new() };
+    // Botga yozgan (START bosgan) odam ham: ochiq turgan oyna o'zi yopiladi.
+    let Some(m) = update.message.as_ref() else { return Vec::new() };
     let mut ids: Vec<i64> = m.new_chat_members.iter().chain(&m.left_chat_member).map(|u| u.id).collect();
     if ids.is_empty() {
         ids.extend(m.from.iter().map(|u| u.id));
@@ -186,8 +233,8 @@ pub async fn recheck(app: &AppState, ids: Vec<i64>, moved: bool) {
         if !app.hub.is_online(id) {
             continue;
         }
-        match ask(app, id).await {
-            Ok(m) if m.channels.is_empty() => app.hub.send(id, &ServerMsg::JoinOk),
+        match look(app, id).await {
+            Ok(m) if !m.any() => app.hub.send(id, &ServerMsg::JoinOk),
             Ok(m) => app.hub.send(id, &ServerMsg::must_join(m, true)),
             Err(_) => false,
         };

@@ -19,6 +19,7 @@ pub mod insight;
 pub mod inviter;
 pub mod league;
 pub mod progress;
+pub mod promo;
 pub mod protocol;
 pub mod quests;
 pub mod registry;

@@ -174,9 +174,10 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
     if let Ok(slot) = Arc::clone(&app.precheck).try_acquire_owned() {
         let (app, conn, asks) = (Arc::clone(&app), conn.clone(), !new);
         tokio::spawn(async move {
-            // Oldin kirgan odam guruhda bo'lmasa qo'shilish darhol so'raladi, yangisidan esa birinchi o'yinda.
+            // START hammadan kirishi bilan so'raladi. Oldin kirgan odam guruhda bo'lmasa qo'shilish ham darhol,
+            // yangisidan esa birinchi o'yinda.
             if let Ok(missing) = gate::missing(&app, player.id).await {
-                if asks && !missing.channels.is_empty() {
+                if missing.start || asks && missing.any() {
                     conn.send(&ServerMsg::must_join(missing, true));
                 }
             }
@@ -334,7 +335,7 @@ async fn card(
 /// O'yinchi majburiy kanallarning hammasiga a'zo bo'lmaguncha stolga o'tirmaydi.
 async fn must_join(app: &AppState, pid: i64, conn: &Conn) -> Result<(), ApiError> {
     let missing = gate::missing(app, pid).await?;
-    if missing.channels.is_empty() {
+    if !missing.any() {
         return Ok(());
     }
     conn.send(&ServerMsg::must_join(missing, false));
@@ -604,11 +605,7 @@ async fn handle(
             // «Qo'shildim»: eslab qolingani emas, Telegram'ning hozirgi javobi.
             app.gate.forget(pid);
             let missing = gate::missing(app, pid).await?;
-            conn.send(&if missing.channels.is_empty() {
-                ServerMsg::JoinOk
-            } else {
-                ServerMsg::must_join(missing, true)
-            });
+            conn.send(&if missing.any() { ServerMsg::must_join(missing, true) } else { ServerMsg::JoinOk });
             Ok(())
         }
         ClientMsg::CheckTask { id } => {

@@ -134,6 +134,15 @@ async fn main() {
     tokio::spawn(kartaxona_server::gate::watch(Arc::clone(&state)));
     tokio::spawn(kartaxona_server::gate::count(Arc::clone(&state)));
     let social = Arc::clone(&state.social);
+    let friends = Arc::clone(&state.social);
+    tokio::spawn(kartaxona_server::promo::worker(Arc::clone(&state.social), bank.clone()));
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+        loop {
+            friends.inviter.remind().await;
+            tokio::time::sleep(Duration::from_secs(3_600)).await;
+        }
+    });
     let router = app::router(state, &config);
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap_or_else(|e| {
         eprintln!("{} manzilini ochib bo'lmadi: {e}", config.addr);

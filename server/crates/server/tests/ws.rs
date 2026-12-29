@@ -989,6 +989,7 @@ async fn friend_link_pays_both_after_real_games() {
     let r = &w["ref"];
     assert_eq!((w["new"].as_bool(), r["games"].as_i64(), r["goal"].as_i64()), (Some(true), Some(0), Some(3)));
     assert_eq!((r["from"]["name"].as_str(), r["reward"].as_i64()), (Some("Ali"), Some(3_000)));
+    assert_eq!(r["first"].as_i64(), Some(1_000));
     let j = recv_until(&mut ali, "do'st kirdi", |v| v["type"] == "friend_joined").await;
     assert_eq!((j["who"]["id"].as_i64(), j["who"]["photo"].as_str()), (Some(-62), Some(photo)));
 
@@ -1009,6 +1010,7 @@ async fn friend_link_pays_both_after_real_games() {
     assert!(g.get("score").is_none(), "bot bilan o'zaro hisob yo'q");
     let r = recv_until(&mut vali, "taklif yo'li", |v| v["type"] == "ref_progress").await;
     assert_eq!((r["games"].as_i64(), r["balance"].as_i64()), (Some(3), Some(8_000)));
+    assert_eq!((r["reward"].as_i64(), r["left"].as_i64()), (Some(2_000), Some(0)));
     let r = recv_until(&mut ali, "mukofot", |v| v["type"] == "friend_reward").await;
     assert_eq!(
         (r["who"]["name"].as_str(), r["count"].as_i64(), r["balance"].as_i64()),

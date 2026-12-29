@@ -11,7 +11,7 @@ use crate::bank::{unix_secs, Bank};
 use crate::battle::Battles;
 use crate::crier::Crier;
 use crate::friends::{
-    gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS,
+    gold_dots, Person, RefPaid, RefProgress, Start, GOLD_DAILY, GOLD_DAYS, REF_FIRST, REF_GOAL, REF_REWARD, REF_STEPS,
 };
 use crate::grouptable::GroupTables;
 use crate::hub::Hub;
@@ -107,6 +107,10 @@ impl Social {
         })
     }
 
+    pub(crate) fn telegram(&self) -> Option<Arc<Telegram>> {
+        self.telegram.clone()
+    }
+
     /// Kirish: havola egasi bilan do'st bo'lish va (yangi o'yinchi bo'lsa) taklifni yozish.
     /// Qaytadi: mukofotgacha qolgan yo'lim.
     pub async fn enter(&self, player: &PlayerInfo, inviter: Option<i64>) -> Option<RefProgress> {
@@ -128,33 +132,61 @@ impl Social {
 
     async fn tell_joined(&self, player: &PlayerInfo, inviter: i64) {
         let who = Person { id: player.id, name: player.name.clone(), photo: player.photo.clone() };
-        let msg = ServerMsg::FriendJoined { who, goal: REF_GOAL, reward: REF_REWARD };
+        let msg = ServerMsg::FriendJoined { who, goal: REF_GOAL, reward: REF_REWARD, first: REF_FIRST };
         if self.hub.send(inviter, &msg) || !pass(&self.joined, inviter, JOINED_GAP) {
             return;
         }
-        let coins = thousands(REF_REWARD);
+        let (first, rest) = (thousands(REF_FIRST), thousands(REF_REWARD - REF_FIRST));
         self.write(inviter, |lang| {
             let name = friend_name(&player.name, lang);
             match lang {
                 Lang::Uz => (
                     format!(
                         "🎉 {name} sizning havolangiz bilan o‘yinga kirdi!\n\n\
-                     U {REF_GOAL} ta o‘yin o‘ynasa, ikkalangizga {coins} tangadan beriladi. Birga o‘ynab ko‘ring."
+                     Birinchi o‘yinidan keyin ikkalangizga {first} tangadan, {REF_GOAL} ta o‘yindan keyin yana {rest} tangadan. Birga o‘ynab ko‘ring."
                     ),
                     "🃏 Birga o‘ynash",
                 ),
                 Lang::Ru => (
                     format!(
                         "🎉 {name} теперь в игре по вашей ссылке!\n\n\
-                     После {REF_GOAL} партий каждый из вас получит по {coins} монет. Сыграйте вместе."
+                     После первой партии каждый из вас получит по {first} монет, после {REF_GOAL} партий ещё по {rest}. Сыграйте вместе."
                     ),
                     "🃏 Сыграть вместе",
                 ),
                 Lang::En => (
                     format!(
                         "🎉 {name} joined the game with your link!\n\n\
-                     After {REF_GOAL} games you both get {coins} coins. Play together."
+                     After the first game you both get {first} coins, after {REF_GOAL} games {rest} more. Play together."
                     ),
+                    "🃏 Play together",
+                ),
+            }
+        })
+        .await;
+    }
+
+    /// Do'st birinchi o'yinini o'ynadi: taklif qilganga mukofotning birinchi qismi.
+    async fn tell_first(&self, invitee: i64, inviter: i64, games: i32, balance: i64) {
+        let Ok(Some(who)) = self.bank.person(invitee).await else { return };
+        let msg = ServerMsg::FriendFirst { who: who.clone(), reward: REF_FIRST, balance };
+        if self.hub.send(inviter, &msg) {
+            return;
+        }
+        let (first, rest, more) = (thousands(REF_FIRST), thousands(REF_REWARD - REF_FIRST), REF_GOAL - games);
+        self.write(inviter, |lang| {
+            let name = friend_name(&who.name, lang);
+            match lang {
+                Lang::Uz => (
+                    format!("🎁 {name} o‘ynab ko‘rdi: sizga {first} tanga!\n\nYana {more} ta o‘yin o‘ynasa, ikkalangizga yana {rest} tangadan. Birga o‘ynang."),
+                    "🃏 Birga o‘ynash",
+                ),
+                Lang::Ru => (
+                    format!("🎁 {name} уже в игре: вам {first} монет!\n\nОсталось партий: {more} — и каждому из вас ещё по {rest}. Сыграйте вместе."),
+                    "🃏 Сыграть вместе",
+                ),
+                Lang::En => (
+                    format!("🎁 {name} has played: {first} coins for you!\n\nGames to go: {more} — and you both get {rest} more. Play together."),
                     "🃏 Play together",
                 ),
             }
@@ -166,7 +198,7 @@ impl Social {
         let Ok(Some(who)) = self.bank.person(invitee).await else { return };
         let msg = ServerMsg::FriendReward {
             who: who.clone(),
-            reward: REF_REWARD,
+            reward: paid.coins,
             count: paid.count,
             steps: paid.steps.clone(),
             gold: paid.gold,
@@ -178,7 +210,7 @@ impl Social {
         let extra: i64 = paid.steps.iter().map(|s| s.coins).sum();
         let gift = paid.steps.iter().any(|s| s.item.is_some());
         let next = REF_STEPS.iter().find(|s| s.n > paid.count).map(|s| (s.n - paid.count, thousands(s.coins)));
-        let (coins, count, bonus) = (thousands(REF_REWARD), paid.count, thousands(extra));
+        let (coins, count, bonus) = (thousands(paid.coins), paid.count, thousands(extra));
         self.write(inviter, |lang| {
             let name = friend_name(&who.name, lang);
             let mut t = match lang {
@@ -389,10 +421,15 @@ impl Social {
                 &ServerMsg::RefProgress {
                     games: r.games,
                     goal: REF_GOAL,
-                    reward: REF_REWARD,
-                    balance: r.paid.as_ref().map(|p| p.invitee_balance),
+                    reward: r.paid.as_ref().map_or(REF_FIRST, |p| p.coins),
+                    left: if r.paid.is_some() { 0 } else { REF_REWARD - REF_FIRST },
+                    balance: r.paid.as_ref().map(|p| p.invitee_balance).or(r.first.map(|f| f.0)),
                 },
             );
+            if let Some((_, balance)) = r.first {
+                tracing::info!(invitee = pid, inviter = r.inviter, "taklif mukofotining birinchi qismi berildi");
+                self.tell_first(pid, r.inviter, r.games, balance).await;
+            }
             if let Some(paid) = &r.paid {
                 tracing::info!(invitee = pid, inviter = r.inviter, count = paid.count, "taklif mukofoti berildi");
                 self.tell_paid(pid, r.inviter, paid).await;

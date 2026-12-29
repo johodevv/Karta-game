@@ -550,12 +550,15 @@
   // tasdiqlagach yopiladi. Ketayotgan o'yin va uning natijasi to'silmaydi, keyingisi esa boshlanmaydi.
   function askGroup(m) {
     const old = S.gate;
-    const g = { channels: m.channels || [], unseen: !!m.unseen, play: !m.entry || !!(old && old.play), now: !m.entry || !!(old && old.now) };
+    const g = { start: !!m.start, channels: m.channels || [], unseen: !!m.unseen, play: !m.entry || !!(old && old.play), now: !m.entry || !!(old && old.now) };
     // «Qo'shildim» bosilgan edi: topilmagani shu oynaning o'zida aytiladi.
     const asked = old && old.busy;
-    g.no = !!(old && old.no) || asked === "tap";
-    if (asked === "tap") haptic("error"); else if (!old) haptic(m.entry ? "light" : "medium");
+    // START bosildi, endi guruh so'raladi: bu xato emas, keyingi qadam.
+    const step = !!old && old.start && !g.start;
+    g.no = !step && (!!(old && old.no) || asked === "tap");
+    if (g.no && asked === "tap") haptic("error"); else if (!old) haptic(m.entry ? "light" : "medium");
     S.gate = g;
+    if (g.start && !S.config.bot) askConfig();
     render();
   }
   function gateOn() {
@@ -772,14 +775,24 @@
       case "join_ok": joined(); break;
       case "friends": S.friends = Object.assign(m, { at: Date.now() }); render(); break;
       case "ref_progress":
-        if (m.balance != null) { setBalance(m.balance); S.ref = null; } else if (S.ref) S.ref.games = m.games;
+        if (m.balance != null) setBalance(m.balance);
+        if (!m.left) S.ref = null; else if (S.ref) Object.assign(S.ref, { games: m.games, reward: m.left, first: 0 });
         S.after.ref = m;
         render();
         break;
       case "friend_joined":
         S.news++;
         sfx("spark");
-        banner({ who: m.who, title: t("fr_joined", { name: m.who.name }), sub: `${t("fr_after", { n: m.goal })} ${coin(m.reward)}`, act: S.table ? null : ["friends", "", t("friends")] });
+        banner({ who: m.who, title: t("fr_joined", { name: m.who.name }), sub: `${t("fr_after")} ${coin(m.first)}`, act: S.table ? null : ["friends", "", t("friends")] });
+        send({ type: "friends" });
+        render();
+        break;
+      case "friend_first":
+        S.news++;
+        setBalance(m.balance);
+        sfx("win");
+        banner({ who: m.who, title: t("fr_paid", { name: nick(m.who.name) }), sub: coin(m.reward, "", true), act: S.table ? null : ["friends", "", t("friends")] });
+        if (window.FX && !S.table) FX.coins($banner, $app.querySelector("[data-bal]"), 10);
         send({ type: "friends" });
         render();
         break;
@@ -1224,7 +1237,7 @@
   setInterval(() => {
     if (!tg || !tg.requestWriteAccess || !tg.isVersionAtLeast("6.9")) return;
     const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
-    const free = u && !u.allows_write_to_pm && S.live && S.conn === "open" && S.screen === "home" && !S.modal && !S.table && !S.pendingJoin && !document.hidden;
+    const free = u && !u.allows_write_to_pm && !S.gate && S.live && S.conn === "open" && S.screen === "home" && !S.modal && !S.table && !S.pendingJoin && !document.hidden;
     calm = free ? calm + 1 : 0;
     if (calm < 3 || Date.now() - (store.get("write_ask") || 0) < ASK_WRITE) return;
     calm = 0;
@@ -1823,9 +1836,12 @@
       <div class="dock">${dk("daily", "gift", t("d_gift"), daily, daily ? "wig" : "")}${dk("friends", "friends", t("friends"), S.news || false)}${dk("league", "league", t("league"))}${dk("tours", "trophy", t("tours"))}${dk("tasks", "tasks", t("tasks"), S.questReady || false)}${dk("shop", "shop", t("shop"))}${S.admin ? dk("admin", "admin", t("admin")) : ""}</div>
     </div>`;
   }
+  // Taklif bilan kelganga: birinchi o'yindan keyin va shart bajarilganda qancha tanga.
+  const refText = (r) => (r.first ? t("ref_box1", { a: coin(r.first), n: r.goal, c: coin(r.reward - r.first) }) : t("ref_box", { n: r.goal, c: coin(r.reward) }));
+  const inviteCoin = () => `${I("share")}${esc(t("fr_one"))} · <i class="coin"></i>+${short(refReward())}`;
   function refBox() {
     const r = S.ref;
-    return `<button class="refbox" data-act="friends">${face(r.from, "xs")}<span class="grow"><b>${t("ref_box", { n: r.goal, c: coin(r.reward) })}</b>${pips(r.games, r.goal)}</span></button>`;
+    return `<button class="refbox" data-act="friends">${face(r.from, "xs")}<span class="grow"><b>${refText(r)}</b>${pips(r.games, r.goal)}</span></button>`;
   }
   // O'ng ustun: do'stlar bor bo'lsa haftalik uchtalik va mening o'rnim, bo'lmasa taklif.
   function friendsSide() {
@@ -1865,14 +1881,14 @@
       return `<div class="step ${x.n <= f.invited ? "got" : x === next ? "next" : ""}"><b>${ART.icon("users")}${x.n}</b><span class="gift-i">${pic}</span>${coinShort(x.coins)}</div>`;
     }).join("");
     // Mukofoti hali olinmagan do'st: o'z qatorida nechta o'yin qolgani ko'rinadi.
-    const wait = (x) => { const p = f.pending.find((y) => y.id === x.id); return p ? `<span class="tw">${pips(p.games, f.goal)}${coinShort(f.reward)}</span>` : ""; };
+    const wait = (x) => { const p = f.pending.find((y) => y.id === x.id); return p ? `<span class="tw">${pips(p.games, f.goal)}${coinShort(p.left)}</span>` : ""; };
     const list = f.list.length > 1 ? f.list.map((x, i) => `<div class="row frow ${x.me ? "self" : ""}" data-key="f${x.id}">${rankMark(i + 1)}${face(x, "", "", x.online && !x.me)}
         <div class="grow"><b class="cut fitc">${rowName(x.me ? t("you") : x.name, 18)}</b><small>${esc(t("lvl", { n: x.level }))}${x.me || !(x.wins + x.losses) ? "" : `<span class="vs-n">${ART.icon("sword")}${x.wins}:${x.losses}</span>`}${wait(x)}</small></div>
         <span class="val">${x.points}</span>${x.me ? "" : `<button class="btn slim call ${x.online ? "green" : ""}" data-act="call" data-v="${x.id}" aria-label="${esc(t("call"))}">${I("sword")}<span>${esc(t("call"))}</span></button>`}</div>`).join("")
       : `<div class="empty"><i class="art">${ART.big("crown")}</i>${esc(t("fr_empty"))}</div>`;
     return `<div class="page">${head(t("friends"))}
       <div class="cols"><div class="panel col"><div class="scroll">
-          <div class="both"><span class="faces">${face(S.me)}${face({ name: "?" }, "q")}</span><small>${esc(t("fr_rule", { n: f.goal }))}</small>${coin(f.reward, "", true)}</div>
+          <div class="both"><span class="faces">${face(S.me)}${face({ name: "?" }, "q")}</span><small>${esc(t("fr_rule", { a: fmt(f.first), n: f.goal, c: fmt(f.reward - f.first) }))}</small>${coin(f.reward, "", true)}</div>
           ${S.ref ? refBox() : ""}
           ${goldBox(f)}
           <div class="sec">${esc(t("fr_steps"))}<small>${esc(t("fr_n", { n: f.invited }))}</small></div><div class="steps">${steps}</div></div>
@@ -2088,7 +2104,7 @@
       <div class="cols create"><div class="panel col">${stakeSlider(stake)}${playerCards()}${limitRow()}</div>
         <div class="panel col"><div class="opts">${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice("friends") ? toggle("voice", !!S.voiceNew && canVoice(S.priv ? "friends" : "public"), t("vo_table"), t("vo_table_hint")) : ""}${gameOpts()}</div>
           <div class="col-foot"><div class="pays"><span>${esc(t("prizes_t"))}</span>${pay.map(([c, k], i) => `<span class="pay">${k > 1 ? `<b>${k}×</b>` : pay.length > 1 ? rankMark(i + 1) : ""}${coinShort(c)}</span>`).join("")}</div>
-          ${stake ? `<button class="btn green big" data-act="create">${esc(t(S.priv ? "create_call" : "create"))} · <i class="coin"></i>${short(stake)}</button>` : `<button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button>`}</div></div></div></div>`;
+          ${stake ? `<button class="btn green big" data-act="create">${esc(t(S.priv ? "create_call" : "create"))} · <i class="coin"></i>${short(stake)}</button>` : `<div class="btns"><button class="btn green big" data-act="invite-me">${inviteCoin()}</button><button class="btn gold big" data-act="tasks">${esc(t("get_coins"))}</button></div>`}</div></div></div></div>`;
   }
 
   // ---------- vazifalar ----------
@@ -2107,12 +2123,14 @@
     const w = S.wallet;
     const gift = w ? `<button class="row ${w.daily_ready ? "hot" : ""}" data-act="daily">${Big("gift")}<div class="grow"><b>${esc(t("calendar"))}</b><small>${w.daily_ready ? esc(t("day_of", { n: w.daily_day })) : esc(t("in_t", { t: dailyLeft() }))}</small></div>
         ${w.daily_ready ? `<span class="btn slim green">+${fmt(w.daily_amount)}</span>` : `<span class="badge green">✓</span>`}</button>` : "";
-    const inv = `<button class="row" data-act="friends">${Big("friends")}<div class="grow"><b>${esc(t("fr_invite"))}</b><small>${esc(t("fr_both"))}</small></div>${coin(refReward())}</button>`;
+    // Eng kichik tikishga ham tanga yetmasa: do'st chaqirish birinchi turadi va darhol havolani ochadi.
+    const poor = w && !myStake();
+    const inv = `<button class="row ${poor ? "hot" : ""}" data-act="${poor ? "invite-me" : "friends"}">${Big("friends")}<div class="grow"><b>${esc(t("fr_invite"))}</b><small>${esc(t("fr_both"))}</small></div>${coin(refReward())}</button>`;
     const ic = S.iconTask;
     const icon = ic && (ic.done ? S.iconGot : iconAble()) ? `<div class="row ${ic.done ? "done" : ""}" data-key="icon">${Big("phone")}<div class="grow"><b>${esc(t("icon_t"))}</b><small>${coin(ic.reward)}</small></div>
         ${ic.done ? `<span class="badge green">✓</span>` : `<button class="btn slim green" data-act="icon-add">${esc(t("add"))}</button>`}</div>` : "";
     return `<div class="page">${head(t("tasks"))}<div class="cols"><div class="panel col"><div class="scroll">${questsBlock()}</div></div>
-      <div class="panel col"><div class="scroll">${gift}${inv}${icon}${page ? instaRow(page) : ""}${subs}</div></div></div></div>`;
+      <div class="panel col"><div class="scroll">${poor ? inv + gift : gift + inv}${icon}${page ? instaRow(page) : ""}${subs}</div></div></div></div>`;
   }
   // Kundalik vazifalar: har kuni Toshkent vaqti bilan 00:00 da yangilanadi.
   function questTitle(id) {
@@ -2985,6 +3003,12 @@
   }
 
   function mustJoinSheet(m) {
+    if (m.start) {
+      return `<h2>${esc(t("must_start_title"))}</h2><div class="center">${esc(t("must_start_text"))}</div>
+      ${m.no ? `<div class="small center gwarn">${esc(t("must_start_no"))}</div>` : ""}
+      <button class="btn green big shine" data-act="must-start" ${m.busy ? "disabled" : ""}>${I("play")}${esc(m.busy ? t("must_join_busy") : t("must_start_btn"))}</button>
+      ${m.no ? `<button class="btn gold big" data-act="must-recheck" ${m.busy ? "disabled" : ""}>${esc(t("must_start_check"))}</button>` : ""}`;
+    }
     return `<h2>${esc(t("must_join_title"))}</h2><div class="body">${m.channels.map((x) => `<div class="row">${Big(x.kind === "channel" ? "bolt" : "friends")}
         <b class="grow cut2">${esc(x.title)}</b><button class="btn slim green" data-act="task-open" data-v="" data-k="${esc(x.link)}">${esc(t("join_group"))}</button></div>`).join("")}</div>
       ${m.no ? `<div class="small center gwarn">${esc(t(m.unseen ? "must_join_unseen" : "must_join_no"))}</div>` : ""}
@@ -2995,7 +3019,7 @@
   function helloSheet() {
     const r = S.ref;
     const g = (id, cards, cls) => `<button class="mode ${cls}" data-act="hello-pick" data-v="${id}"><span class="fan">${cards.map((c) => miniCard(c)).join("")}</span><b>${esc(gameName(id))}</b><small>${esc(t("hello_" + id))}</small></button>`;
-    return `${r ? `<div class="center" style="display:grid;justify-items:center;gap:5px">${face(r.from, "lg-a")}<h2>${esc(t("hello_ref", { name: r.from.name }))}</h2><div class="small">${t("ref_box", { n: r.goal, c: coin(r.reward) })}</div></div>`
+    return `${r ? `<div class="center" style="display:grid;justify-items:center;gap:5px">${face(r.from, "lg-a")}<h2>${esc(t("hello_ref", { name: r.from.name }))}</h2><div class="small">${refText(r)}</div></div>`
       : `<h2>${esc(t("hello_title", { name: S.me.name }))}</h2><div class="center small">${esc(t("hello_gift"))} ${coin(balance())}</div>`}
       <div class="pick">${g("bura", ["AS", "10S", "KS"], "m-bot")}${g("durak", ["6H", "7D", "AC"], "m-fr")}</div>`;
   }
@@ -3110,6 +3134,8 @@
       if (!r) facts.push(`<span class="fact" data-key="bt">${pic}${esc(t("battle"))}<button class="btn slim green" data-act="bt-choose">${esc(t("bt_choose"))}</button></span>`);
       else if (a.battle.picked) fact(pic, esc(rg(r)) + I("check"), "up");
       else fact(pic, `${esc(rg(r))}<b>+1</b>${a.battle.place ? esc(t("bt_place", { n: a.battle.place })) : ""}`, "up");
+      // Viloyatim ortda: oldingi o'ringacha necha ochko va bir bosishda yordamga chaqirish.
+      if (r && a.battle.ahead) facts.push(`<span class="fact" data-key="bt2">${ART.big("swords")}${t("bt_ahead", { p: a.battle.place - 1, n: a.battle.ahead })}<button class="btn slim green" data-act="bt-share">${esc(t("call"))}</button></span>`);
     }
     if (a.done && a.done.streak > 1) fact(ART.big("fire"), `${esc(t("streak"))}<b>${a.done.streak}</b>`);
     if (a.done && a.done.points && friendList().length) fact(ART.big("friends"), `${esc(t("week"))}<b>+${a.done.points}</b>`);
@@ -3137,7 +3163,7 @@
       : `<button class="btn green big ${eager.length ? "eager" : ""}" data-act="ready" ${meReady ? "disabled" : ""}>${meReady && humans.length > 1 ? esc(t("ready_n", { n: ready, m: humans.length })) : (eager.length ? `<span class="faces">${eager.map((s) => face(s, "xs")).join("")}</span>` : I("refresh")) + esc(t("play_again"))}${tbl.stake && !meReady ? ` · <i class="coin"></i>${short(tbl.stake)}` : ""}</button>`;
     return `<div class="two"><div>${hero}${facts.length ? `<div class="facts">${facts.join("")}</div>` : ""}</div><div><div class="standings">${rows}</div>${duel}</div></div>
       <div class="btns"><button class="btn ghost big sq" data-act="leave-yes" aria-label="${esc(t("home"))}">${I("home")}</button>
-        ${end === "win" ? `<button class="btn gold big" data-act="share-win">${I("share")}${esc(t("share_win"))}</button>` : ""}${again}</div>`;
+        ${poor ? `<button class="btn green big" data-act="invite-me">${inviteCoin()}</button>` : end === "win" ? `<button class="btn gold big" data-act="share-win">${I("share")}${esc(t("share_win"))}</button>` : ""}${again}</div>`;
   }
 
   // ---------- Telegram tugmalari ----------
@@ -3259,7 +3285,8 @@
       render();
     },
     "bt-share"() {
-      const me = S.battle && S.battle.me, text = me ? t("bt_share", { r: rg(me.region) }) : t("bt_share_any");
+      const me = S.battle && S.battle.me, near = S.table && S.after.battle;
+      const text = near && near.ahead ? t("bt_share_near", { r: rg(near.region), p: near.place - 1, n: near.ahead }) : me ? t("bt_share", { r: rg(me.region) }) : t("bt_share_any");
       shareInvite({ battle: true, title: t("bt_share_title"), text, button: t("bt_share_btn"), pic: "viloyat" }, () => shareLink(appLink("viloyat"), text));
     },
 
@@ -3380,6 +3407,28 @@
     "leave-yes"() { quitTable(); askRegion(); render(); },
     "leave-tasks"() { quitTable(); go("tasks"); },
     ready() { if (S.table) send({ type: "ready", code: S.table.code }); haptic("light"); },
+    // Avval Telegram'ning o'z oynasi (ilovadan chiqmasdan ruxsat beradi), o'tmasa bot chati ochiladi.
+    "must-start"() {
+      const g = S.gate;
+      if (!g) return;
+      haptic("light");
+      const chat = () => {
+        if (!S.config.bot) { askConfig(); return; }
+        S.visit = { task: null, at: Date.now() };
+        const link = `https://t.me/${S.config.bot}?start=play`;
+        if (tg && tg.openTelegramLink) tg.openTelegramLink(link); else window.open(link, "_blank", "noopener");
+        if (S.gate) S.gate.no = true;
+        render();
+      };
+      if (g.no || !tg || !tg.requestWriteAccess || !tg.isVersionAtLeast("6.9")) { chat(); return; }
+      try {
+        tg.requestWriteAccess((ok) => {
+          const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
+          if (ok && u) u.allows_write_to_pm = true;
+          if (ok) checkJoin(false); else if (S.gate) { S.gate.no = true; render(); }
+        });
+      } catch { chat(); }
+    },
     "must-recheck"() { haptic("light"); checkJoin(false); },
     // Kanal yoki sahifa ochiladi; odam qaytib kelganda mukofoti o'zi tekshiriladi (backToApp).
     "task-open"(v, el) {

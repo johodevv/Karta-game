@@ -754,7 +754,7 @@ async fn postgres_quests() {
 
 /// Do'st taklifi, bosqich mukofotlari, o'zaro hisob, haftalik reyting va kartochka.
 async fn friends_flow(bank: Bank) {
-    use kartaxona_server::friends::{GOLD_DAILY, GOLD_DAYS, REF_GOAL, REF_REWARD, REF_STEPS};
+    use kartaxona_server::friends::{GOLD_DAILY, GOLD_DAYS, REF_FIRST, REF_GOAL, REF_REWARD, REF_STEPS};
     let mut ids = Ids::new();
     let mut ali = ids.player();
     ali.photo = Some("https://t.me/i/userpic/320/ali.jpg".into());
@@ -777,18 +777,36 @@ async fn friends_flow(bank: Bank) {
     assert!(!bank.refer(vali, other).await.unwrap(), "boshqa odam ham «taklif» qila olmaydi");
     assert!(!bank.refer(ali, vali).await.unwrap(), "bir-birini taklif qilish mukofot bermaydi");
     let r = bank.my_ref(vali).await.unwrap().expect("taklif bor");
-    assert_eq!((r.from.id, r.games, r.goal, r.reward), (ali, 0, REF_GOAL, REF_REWARD));
+    assert_eq!((r.from.id, r.games, r.goal, r.reward, r.first), (ali, 0, REF_GOAL, REF_REWARD, REF_FIRST));
     assert!(r.from.photo.is_some());
     assert_eq!(bank.my_ref(ali).await.unwrap(), None);
 
-    // Mukofot faqat do'st o'ynagandan keyin, ikkala tomonga, bir marta.
+    // Kirgan, lekin o'ynamagan do'st: bir marta eslatiladi, ilovada turgan yoki «yozmang» degan odamga emas.
+    let mine = |l: Vec<kartaxona_server::friends::IdleRefs>| l.into_iter().find(|r| r.inviter == ali);
+    assert_eq!(mine(bank.claim_idle_refs(3_600, DAY as i64, &[]).await.unwrap()), None, "hali erta");
+    assert_eq!(mine(bank.claim_idle_refs(0, DAY as i64, &[ali]).await.unwrap()), None, "ilovada");
+    bank.set_ai_letters(ali, false).await.unwrap();
+    assert_eq!(mine(bank.claim_idle_refs(0, DAY as i64, &[]).await.unwrap()), None, "yozmang degan");
+    bank.set_ai_letters(ali, true).await.unwrap();
+    let r = mine(bank.claim_idle_refs(0, DAY as i64, &[]).await.unwrap()).expect("eslatma");
+    assert_eq!((r.names.len(), r.lang.as_deref()), (1, Some("ru")));
+    assert_eq!(mine(bank.claim_idle_refs(0, 0, &[]).await.unwrap()), None, "har do'st uchun bir marta");
+    let late = fresh(&bank, &mut ids).await;
+    assert!(bank.refer(late, ali).await.unwrap());
+    assert_eq!(mine(bank.claim_idle_refs(0, DAY as i64, &[]).await.unwrap()), None, "kuniga ko'pi bilan bitta");
+
+    // Mukofot faqat do'st o'ynagandan keyin, ikkala tomonga, bir marta: birinchi o'yindan keyin bir qismi.
     for n in 1..REF_GOAL {
         let g = bank.ref_game(vali).await.unwrap().expect("taklif bor");
+        let got = WELCOME_BONUS + REF_FIRST;
         assert_eq!((g.inviter, g.games, g.paid), (ali, n, None));
-        assert_eq!(balance(&bank, ali).await, WELCOME_BONUS);
+        assert_eq!(g.first, (n == 1).then_some((got, got)));
+        assert_eq!((balance(&bank, ali).await, balance(&bank, vali).await), (got, got));
+        let r = bank.my_ref(vali).await.unwrap().unwrap();
+        assert_eq!((r.reward, r.first), (REF_REWARD - REF_FIRST, 0));
     }
     let paid = bank.ref_game(vali).await.unwrap().unwrap().paid.expect("shart bajarildi");
-    assert_eq!((paid.count, paid.steps.len()), (1, 0));
+    assert_eq!((paid.count, paid.steps.len(), paid.coins), (1, 0, REF_REWARD - REF_FIRST));
     assert_eq!((paid.invitee_balance, paid.inviter_balance), (WELCOME_BONUS + REF_REWARD, WELCOME_BONUS + REF_REWARD));
     assert_eq!(bank.ref_game(vali).await.unwrap(), None);
     assert_eq!(bank.my_ref(vali).await.unwrap(), None);
@@ -862,8 +880,8 @@ async fn friends_flow(bank: Bank) {
     // Do'stlar ekrani: men ham ro'yxatda, haftalik ochko bo'yicha.
     bank.game_stats(vali, true, true, NOW).await.unwrap();
     let v = bank.friends(ali, NOW).await.unwrap();
-    assert_eq!((v.invited, v.goal, v.reward, v.pending.len(), v.calls), (5, REF_GOAL, REF_REWARD, 0, true));
-    assert_eq!(v.list.len(), 7, "men, besh taklif va old");
+    assert_eq!((v.invited, v.goal, v.reward, v.pending.len(), v.calls), (5, REF_GOAL, REF_REWARD, 1, true));
+    assert_eq!(v.list.len(), 8, "men, besh taklif, hali o'ynamagani va old");
     assert_eq!((v.list[0].who.id, v.list[0].me, v.list[0].points), (ali, true, 10));
     assert_eq!((v.list[1].who.id, v.list[1].points, v.list[1].wins, v.list[1].losses), (vali, 3, 1, 2));
     assert!(v.list.iter().filter(|f| f.me).count() == 1 && v.week_left_s > 0);
@@ -883,7 +901,9 @@ async fn friends_flow(bank: Bank) {
     bank.refer(f, ali).await.unwrap();
     bank.ref_game(f).await.unwrap();
     let v = bank.friends(ali, NOW).await.unwrap();
-    assert_eq!((v.pending.len(), v.pending[0].who.id, v.pending[0].games), (1, f, 1));
+    let p = &v.pending;
+    assert_eq!((p.len(), p[0].who.id, p[0].games, p[0].left), (2, f, 1, REF_REWARD - REF_FIRST));
+    assert_eq!((p[1].who.id, p[1].games, p[1].left), (late, 0, REF_REWARD));
 
     // Takliflar reytingi: faqat o'ynagan do'stlar, oxirgi 30 kun; onlayn ro'yxatda reyting va ruxsat.
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();

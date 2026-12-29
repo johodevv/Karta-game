@@ -1,6 +1,7 @@
 //! Telegram bot: soxta Bot API serveri bilan to'liq tekshiruv.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,6 +24,8 @@ use tokio::net::TcpStream;
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
 /// Bot API o'rnida ishlaydigan server: har chaqiruvni yozib oladi.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
 async fn fake_telegram(calls: Calls) -> String {
     async fn handle(
         State(calls): State<Calls>,
@@ -80,6 +83,11 @@ async fn fake_telegram(calls: Calls) -> String {
                 json!({"id": if pic { "pic1" } else { "prep1" }, "expiration_date": 1})
             }
             "getChatMemberCount" => json!(40),
+            // -62 botda START bosmagan (guruhda bo'lsa ham).
+            "sendChatAction" if body["chat_id"] == -62 && !STARTED.load(Ordering::Relaxed) => {
+                return Json(json!({"ok": false,
+                    "description": "Forbidden: bot can't initiate conversation with a user"}));
+            }
             "getChatAdministrators" => json!([
                 {"status": "creator", "user": {"id": 900, "is_bot": false, "first_name": "Ega"}},
                 {"status": "administrator", "user": {"id": 310, "is_bot": false, "first_name": "Admin"}},
@@ -637,10 +645,13 @@ async fn friends_get_messages_from_the_bot() {
     tokio::time::sleep(Duration::from_millis(200)).await; // xabar fonda ketadi
     let msgs: Vec<Value> =
         calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").skip(sent).map(|(_, b)| b.clone()).collect();
-    assert_eq!(msgs.len(), 1, "faqat shart bajarilganda, bir marta");
-    assert_eq!(msgs[0]["chat_id"], -1);
-    let text = msgs[0]["text"].as_str().unwrap();
-    assert!(text.contains("sizga 3 000 tanga") && text.contains("Yana 2 ta do‘st — 5 000 tanga"), "{text}");
+    assert_eq!(msgs.len(), 2, "birinchi o'yindan keyin va shart bajarilganda, bir martadan");
+    assert!(msgs.iter().all(|m| m["chat_id"] == -1));
+    let mut texts: Vec<&str> = msgs.iter().map(|m| m["text"].as_str().unwrap()).collect();
+    texts.sort_by_key(|t| !t.contains("sizga 1 000 tanga")); // fonda ketadi: tartibi almashishi mumkin
+    assert!(texts[0].contains("Yana 2 ta o‘yin o‘ynasa, ikkalangizga yana 2 000 tangadan"), "{}", texts[0]);
+    let text = texts[1];
+    assert!(text.contains("sizga 2 000 tanga") && text.contains("Yana 2 ta do‘st — 5 000 tanga"), "{text}");
     let button = &msgs[0]["reply_markup"]["inline_keyboard"][0][0];
     assert_eq!(button["web_app"]["url"], "https://kartaxona.example/?go=friends");
     // Chiqib ketib yutqazgan o'yin taklif hisobiga qo'shilmaydi, lekin umumiy hisobga yoziladi.
@@ -649,6 +660,130 @@ async fn friends_get_messages_from_the_bot() {
     state.social.game_over(&left).await;
     let card = state.bank.player_card(-2, -1, "bura", 1).await.unwrap().unwrap();
     assert_eq!((card.games, card.wins, card.best), (5, 4, 4));
+}
+
+/// Botda START bosmagan odam o'ynay olmaydi, yangi odamdan ham kirishi bilan so'raladi. START bossa oyna o'zi yopiladi.
+#[tokio::test]
+async fn nobody_plays_before_pressing_start() {
+    use ws_helpers::*;
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let config = tg_config(api, Timing::default());
+    let state = app::state(&config);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = app::router(state.clone(), &config);
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let table = json!({"type": "create_table", "game": "bura", "mode": "bot", "players": 2});
+    let (mut ws, _) = login(addr, 62).await;
+    let ask = recv(&mut ws, "must_join").await;
+    assert_eq!((ask["start"].as_bool(), ask["entry"].as_bool()), (Some(true), Some(true)));
+    send(&mut ws, table.clone()).await;
+    assert_eq!(recv(&mut ws, "must_join").await["start"], true);
+    assert_eq!(recv(&mut ws, "state").await["code"], "not_member");
+    send(&mut ws, json!({"type": "check_join"})).await;
+    assert_eq!(recv(&mut ws, "must_join").await["start"], true, "bosmasdan «bosdim» desa ham ochilmaydi");
+    STARTED.store(true, Ordering::Relaxed);
+    let start = json!({"message": {"message_id": 1, "chat": {"id": -62, "type": "private"},
+        "from": {"id": -62, "is_bot": false, "first_name": "Yangi"}, "text": "/start"}});
+    let ids = gate::touched(&serde_json::from_value(start).unwrap());
+    assert_eq!(ids, [-62]);
+    gate::recheck(&state, ids, true).await;
+    assert_eq!(recv(&mut ws, "join_ok").await["type"], "join_ok");
+    send(&mut ws, table.clone()).await;
+    assert_eq!(recv(&mut ws, "state").await["type"], "state");
+    // START bosgan odam bezovta qilinmaydi va undan har safar qayta so'ralmaydi.
+    let (mut ali, _) = login(addr, 1).await;
+    for _ in 0..3 {
+        send(&mut ali, json!({"type": "check_join"})).await;
+        assert_eq!(recv(&mut ali, "join_ok").await["type"], "join_ok");
+    }
+    let asked = calls.lock().unwrap().iter().filter(|(m, b)| m == "sendChatAction" && b["chat_id"] == -1).count();
+    assert!(asked <= 2, "{asked}");
+}
+
+/// Havola bilan kirib, hali o'ynamagan do'stlar: taklif qilganga bitta xabar, chaqirish tugmasi bilan.
+#[tokio::test]
+async fn inviter_is_reminded_about_friends_who_did_not_play() {
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let state = app::state(&tg_config(api, Timing::default()));
+    let bank = &state.bank;
+    for (id, name) in [(1, "Ali"), (2, "Vali"), (3, "Sobir"), (4, "Karim")] {
+        bank.ensure_player(&PlayerInfo::new(id, name), Some("uz"), 0).await.unwrap();
+    }
+    for id in [2, 3, 4] {
+        assert!(bank.refer(id, 1).await.unwrap());
+    }
+    bank.ref_game(4).await.unwrap();
+    let inviter = &state.social.inviter;
+    assert_eq!(inviter.remind_now(3_600).await, 0, "hozirgina kirgan");
+    assert_eq!((inviter.remind_now(0).await, inviter.remind_now(0).await), (1, 0));
+    let sent: Vec<Value> =
+        calls.lock().unwrap().iter().filter(|(m, _)| m == "sendMessage").map(|(_, b)| b.clone()).collect();
+    assert_eq!((sent.len(), sent[0]["chat_id"].as_i64()), (1, Some(1)));
+    let text = sent[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("👋 Vali, Sobir havolangiz bilan kirdi, lekin hali o‘ynamadi."), "{text}");
+    assert!(text.contains("1 000 tangadan"), "{text}");
+    let kb = &sent[0]["reply_markup"]["inline_keyboard"];
+    assert_eq!(kb[0][0]["web_app"]["url"], "https://kartaxona.example/?go=friends");
+    assert_eq!(kb[1][0]["callback_data"], "ai_off");
+}
+
+/// Aksiya xabari: navbatdagi har bir odamga bir marta, «yozmang» degan va botni to'xtatganlarga emas.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn promo_letter_goes_once_to_everyone() {
+    let Some(url) = std::env::var("TEST_DATABASE_URL").ok().filter(|u| !u.is_empty()) else { return };
+    kartaxona_server::bank::Bank::migrate(&url).await.unwrap();
+    let bank = kartaxona_server::bank::Bank::postgres(&url).unwrap();
+    let calls: Calls = Arc::default();
+    let api = fake_telegram(calls.clone()).await;
+    let state = app::state_with_bank(&tg_config(api, Timing::default()), bank);
+    let tg = state.telegram.clone().unwrap();
+    tg.setup().await.unwrap();
+    let db = sqlx::PgPool::connect(&url).await.unwrap();
+    let base = 7_000_000_000 + i64::from(std::process::id()) * 10;
+    let [ali, vali, off, gone, back] = [1, 2, 3, 4, 5].map(|n| base + n);
+    for (id, lang) in [(ali, "uz"), (vali, "ru"), (off, "uz"), (gone, "uz"), (back, "en")] {
+        state.bank.ensure_player(&PlayerInfo::new(id, "Odam"), Some(lang), 0).await.unwrap();
+    }
+    state.bank.set_ai_letters(off, false).await.unwrap();
+    let mark = "update players set ai_letter_n = 1000, ai_letter_at = now() - make_interval(secs => $2),
+                last_seen = now() - interval '1 hour' where id = $1";
+    sqlx::query(mark).bind(gone).bind(60.0).execute(&db).await.unwrap();
+    sqlx::query(mark).bind(back).bind(86_400.0).execute(&db).await.unwrap();
+    sqlx::query("delete from promo_letters").execute(&db).await.unwrap();
+    sqlx::query("insert into promo_letters (player_id) select unnest($1::bigint[])")
+        .bind(vec![ali, vali, off, gone, back])
+        .execute(&db)
+        .await
+        .unwrap();
+    let send = || kartaxona_server::promo::send_all(&state.social, &tg, &state.bank, || true);
+    let (a, b) = tokio::join!(send(), send());
+    assert_eq!(a.unwrap().0 + b.unwrap().0, 3, "ikki server birdan yuborsa ham har kimga bittadan");
+    assert_eq!(send().await.unwrap(), (0, 0));
+    let sent: HashMap<i64, Value> = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(m, _)| m == "sendMessage")
+        .map(|(_, b)| (b["chat_id"].as_i64().unwrap(), b.clone()))
+        .collect();
+    let mut to: Vec<i64> = sent.keys().copied().collect();
+    to.sort_unstable();
+    assert_eq!(to, [ali, vali, back]);
+    let text = sent[&ali]["text"].as_str().unwrap();
+    assert!(text.contains("ikkalangizga 1 000 tangadan") && text.contains("yana 2 000 tangadan"), "{text}");
+    let kb = &sent[&ali]["reply_markup"]["inline_keyboard"];
+    let link = kb[0][0]["url"].as_str().unwrap();
+    assert!(link.starts_with("https://t.me/share/url?url=") && link.contains(&format!("ref_{ali}")), "{link}");
+    assert_eq!(
+        (kb[1][0]["web_app"]["url"].as_str(), kb[2][0]["callback_data"].as_str()),
+        (Some("https://kartaxona.example/"), Some("ai_off"))
+    );
+    let done: i64 =
+        sqlx::query_scalar("select count(*) from promo_letters where delivered").fetch_one(&db).await.unwrap();
+    assert_eq!(done, 3);
 }
 
 /// Viloyatlar jangi: `/viloyat` jadvali, `viloyat` havolasi, ulashish va g'oliblarga bot xabari.

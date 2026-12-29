@@ -11,7 +11,7 @@ use rand::RngExt;
 use serde_json::json;
 
 use crate::bank::{unix_now, unix_secs, Bank, BankError, Store, DAY, DAY_SHIFT};
-use crate::friends::{Person, Start};
+use crate::friends::{Person, Start, REF_FIRST};
 use crate::hub::Hub;
 use crate::protocol::{ServerMsg, TableSummary};
 use crate::telegram::{plain_name, thousands, Callback, Lang, Telegram};
@@ -40,8 +40,12 @@ const LOST: i64 = 45 * DAY as i64;
 const AGAIN: i64 = 20 * 3_600;
 /// Xabarga ham kirmayotgan bo'lsa oraliq uzayib boradi: 1, 2, 3 kun, keyin haftada bir marta.
 const GAPS: [i64; 4] = [AGAIN, AGAIN + DAY as i64, AGAIN + 2 * DAY as i64, AGAIN + 6 * DAY as i64];
+/// Havola bilan kirgan do'st shuncha vaqt o'ynamasa taklif qilganga eslatiladi (har do'st uchun bir marta).
+const REF_WAIT: i64 = 3 * 3_600;
+/// Boshqa bot xabaridan keyin eslatmagacha shuncha vaqt o'tadi.
+pub(crate) const QUIET: i64 = 3 * 3_600;
 /// Botni to'xtatgan odam.
-const BLOCKED: i32 = 1_000;
+pub(crate) const BLOCKED: i32 = 1_000;
 
 pub struct Inviter {
     bank: Bank,
@@ -84,6 +88,11 @@ struct Letters {
 /// Toshkentda hozir soat nechi.
 fn hour(now: u64) -> u64 {
     (now + DAY_SHIFT) % DAY / 3_600
+}
+
+/// Bot xabarlari yuborsa bo'ladigan payt.
+pub(crate) fn day_time(now: u64) -> bool {
+    HOURS.contains(&hour(now))
 }
 
 impl Inviter {
@@ -271,6 +280,43 @@ impl Inviter {
         self.post(tg, id, &text, rows).await
     }
 
+    /// Havolasi bilan kirgan do'sti hali o'ynamagan odamlarga eslatma, soatiga bir marta qaraladi.
+    pub async fn remind(&self) {
+        if day_time(unix_secs()) {
+            self.remind_now(REF_WAIT).await;
+        }
+    }
+
+    /// Qaytadi: nechta xabar ketdi.
+    pub async fn remind_now(&self, wait: i64) -> usize {
+        let Some(tg) = self.telegram.as_ref() else { return 0 };
+        let list = match self.bank.claim_idle_refs(wait, AGAIN, &self.hub.ids()).await {
+            Ok(list) => list,
+            Err(e) => {
+                tracing::warn!(error = ?e, "o'ynamagan do'stlar ro'yxati olinmadi");
+                return 0;
+            }
+        };
+        let mut sent = 0;
+        for r in list {
+            let lang = Lang::from_code(r.lang.as_deref());
+            let (text, call) = idle_friends(lang, &r.names);
+            let link = Start { friends: true, ..Start::default() };
+            let rows = json!([[{"text": call, "web_app": {"url": tg.app_url(&link)}}], [switch(lang, true)]]);
+            sent += usize::from(self.post(tg, r.inviter, &text, rows).await);
+        }
+        if sent > 0 {
+            tracing::info!(sent, "o'ynamagan do'stlari eslatildi");
+        }
+        sent
+    }
+
+    /// Aksiya xabari bitta odamga.
+    pub(crate) async fn promo(&self, tg: &Telegram, id: i64, lang: Lang) -> bool {
+        let (text, rows) = crate::promo::letter(tg, id, lang);
+        self.post(tg, id, &text, rows).await
+    }
+
     async fn post(&self, tg: &Telegram, id: i64, text: &str, rows: serde_json::Value) -> bool {
         let body = json!({"chat_id": id, "text": text, "reply_markup": {"inline_keyboard": rows}});
         match tg.call("sendMessage", body).await {
@@ -278,7 +324,7 @@ impl Inviter {
             Err(e) => {
                 tracing::debug!(error = %e, "AI xabari yuborilmadi");
                 // Botni to'xtatgan yoki hech qachon START bosmagan (faqat ilovaga kirgan) odam.
-                if ["blocked", "deactivated", "chat not found", "initiate"].iter().any(|w| e.contains(w)) {
+                if crate::telegram::cannot_write(&e) {
                     let _ = self.bank.ai_letter_blocked(id).await;
                 }
                 false
@@ -324,7 +370,7 @@ impl Inviter {
     }
 }
 
-fn switch(lang: Lang, on: bool) -> serde_json::Value {
+pub(crate) fn switch(lang: Lang, on: bool) -> serde_json::Value {
     let text = match (lang, on) {
         (Lang::Uz, true) => "🔕 Menga yozmang",
         (Lang::Ru, true) => "🔕 Не писать мне",
@@ -334,6 +380,38 @@ fn switch(lang: Lang, on: bool) -> serde_json::Value {
         (Lang::En, false) => "🔔 Write again",
     };
     json!({"text": text, "callback_data": if on { "ai_off" } else { "ai_on" }})
+}
+
+/// «Do'stingiz kirdi, lekin hali o'ynamadi» xabari va tugmasi.
+fn idle_friends(lang: Lang, names: &[String]) -> (String, &'static str) {
+    let known: Vec<String> = names.iter().map(|n| plain_name(n, 24)).filter(|n| !n.is_empty()).take(3).collect();
+    let (one, rest) = (names.len() == 1, names.len() - known.len());
+    let coins = thousands(REF_FIRST);
+    let mut who = known.join(", ");
+    if who.is_empty() {
+        who = match (lang, one) {
+            (Lang::Uz, true) => "Do‘stingiz".into(),
+            (Lang::Uz, false) => format!("{rest} ta do‘stingiz"),
+            (Lang::Ru, true) => "Ваш друг".into(),
+            (Lang::Ru, false) => format!("Ваши друзья ({rest})"),
+            (Lang::En, true) => "Your friend".into(),
+            (Lang::En, false) => format!("{rest} of your friends"),
+        };
+    } else if rest > 0 {
+        who += &match lang {
+            Lang::Uz => format!(" va yana {rest} do‘stingiz"),
+            Lang::Ru => format!(" и ещё {rest}"),
+            Lang::En => format!(" and {rest} more"),
+        };
+    }
+    match (lang, one) {
+        (Lang::Uz, true) => (format!("👋 {who} havolangiz bilan kirdi, lekin hali o‘ynamadi.\n\nStolga chaqiring: birinchi o‘yinidan keyin ikkalangizga {coins} tangadan!"), "🃏 Stolga chaqirish"),
+        (Lang::Uz, false) => (format!("👋 {who} havolangiz bilan kirdi, lekin hali o‘ynamadi.\n\nStolga chaqiring: har birining birinchi o‘yinidan keyin sizga ham, unga ham {coins} tangadan!"), "🃏 Stolga chaqirish"),
+        (Lang::Ru, true) => (format!("👋 По вашей ссылке: {who}. Но первой партии ещё не было.\n\nПозовите за стол: после неё вам обоим по {coins} монет!"), "🃏 Позвать за стол"),
+        (Lang::Ru, false) => (format!("👋 По вашей ссылке: {who}. Но первой партии у них ещё не было.\n\nПозовите за стол: за первую партию каждого и вам, и другу по {coins} монет!"), "🃏 Позвать за стол"),
+        (Lang::En, true) => (format!("👋 {who} joined with your link but hasn’t played yet.\n\nCall them to a table: after their first game you both get {coins} coins!"), "🃏 Call to a table"),
+        (Lang::En, false) => (format!("👋 {who} joined with your link but haven’t played yet.\n\nCall them to a table: for each friend’s first game you both get {coins} coins!"), "🃏 Call to a table"),
+    }
 }
 
 /// Xabarda faqat rost gap aytiladi: shu odam uchun hozir nimalar bor.
@@ -517,6 +595,11 @@ pub(crate) struct MemLetter {
 }
 
 impl MemLetter {
+    /// Xabar olmayman degan, botni to'xtatgan (va shundan beri kirmagan) yoki hozirgina xabar olgan.
+    pub(crate) fn silent(&self, seen: i64, now: i64) -> bool {
+        self.off || self.at.is_some_and(|at| now - at < QUIET || self.n >= BLOCKED && seen <= at)
+    }
+
     fn due(&self, seen: i64, now: i64) -> bool {
         let away = now - seen;
         let gap = match self.at {

@@ -411,11 +411,13 @@ pub enum ServerMsg {
         #[serde(flatten)]
         view: Box<FriendsView>,
     },
-    /// Taklif qilingan o'yinchiga: yana bir o'yin sanaldi. `balance` bo'lsa mukofot berildi.
+    /// Taklif qilingan o'yinchiga: yana bir o'yin sanaldi. `balance` bo'lsa `reward` tanga hozir berildi,
+    /// `left`: yana qancha qoldi (0 — shart bajarildi).
     RefProgress {
         games: i32,
         goal: i32,
         reward: i64,
+        left: i64,
         #[serde(skip_serializing_if = "Option::is_none")]
         balance: Option<i64>,
     },
@@ -424,6 +426,13 @@ pub enum ServerMsg {
         who: Person,
         goal: i32,
         reward: i64,
+        first: i64,
+    },
+    /// Taklif qilganga: do'st birinchi o'yinini o'ynadi, mukofotning birinchi qismi berildi.
+    FriendFirst {
+        who: Person,
+        reward: i64,
+        balance: i64,
     },
     /// Taklif qilganga: do'st shartni bajardi, mukofot berildi.
     FriendReward {
@@ -527,6 +536,9 @@ pub enum ServerMsg {
     /// Keyin `not_member` xatosi keladi.
     /// `entry`: o'yin bosilmasdan so'raldi (kirishda, davriy tekshiruvda, `CheckJoin` javobida), xato kelmaydi.
     MustJoin {
+        /// Avval botda START bosish kerak.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        start: bool,
         channels: Vec<Task>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         entry: bool,
@@ -678,6 +690,9 @@ pub enum ServerMsg {
         place: usize,
         total: i64,
         counted: bool,
+        /// Oldingi viloyatdan o'tish uchun kerak ochko (birinchi o'rinda yo'q).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ahead: Option<i64>,
     },
     /// Jang tugadi, viloyatim yutdi.
     BattlePrize {
@@ -984,6 +999,6 @@ mod tests {
 
 impl ServerMsg {
     pub fn must_join(m: crate::gate::Missing, entry: bool) -> ServerMsg {
-        ServerMsg::MustJoin { channels: m.channels, entry, unseen: m.unseen }
+        ServerMsg::MustJoin { start: m.start, channels: m.channels, entry, unseen: m.unseen }
     }
 }

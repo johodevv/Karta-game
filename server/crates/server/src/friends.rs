@@ -4,9 +4,10 @@
 //! - Taklif: `ref_<raqam>` havolasi (yoki stol taklifidagi `join_KOD_<raqam>`).
 //!   Faqat hali bironta o'yin o'ynamagan odam taklif qilingan hisoblanadi, bir marta.
 //!   Ikki yangi o'yinchi bir-birini «taklif» qilib ikki marta mukofot ololmaydi.
-//! - Mukofot havola bosilganda emas, do'st `REF_GOAL` ta o'yinni oxirigacha
-//!   o'ynagandan keyin ikkalasiga beriladi (`friend` yozuvi). Kalitlar bir
-//!   martalik: `ref:<do'st>`, `refnew:<do'st>`, `refstep:<taklif qilgan>:<n>`.
+//! - Mukofot havola bosilganda emas, o'ynagandan keyin ikkalasiga beriladi (`friend` yozuvi):
+//!   birinchi o'yindan keyin `REF_FIRST`, `REF_GOAL` ta o'yindan keyin qolgani. Kalitlar bir
+//!   martalik: `ref1:<do'st>`, `ref1new:<do'st>`, `ref:<do'st>`, `refnew:<do'st>`,
+//!   `refstep:<taklif qilgan>:<n>`.
 //! - Do'stlik taklifdan va yopiq stolda birga o'ynashdan paydo bo'ladi.
 //!
 //! Tanga pulga almashtirilmaydi. Miqdorlar sinov uchun, egasi bilan kelishiladi.
@@ -21,8 +22,10 @@ use crate::progress::level_of;
 
 /// Taklif qilingan do'st shuncha o'yinni oxirigacha o'ynasa mukofot beriladi.
 pub const REF_GOAL: i32 = 3;
-/// Har bir do'st uchun ikkala tomonga.
+/// Har bir do'st uchun ikkala tomonga, hammasi.
 pub const REF_REWARD: i64 = 3_000;
+/// Shundan birinchi o'yindan keyin beriladigani.
+pub const REF_FIRST: i64 = 1_000;
 
 /// Bosqich mukofoti: `n` ta do'st o'ynagach qo'shimcha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -53,6 +56,8 @@ pub fn gold_dots(count: i64) -> String {
     format!("{}{} {n}/{GOLD_EVERY}", "🟡".repeat(n as usize), "⚪".repeat((GOLD_EVERY - n) as usize))
 }
 
+/// Bundan eski takliflar eslatilmaydi.
+const IDLE_REF_MAX: i64 = 7 * DAY as i64;
 /// Do'stlar ro'yxatida ko'rsatiladigan eng ko'p odam.
 const MAX_FRIENDS: i64 = 50;
 /// Takliflar reytingi: oxirgi necha kun va nechta odam.
@@ -147,7 +152,9 @@ pub struct RefProgress {
     pub from: Person,
     pub games: i32,
     pub goal: i32,
+    /// Hali olinmagan tanga va shundan keyingi o'yindan so'ng beriladigani (olingan bo'lsa 0).
     pub reward: i64,
+    pub first: i64,
 }
 
 /// Do'stlar reytingidagi qator. O'zim ham shu ro'yxatda (`me`).
@@ -197,12 +204,15 @@ pub struct PendingRef {
     #[serde(flatten)]
     pub who: Person,
     pub games: i32,
+    /// Hali berilmagan mukofot.
+    pub left: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FriendsView {
     pub goal: i32,
     pub reward: i64,
+    pub first: i64,
     pub steps: Vec<RefStep>,
     /// Oltin a'zolik: har nechta do'stga va necha kun.
     pub gold_every: i64,
@@ -234,12 +244,16 @@ pub struct GameStats {
 pub struct RefGame {
     pub inviter: i64,
     pub games: i32,
+    /// Birinchi qism hozir berildi: do'st va taklif qilganning yangi balanslari.
+    pub first: Option<(i64, i64)>,
     /// Shart bajarildi: mukofotlar berildi.
     pub paid: Option<RefPaid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefPaid {
+    /// Hozir har biriga berilgan tanga (bosqichlarsiz).
+    pub coins: i64,
     pub invitee_balance: i64,
     pub inviter_balance: i64,
     /// Taklif qilganning o'ynagan do'stlari soni.
@@ -270,8 +284,24 @@ pub struct PlayerCard {
 pub(crate) struct MemRef {
     inviter: i64,
     games: i32,
+    first: bool,
     paid: bool,
     paid_at: i64,
+    at: i64,
+    nudged: Option<i64>,
+}
+
+/// Mukofotning hali berilmagan qismi.
+fn left(first: bool) -> i64 {
+    REF_REWARD - if first { REF_FIRST } else { 0 }
+}
+
+/// Havola bilan kirib, hali o'ynamagan do'stlar: taklif qilganga bitta eslatma.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdleRefs {
+    pub inviter: i64,
+    pub lang: Option<String>,
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -393,7 +423,10 @@ impl Bank {
                 if played || back || m.friends.refs.contains_key(&invitee) {
                     return Ok(false);
                 }
-                m.friends.refs.insert(invitee, MemRef { inviter, games: 0, paid: false, paid_at: 0 });
+                m.friends.refs.insert(
+                    invitee,
+                    MemRef { inviter, games: 0, first: false, paid: false, paid_at: 0, at, nudged: None },
+                );
                 Ok(true)
             }
             Store::Pg(pool) => {
@@ -445,39 +478,58 @@ impl Bank {
 
     /// Mukofoti hali berilmagan taklif (men — taklif qilingan odam).
     pub async fn my_ref(&self, invitee: i64) -> Result<Option<RefProgress>, BankError> {
-        let row: Option<(i64, i32)> = match &self.store {
+        let row: Option<(i64, i32, bool)> = match &self.store {
             Store::Memory(m) => {
                 let m = m.lock().expect("qulf");
-                m.friends.refs.get(&invitee).filter(|r| !r.paid).map(|r| (r.inviter, r.games))
+                m.friends.refs.get(&invitee).filter(|r| !r.paid).map(|r| (r.inviter, r.games, r.first))
             }
             Store::Pg(pool) => {
-                sqlx::query_as("select inviter, games from referrals where invitee = $1 and rewarded_at is null")
-                    .bind(invitee)
-                    .fetch_optional(pool)
-                    .await?
+                sqlx::query_as(
+                    "select inviter, games, first_at is not null from referrals
+                     where invitee = $1 and rewarded_at is null",
+                )
+                .bind(invitee)
+                .fetch_optional(pool)
+                .await?
             }
         };
-        let Some((inviter, games)) = row else { return Ok(None) };
-        Ok(self.person(inviter).await?.map(|from| RefProgress { from, games, goal: REF_GOAL, reward: REF_REWARD }))
+        let Some((inviter, games, first)) = row else { return Ok(None) };
+        Ok(self.person(inviter).await?.map(|from| RefProgress {
+            from,
+            games,
+            goal: REF_GOAL,
+            reward: left(first),
+            first: if first { 0 } else { REF_FIRST },
+        }))
     }
 
-    /// Taklif qilingan do'st bitta o'yinni oxirigacha o'ynadi. Shart bajarilsa ikkala tomonga
-    /// mukofot va taklif qilganga bosqich mukofotlari beriladi.
+    /// Taklif qilingan do'st bitta o'yinni oxirigacha o'ynadi. Birinchisidan keyin ikkala tomonga
+    /// `REF_FIRST`, shart bajarilsa qolgani va taklif qilganga bosqich mukofotlari beriladi.
+    /// Bosqichli mukofotdan oldin 1–2 o'yin o'ynab qo'yganlar birinchi qismni keyingi o'yinda oladi.
     pub async fn ref_game(&self, invitee: i64) -> Result<Option<RefGame>, BankError> {
         let (give, take) = (format!("ref:{invitee}"), format!("refnew:{invitee}"));
+        let (give1, take1) = (format!("ref1:{invitee}"), format!("ref1new:{invitee}"));
         match &self.store {
             Store::Memory(m) => {
                 let mut m = m.lock().expect("qulf");
                 let Some(r) = m.friends.refs.get_mut(&invitee).filter(|r| !r.paid) else { return Ok(None) };
                 r.games += 1;
                 let (inviter, games) = (r.inviter, r.games);
+                let had = std::mem::replace(&mut r.first, true);
                 if games < REF_GOAL {
-                    return Ok(Some(RefGame { inviter, games, paid: None }));
+                    if had {
+                        return Ok(Some(RefGame { inviter, games, first: None, paid: None }));
+                    }
+                    m.credit(&take1, "friend", Some(invitee), REF_FIRST, None)?;
+                    m.credit(&give1, "friend", Some(inviter), REF_FIRST, None)?;
+                    let first = Some((m.balances_of(invitee), m.balances_of(inviter)));
+                    return Ok(Some(RefGame { inviter, games, first, paid: None }));
                 }
                 r.paid = true;
                 r.paid_at = unix_now();
-                m.credit(&take, "friend", Some(invitee), REF_REWARD, None)?;
-                m.credit(&give, "friend", Some(inviter), REF_REWARD, None)?;
+                let coins = left(had);
+                m.credit(&take, "friend", Some(invitee), coins, None)?;
+                m.credit(&give, "friend", Some(inviter), coins, None)?;
                 let count = m.friends.refs.values().filter(|r| r.inviter == inviter && r.paid).count() as i64;
                 let mut steps = Vec::new();
                 for s in REF_STEPS.iter().filter(|s| s.n <= count) {
@@ -494,27 +546,28 @@ impl Bank {
                     p.gold_until = p.gold_until.max(unix_now()) + i64::from(GOLD_DAYS) * 86_400;
                 }
                 let paid = RefPaid {
+                    coins,
                     invitee_balance: m.balances_of(invitee),
                     inviter_balance: m.balances_of(inviter),
                     count,
                     steps,
                     gold,
                 };
-                Ok(Some(RefGame { inviter, games, paid: Some(paid) }))
+                Ok(Some(RefGame { inviter, games, first: None, paid: Some(paid) }))
             }
             Store::Pg(pool) => {
                 let mut tx = pool.begin().await?;
-                let row: Option<(i64, i32)> = sqlx::query_as(
+                let row: Option<(i64, i32, bool)> = sqlx::query_as(
                     "update referrals set games = games + 1 where invitee = $1 and rewarded_at is null
-                     returning inviter, games",
+                     returning inviter, games, first_at is not null",
                 )
                 .bind(invitee)
                 .fetch_optional(&mut *tx)
                 .await?;
-                let Some((inviter, games)) = row else { return Ok(None) };
-                if games < REF_GOAL {
+                let Some((inviter, games, had)) = row else { return Ok(None) };
+                if games < REF_GOAL && had {
                     tx.commit().await?;
-                    return Ok(Some(RefGame { inviter, games, paid: None }));
+                    return Ok(Some(RefGame { inviter, games, first: None, paid: None }));
                 }
                 // Ikki do'st bir vaqtda shartni bajarsa bosqich hisobi adashmasin: hamyonlar navbat bilan.
                 let mut ids = [invitee, inviter];
@@ -523,12 +576,26 @@ impl Bank {
                     .bind(&ids[..])
                     .execute(&mut *tx)
                     .await?;
+                let balance = "select balance from wallets where player_id = $1";
+                sqlx::query("update referrals set first_at = coalesce(first_at, now()) where invitee = $1")
+                    .bind(invitee)
+                    .execute(&mut *tx)
+                    .await?;
+                if games < REF_GOAL {
+                    pg_credit(&mut tx, &take1, "friend", Some(invitee), REF_FIRST, None).await?;
+                    pg_credit(&mut tx, &give1, "friend", Some(inviter), REF_FIRST, None).await?;
+                    let new = sqlx::query_scalar(balance).bind(invitee).fetch_one(&mut *tx).await?;
+                    let old = sqlx::query_scalar(balance).bind(inviter).fetch_one(&mut *tx).await?;
+                    tx.commit().await?;
+                    return Ok(Some(RefGame { inviter, games, first: Some((new, old)), paid: None }));
+                }
                 sqlx::query("update referrals set rewarded_at = now() where invitee = $1")
                     .bind(invitee)
                     .execute(&mut *tx)
                     .await?;
-                pg_credit(&mut tx, &take, "friend", Some(invitee), REF_REWARD, None).await?;
-                pg_credit(&mut tx, &give, "friend", Some(inviter), REF_REWARD, None).await?;
+                let coins = left(had);
+                pg_credit(&mut tx, &take, "friend", Some(invitee), coins, None).await?;
+                pg_credit(&mut tx, &give, "friend", Some(inviter), coins, None).await?;
                 let count: i64 =
                     sqlx::query_scalar("select count(*) from referrals where inviter = $1 and rewarded_at is not null")
                         .bind(inviter)
@@ -558,14 +625,94 @@ impl Bank {
                     .execute(&mut *tx)
                     .await?;
                 }
-                let balance = "select balance from wallets where player_id = $1";
                 let invitee_balance = sqlx::query_scalar(balance).bind(invitee).fetch_one(&mut *tx).await?;
                 let inviter_balance = sqlx::query_scalar(balance).bind(inviter).fetch_one(&mut *tx).await?;
                 tx.commit().await?;
-                let paid = RefPaid { invitee_balance, inviter_balance, count, steps, gold };
-                Ok(Some(RefGame { inviter, games, paid: Some(paid) }))
+                let paid = RefPaid { coins, invitee_balance, inviter_balance, count, steps, gold };
+                Ok(Some(RefGame { inviter, games, first: None, paid: Some(paid) }))
             }
         }
+    }
+
+    /// Havola bilan kirganiga `wait` soniya bo'lgan, lekin hali o'ynamagan do'stlar. Har bir do'st bir marta
+    /// qaytadi (darhol belgilanadi), bitta taklif qilganga esa `gap` soniyada ko'pi bilan bitta eslatma.
+    /// `busy`: hozir ilovada turganlar, ularga keyinroq. «Menga yozmang» degan va botni to'xtatganlar o'tkaziladi.
+    pub async fn claim_idle_refs(&self, wait: i64, gap: i64, busy: &[i64]) -> Result<Vec<IdleRefs>, BankError> {
+        let rows: Vec<(i64, Option<String>, String)> = match &self.store {
+            Store::Memory(m) => {
+                let mut m = m.lock().expect("qulf");
+                let now = unix_now();
+                let told: HashSet<i64> = (m.friends.refs.values())
+                    .filter(|r| r.nudged.is_some_and(|t| t > now - gap))
+                    .map(|r| r.inviter)
+                    .collect();
+                let mut due: Vec<(i64, i64)> = (m.friends.refs.iter())
+                    .filter(|(id, r)| {
+                        r.nudged.is_none()
+                            && r.games == 0
+                            && !r.paid
+                            && m.friends.games(**id) == 0
+                            && r.at <= now - wait
+                            && r.at > now - IDLE_REF_MAX
+                            && !busy.contains(&r.inviter)
+                            && !told.contains(&r.inviter)
+                            && !m
+                                .letters
+                                .get(&r.inviter)
+                                .is_some_and(|l| l.silent(m.players.get(&r.inviter).map_or(0, |p| p.seen), now))
+                    })
+                    .map(|(id, r)| (r.inviter, *id))
+                    .collect();
+                due.sort_unstable();
+                for (_, id) in &due {
+                    if let Some(r) = m.friends.refs.get_mut(id) {
+                        r.nudged = Some(now);
+                    }
+                }
+                due.iter()
+                    .filter_map(|(a, b)| Some((*a, m.players.get(a)?.lang.clone(), m.players.get(b)?.name.clone())))
+                    .collect()
+            }
+            Store::Pg(pool) => {
+                sqlx::query_as(
+                    "with due as (
+                        select r.invitee from referrals r
+                          join players i on i.id = r.inviter
+                          join players p on p.id = r.invitee
+                         where r.nudged_at is null and r.games = 0 and r.rewarded_at is null and p.games = 0
+                           and r.created_at <= now() - make_interval(secs => $1)
+                           and r.created_at > now() - make_interval(secs => $2)
+                           and i.ai_letters
+                           and (i.ai_letter_at is null or i.ai_letter_at < now() - make_interval(secs => $6)
+                                and not (i.ai_letter_n >= $3 and i.last_seen <= i.ai_letter_at))
+                           and not (r.inviter = any($4))
+                           and not exists (select 1 from referrals o
+                                where o.inviter = r.inviter and o.nudged_at > now() - make_interval(secs => $5))),
+                     done as (
+                        update referrals r set nudged_at = now() from due
+                         where r.invitee = due.invitee and r.nudged_at is null returning r.invitee, r.inviter)
+                     select d.inviter, i.lang, p.name from done d
+                       join players i on i.id = d.inviter join players p on p.id = d.invitee
+                      order by d.inviter, d.invitee",
+                )
+                .bind(wait as f64)
+                .bind(IDLE_REF_MAX as f64)
+                .bind(crate::inviter::BLOCKED)
+                .bind(busy)
+                .bind(gap as f64)
+                .bind(crate::inviter::QUIET as f64)
+                .fetch_all(pool)
+                .await?
+            }
+        };
+        let mut out: Vec<IdleRefs> = Vec::new();
+        for (inviter, lang, name) in rows {
+            match out.last_mut() {
+                Some(l) if l.inviter == inviter => l.names.push(name),
+                _ => out.push(IdleRefs { inviter, lang, names: vec![name] }),
+            }
+        }
+        Ok(out)
     }
 
     /// Tugagan o'yin: umumiy hisob, ketma-ket g'alaba va haftalik ochko.
@@ -706,7 +853,7 @@ impl Bank {
                     .filter_map(|(id, r)| {
                         let p = m.players.get(id)?;
                         let who = Person { id: *id, name: p.name.clone(), photo: p.photo.clone() };
-                        Some(PendingRef { who, games: r.games })
+                        Some(PendingRef { who, games: r.games, left: left(r.first) })
                     })
                     .collect();
                 pending.sort_by_key(|p| (-p.games, p.who.id));
@@ -731,8 +878,9 @@ impl Bank {
                 .bind(MAX_FRIENDS)
                 .fetch_all(pool)
                 .await?;
-                let wait: Vec<(i64, String, Option<String>, i32)> = sqlx::query_as(
-                    "select p.id, p.name, p.photo, r.games from referrals r join players p on p.id = r.invitee
+                let wait: Vec<(i64, String, Option<String>, i32, bool)> = sqlx::query_as(
+                    "select p.id, p.name, p.photo, r.games, r.first_at is not null
+                       from referrals r join players p on p.id = r.invitee
                      where r.inviter = $1 and r.rewarded_at is null order by r.games desc, r.created_at desc limit 10",
                 )
                 .bind(me)
@@ -740,7 +888,11 @@ impl Bank {
                 .await?;
                 let pending = wait
                     .into_iter()
-                    .map(|(id, name, photo, games)| PendingRef { who: Person { id, name, photo }, games })
+                    .map(|(id, name, photo, games, first)| PendingRef {
+                        who: Person { id, name, photo },
+                        games,
+                        left: left(first),
+                    })
                     .collect();
                 let invited: i64 =
                     sqlx::query_scalar("select count(*) from referrals where inviter = $1 and rewarded_at is not null")
@@ -768,6 +920,7 @@ impl Bank {
         Ok(FriendsView {
             goal: REF_GOAL,
             reward: REF_REWARD,
+            first: REF_FIRST,
             steps: REF_STEPS.to_vec(),
             gold_every: GOLD_EVERY,
             gold_days: GOLD_DAYS,
