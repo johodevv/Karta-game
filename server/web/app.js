@@ -610,6 +610,7 @@
     (q || [{ type: "open_tables" }, { type: "friends" }].concat(S.battle ? [{ type: "battle" }] : [])).forEach(send);
   }
   function go(screen) {
+    if (YANDEX && screen === "battle") screen = "home";
     S.modal = null;
     // Jang ketyapti, viloyat esa tanlanmagan: xarita emas, avval sodda tanlash oynasi chiqadi.
     if (screen === "battle" && btLive() && !S.battle.me) {
@@ -831,11 +832,13 @@
       }
       case "battle": onBattle(m.battle); break;
       case "battle_win":
+        if (YANDEX) break;
         S.after.battle = m;
         if (m.region && S.battle && S.battle.me) S.battle.me.wins = m.wins;
         render();
         break;
       case "battle_prize":
+        if (YANDEX) break;
         setBalance(m.balance);
         sfx("win");
         haptic("success");
@@ -1848,7 +1851,7 @@
         <div class="end">${balChip()}<button class="rbtn" data-act="settings" aria-label="${esc(t("settings"))}">${ART.icon("settings")}</button></div>
       </div>
       <div class="home-mid"><div class="hero">
-        <div class="brand-row">${S.battle ? battleBox() : S.ref && !side ? refBox() : `<div class="brand">${ART.logo(LOGO)}</div>`}<div class="gamesw" role="group">${sw("bura")}${sw("durak")}</div></div>
+        <div class="brand-row">${!YANDEX && S.battle ? battleBox() : S.ref && !side ? refBox() : `<div class="brand">${ART.logo(LOGO)}</div>`}<div class="gamesw" role="group">${sw("bura")}${sw("durak")}</div></div>
         <div class="modes">
           <button class="mode m-bot shine" data-act="play-bot"><span class="fan">${fan}</span><b>${esc(t("m_bot"))}</b><small>${esc(t("m_free"))}</small>${tune("bot", `${ART.icon("user")}${seats}`)}</button>
           <button class="mode m-net" data-act="open-list">${hosts}<b>${esc(t("online"))}</b><small>${open.length ? `<i class="live"></i>${esc(t("m_open", { n: open.length }))}` : S.online >= 5 ? `<i class="live"></i>${esc(t("m_people", { n: fmt(S.online) }))}` : esc(t("m_net"))}</small></button>
@@ -1927,7 +1930,7 @@
     const n = rg(id), long = /^(\S{7})(\S{6,})$/.exec(n), parts = long ? [long[1] + "-", long[2]] : n.split(" ");
     return `<i style="--em:${emOf(n)};--ep:${Math.max(...parts.map(emOf))}">${long ? `${esc(long[1])}&shy;${esc(long[2])}` : esc(n)}</i>`;
   };
-  const btLive = () => !!S.battle && !S.battle.finished;
+  const btLive = () => !YANDEX && !!S.battle && !S.battle.finished;
   // Viloyatning o'rni; ochkosi bo'lmasa 0.
   const btPlace = (id) => { const i = S.battle.regions.findIndex((x) => x.id === id); return i >= 0 && S.battle.regions[i].wins ? i + 1 : 0; };
   function btLeft() {
@@ -1935,6 +1938,7 @@
     return s > 86400 ? t("days_n", { n: Math.ceil(s / 86400) }) : span(s);
   }
   function onBattle(b) {
+    if (YANDEX) { S.battle = null; return; }
     if (b && b.finished && !b.winner) b = null; // hech kim ochko olmagan jangning natijasi ham yo'q
     if (b) b.at = Date.now();
     S.battle = b;

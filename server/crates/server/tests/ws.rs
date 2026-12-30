@@ -2200,6 +2200,13 @@ async fn yandex_wait_is_separate() {
     let named = recv_until(&mut guest, "name saved", |v| v["type"] == "yandex_profile").await;
     assert_eq!(named["name"], "Maf Player");
     assert_eq!(bank.yandex_name(-1_000_000_000_123).await.unwrap().as_deref(), Some("Maf Player"));
+    send(&mut guest, json!({"type":"battle"})).await;
+    assert!(recv_until(&mut guest, "Yandex has no regions battle", |v| v["type"] == "battle").await["battle"].is_null());
+    send(&mut guest, json!({"type":"battle_join","region":"xorazm"})).await;
+    assert_eq!(
+        recv_until(&mut guest, "Yandex battle join denied", |v| v["type"] == "error").await["code"],
+        "forbidden"
+    );
     send(&mut user, json!({"type":"yandex_set_name","name":"Telegram"})).await;
     assert_eq!(recv_until(&mut user, "telegram denied", |v| v["type"] == "error").await["code"], "forbidden");
     send(&mut guest, json!({"type":"create_yandex_table","game":"durak","players":2,"mode":"public","stake":100}))

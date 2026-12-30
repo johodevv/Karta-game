@@ -709,6 +709,9 @@ impl Battles {
 
     /// Jang ekrani. Jang yo'q (yoki natijasi eskirgan) bo'lsa `None`.
     pub async fn view(&self, player: i64) -> Result<Option<BattleView>, BankError> {
+        if crate::auth::is_yandex(player) {
+            return Ok(None);
+        }
         let now = unix_now();
         let Some(b) = self.latest().await? else { return Ok(None) };
         if b.closed_at.is_some_and(|at| now - at > SHOW_AFTER) {
@@ -771,6 +774,9 @@ impl Battles {
     }
 
     pub async fn join(&self, player: i64, region: &str) -> Result<(), ApiError> {
+        if crate::auth::is_yandex(player) {
+            return Err(ApiError::new(ErrorCode::Forbidden, "Battle of regions is available only in Telegram"));
+        }
         let r = find_region(region).ok_or_else(|| ApiError::new(ErrorCode::BadRequest, "bunday viloyat yo'q"))?;
         let b = self.latest().await?.ok_or_else(not_running)?;
         self.bank.battle_join(b.id, player, r.id, unix_now()).await?.ok_or_else(not_running)?;
@@ -780,7 +786,7 @@ impl Battles {
     /// Odamlar o'rtasidagi o'yin tugadi (`outcome`: o'yinchi va yutganmi).
     /// `ai_lost`: yutqazganlar orasida AI bor.
     pub async fn game_over(&self, outcome: &[(i64, bool)], ai_lost: bool) {
-        let winners: Vec<i64> = outcome.iter().filter(|o| o.1).map(|o| o.0).collect();
+        let winners: Vec<i64> = outcome.iter().filter(|o| o.1 && !crate::auth::is_yandex(o.0)).map(|o| o.0).collect();
         // Hech kim yutqazmagan bo'lsa (durang) ochko yo'q.
         let lost = ai_lost || outcome.iter().any(|o| !o.1);
         if winners.is_empty() || !lost {
@@ -989,6 +995,24 @@ pub fn battle_text(lang: Lang, view: Option<&BattleView>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn yandex_cannot_view_join_or_score_telegram_battles() {
+        let bank = Bank::memory();
+        let battles = Battles::new(bank.clone(), Arc::new(Hub::default()), None);
+        let guest = -1_000_000_000_123;
+        battles.start(1, 15, 0, 0).await.unwrap();
+        battles.join(1, "xorazm").await.unwrap();
+        let b = bank.battle_latest().await.unwrap().unwrap();
+        assert!(battles.view(guest).await.unwrap().is_none());
+        assert_eq!(battles.join(guest, "buxoro").await.unwrap_err().code, ErrorCode::Forbidden);
+        // Even an existing membership cannot earn Yandex battle points.
+        bank.battle_join(b.id, guest, "buxoro", unix_now()).await.unwrap();
+        battles.game_over(&[(1, true), (guest, true), (2, false)], false).await;
+        assert_eq!(bank.battle_me(b.id, 1).await.unwrap().unwrap().wins, 1);
+        assert_eq!(bank.battle_me(b.id, guest).await.unwrap().unwrap().wins, 0);
+        assert!(battles.view(1).await.unwrap().is_some());
+    }
 
     #[test]
     fn fourteen_different_regions() {
