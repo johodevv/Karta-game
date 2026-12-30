@@ -46,6 +46,7 @@ pub struct Registry {
     timing: Timing,
     /// AI bo'sh stolga shuncha millisekunddan keyin kiradi (0: kirmaydi). Admin paneldan o'zgaradi.
     ai_wait: AtomicU64,
+    yandex_ai_wait: AtomicU64,
     /// Hech kim stol ochmagan bo'lsa AI o'zi ochib turadi. Admin paneldan o'zgaradi.
     ai_rooms: AtomicBool,
     /// AI o'z stoliga odamlarni chaqiradi: ilovadagilarga taklif, uzoqdagilarga bot xabari.
@@ -82,6 +83,7 @@ impl Registry {
         Arc::new(Registry {
             tables: Mutex::new(HashMap::new()),
             timing,
+            yandex_ai_wait: AtomicU64::new(30_000),
             ai_wait: AtomicU64::new(timing.ai_wait.as_millis() as u64),
             ai_rooms: AtomicBool::new(true),
             ai_calls: AtomicBool::new(true),
@@ -115,12 +117,30 @@ impl Registry {
         settings: TableSettings,
         host: &PlayerInfo,
     ) -> Result<(String, mpsc::Sender<TableCmd>), ApiError> {
+        self.create_for_platform(settings, host, false)
+    }
+
+    pub fn create_for_platform(
+        self: &Arc<Self>,
+        settings: TableSettings,
+        host: &PlayerInfo,
+        yandex: bool,
+    ) -> Result<(String, mpsc::Sender<TableCmd>), ApiError> {
         let mut tables = self.tables.lock().expect("qulf");
         if tables.len() >= self.max_tables {
             return Err(ApiError::new(ErrorCode::Unavailable, "server band, birozdan keyin urinib ko'ring"));
         }
         let code = Self::fresh_code(&tables);
-        let state = TableState::new(code.clone(), settings, host, self.timing(), None)?;
+        let mut state = TableState::new(
+            code.clone(),
+            settings,
+            host,
+            Timing { ai_wait: self.ai_comes_for(yandex), ..self.timing },
+            None,
+        )?;
+        if yandex {
+            state.mark_yandex();
+        }
         Ok((code, self.open(&mut tables, state, false, None)))
     }
 
@@ -189,6 +209,20 @@ impl Registry {
         };
         let posts = &self.social.group_tables;
         futures_util::future::join_all(list.iter().map(|(link, s)| posts.give_up(link, s))).await;
+    }
+
+    pub fn set_yandex_ai_wait(&self, wait: Duration) {
+        self.yandex_ai_wait.store(wait.as_millis() as u64, Ordering::Relaxed);
+    }
+    pub fn ai_comes_for(&self, yandex: bool) -> Duration {
+        if !yandex {
+            return self.ai_comes();
+        }
+        if self.ai_named.load(Ordering::Relaxed) {
+            Duration::from_millis(self.yandex_ai_wait.load(Ordering::Relaxed))
+        } else {
+            Duration::ZERO
+        }
     }
 
     pub fn ai_wait(&self) -> Duration {
@@ -420,6 +454,7 @@ impl Registry {
         loop {
             match self.bank.ai_settings().await {
                 Ok(s) => {
+                    self.set_yandex_ai_wait(Duration::from_secs(s.yandex_wait));
                     if let Some(wait) = s.wait {
                         self.set_ai_wait(Duration::from_secs(wait));
                     }
@@ -433,7 +468,9 @@ impl Registry {
                     }
                     match self.faces_changed().await {
                         Ok(()) => return,
-                        Err(e) => tracing::warn!(error = ?e, "AI nomlari o'qilmadi, qayta urinaman"),
+                        Err(e) => {
+                            tracing::warn!(error = ?e, "AI nomlari o'qilmadi, qayta urinaman")
+                        }
                     }
                 }
                 Err(e) => tracing::warn!(error = ?e, "AI sozlamasi o'qilmadi, qayta urinaman"),

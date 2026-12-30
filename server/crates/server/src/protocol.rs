@@ -96,6 +96,13 @@ pub enum ClientMsg {
         #[serde(default)]
         lang: Option<String>,
     },
+    YandexSetName {
+        name: String,
+    },
+    CreateYandexTable {
+        #[serde(flatten)]
+        settings: TableSettings,
+    },
     CreateTable {
         #[serde(flatten)]
         settings: TableSettings,
@@ -218,6 +225,9 @@ pub enum ClientMsg {
         query: String,
     },
     /// Faqat ega: AI bo'sh stolga necha soniyadan keyin kirsin (0: kirmasin).
+    AdminAiYandexWait {
+        seconds: u64,
+    },
     AdminAiWait {
         seconds: u64,
     },
@@ -383,6 +393,12 @@ pub enum ClientMsg {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMsg {
+    YandexProfile {
+        name: Option<String>,
+    },
+    YandexSession {
+        token: String,
+    },
     Welcome {
         player: PlayerInfo,
         /// Havoladan kelgan taklif kodi (`startapp=join_KOD`).
@@ -558,6 +574,7 @@ pub enum ServerMsg {
         channels: Vec<Channel>,
         /// AI bo'sh stolga necha soniyadan keyin kiradi (0: kirmaydi).
         ai_wait_s: u64,
+        ai_yandex_wait_s: u64,
         /// Ilovada shuncha soniya o'ynamay turgan odamni AI chaqiradi.
         ai_idle_s: u64,
         ai_power: Power,

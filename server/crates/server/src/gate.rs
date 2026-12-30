@@ -96,7 +96,7 @@ impl Gate {
 /// O'yinchi hali qo'shilmagan majburiy kanal va guruhlar. Telegram javob bermasa (bot kanalda admin emas
 /// va h.k.) o'yinchi to'xtatilmaydi, bir daqiqadan keyin yana so'raladi.
 pub async fn missing(app: &AppState, pid: i64) -> Result<Missing, BankError> {
-    if app.telegram.is_none() || app.owners.contains(&pid) || app.gate.sure(pid) {
+    if crate::auth::is_yandex(pid) || app.telegram.is_none() || app.owners.contains(&pid) || app.gate.sure(pid) {
         return Ok(Missing::default());
     }
     look(app, pid).await
@@ -104,6 +104,9 @@ pub async fn missing(app: &AppState, pid: i64) -> Result<Missing, BankError> {
 
 /// START va kanallar, ikkalasi birdan so'raladi.
 async fn look(app: &AppState, pid: i64) -> Result<Missing, BankError> {
+    if crate::auth::is_yandex(pid) {
+        return Ok(Missing::default());
+    }
     let (out, started) = tokio::join!(ask(app, pid), started(app, pid));
     let mut out = out?;
     if !started {

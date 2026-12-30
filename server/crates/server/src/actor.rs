@@ -322,7 +322,9 @@ impl Actor {
 
     /// Turnir o'yini tugadi: natija turnir xizmatiga.
     async fn report(&mut self, s: &Settlement) {
-        let Some(t) = self.state.tour().cloned() else { return };
+        let Some(t) = self.state.tour().cloned() else {
+            return;
+        };
         self.reported = true;
         let winner = (s.winners.len() == 1).then(|| s.winners[0]);
         let r = MatchReport {
@@ -431,7 +433,7 @@ impl Actor {
 
     /// AI ishlari: bo'sh o'ringa o'tqazish, tikishini muzlatish, do'stonaga aylangan o'yinda tikishni qaytarish.
     async fn ai_chores(&mut self) {
-        self.state.set_ai_wait(self.registry.ai_comes());
+        self.state.set_ai_wait(self.registry.ai_comes_for(self.state.is_yandex()));
         if self.state.take_ai_due() {
             let faces = self.bank.ai_faces().await.unwrap_or_else(|e| {
                 tracing::warn!(error = ?e, "AI ismlari o'qilmadi");
@@ -449,7 +451,9 @@ impl Actor {
                     let chosen = |id: i64| faces.iter().find(|f| f.id == id).and_then(|f| f.power);
                     self.state.set_ai_skill(&list, |id| self.registry.power_of(id, chosen(id)));
                 }
-                Err(e) => tracing::warn!(error = ?e, "o'yinchi kuchi o'qilmadi, AI o'rtacha o'ynaydi"),
+                Err(e) => {
+                    tracing::warn!(error = ?e, "o'yinchi kuchi o'qilmadi, AI o'rtacha o'ynaydi")
+                }
             }
         }
         if self.state.take_ai_hold() && !self.hold_for_ai().await {
@@ -547,7 +551,9 @@ impl Actor {
     }
 
     fn drop_conn(&mut self, id: u64) {
-        let Some(pos) = self.conns.iter().position(|c| c.id == id) else { return };
+        let Some(pos) = self.conns.iter().position(|c| c.id == id) else {
+            return;
+        };
         let conn = self.conns.remove(pos);
         if self.voice.leave(id) {
             self.send_voice();

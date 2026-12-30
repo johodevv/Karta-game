@@ -121,7 +121,11 @@ pub fn authenticate(raw: &str, config: &AuthConfig, now_unix: u64) -> Result<Ses
         if !config.dev_login {
             return Err(AuthError::Disabled);
         }
-        return dev_login(rest);
+        let session = dev_login(rest)?;
+        if is_yandex(session.player.id) {
+            return Err(AuthError::Malformed);
+        }
+        return Ok(session);
     }
     let token = config.bot_token.as_deref().filter(|t| !t.is_empty()).ok_or(AuthError::Disabled)?;
     if raw.is_empty() || raw.len() > MAX_INIT_DATA {
@@ -293,5 +297,52 @@ mod tests {
         for bad in ["http://t.me/a.jpg", "https://x", "javascript:alert(1)", "https://t.me/a')b", "https://t.me/a b"] {
             assert_eq!(photo(bad), None, "{bad}");
         }
+    }
+}
+
+// Reserved identity range; Telegram IDs are verified positive above.
+pub fn is_yandex(id: i64) -> bool {
+    id <= -1_000_000_000_000
+}
+
+pub fn yandex_token(id: i64, secret: &str) -> Result<String, AuthError> {
+    if !is_yandex(id) || secret.len() < 32 {
+        return Err(AuthError::Disabled);
+    }
+    let body = format!("yx1:{id}");
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(secret.as_bytes()).map_err(|_| AuthError::Disabled)?;
+    mac.update(body.as_bytes());
+    Ok(format!("{}:{}", body, hex::encode(mac.finalize().into_bytes())))
+}
+
+pub fn yandex_session(raw: &str, secret: &str) -> Result<Session, AuthError> {
+    if secret.len() < 32 || raw.len() > 150 {
+        return Err(AuthError::Disabled);
+    }
+    let (body, signature) = raw.rsplit_once(':').ok_or(AuthError::Malformed)?;
+    let id: i64 = body
+        .strip_prefix("yx1:")
+        .and_then(|s| s.parse().ok())
+        .filter(|&id| is_yandex(id))
+        .ok_or(AuthError::Malformed)?;
+    let signature = hex::decode(signature).map_err(|_| AuthError::Malformed)?;
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(secret.as_bytes()).map_err(|_| AuthError::Disabled)?;
+    mac.update(body.as_bytes());
+    mac.verify_slice(&signature).map_err(|_| AuthError::BadSignature)?;
+    Ok(Session { player: PlayerInfo::new(id, "Player"), lang: None, username: None, start_param: None })
+}
+
+#[cfg(test)]
+mod yandex_tests {
+    use super::*;
+    #[test]
+    fn signed_identity_cannot_be_changed() {
+        let key = "test-only-secret-at-least-32-characters";
+        let token = yandex_token(-1_000_000_000_001, key).unwrap();
+        assert!(is_yandex(yandex_session(&token, key).unwrap().player.id));
+        assert!(yandex_session(&token.replace("000001", "000002"), key).is_err());
+        assert!(yandex_session(&token, "another-secret-at-least-32-characters").is_err());
+        assert!(yandex_token(123, key).is_err());
+        assert!(!is_yandex(123));
     }
 }

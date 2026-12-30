@@ -1387,3 +1387,37 @@ async fn postgres_ai_letters() {
     bank.set_ai_letters(a, true).await.unwrap();
     assert!(bank.ai_letter_claim(a).await.unwrap(), "qaytib kirgan va yoqqan");
 }
+
+#[tokio::test]
+async fn postgres_yandex_wait_is_persistent_and_separate() {
+    let Some((url, schema)) = common::pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    let bank = Bank::postgres(&url).unwrap();
+    bank.set_ai_wait(45).await.unwrap();
+    bank.set_yandex_ai_wait(90).await.unwrap();
+    let again = Bank::postgres(&url).unwrap();
+    assert_eq!(again.ai_settings().await.unwrap().wait, Some(45));
+    assert_eq!(again.yandex_ai_wait().await.unwrap(), 90);
+    bank.set_yandex_ai_wait(0).await.unwrap();
+    assert_eq!(again.ai_settings().await.unwrap().wait, Some(45));
+    assert_eq!(again.yandex_ai_wait().await.unwrap(), 0);
+    common::drop_schema(&url, &schema).await;
+}
+
+#[tokio::test]
+async fn postgres_yandex_name_persists_without_minting_coins() {
+    let Some((url, schema)) = common::pg_schema().await else { return };
+    Bank::migrate(&url).await.unwrap();
+    let bank = Bank::postgres(&url).unwrap();
+    let mut player = PlayerInfo::new(-1_000_000_000_987, "Player");
+    let before = bank.ensure_player(&player, Some("en"), NOW).await.unwrap().balance;
+    bank.set_yandex_name(player.id, "Жавохир").await.unwrap();
+    let reopened = Bank::postgres(&url).unwrap();
+    player.name = reopened.yandex_name(player.id).await.unwrap().unwrap();
+    assert_eq!(player.name, "Жавохир");
+    assert_eq!(reopened.ensure_player(&player, Some("en"), NOW).await.unwrap().balance, before);
+    bank.set_yandex_name(player.id, "Joho").await.unwrap();
+    assert_eq!(reopened.yandex_name(player.id).await.unwrap().as_deref(), Some("Joho"));
+    assert_eq!(balance(&bank, player.id).await, before);
+    common::drop_schema(&url, &schema).await;
+}

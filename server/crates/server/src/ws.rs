@@ -90,13 +90,31 @@ fn text(msg: &ServerMsg) -> Message {
 
 async fn session(socket: WebSocket, app: Arc<AppState>) {
     let (mut sink, mut stream) = socket.split();
+    let mut issued_token: Option<String> = None;
 
     // 1. Kirish: birinchi xabar `hello` bo'lishi kerak.
     let session = match timeout(HELLO_TIMEOUT, stream.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<ClientMsg>(&t) {
-            Ok(ClientMsg::Hello { init_data, start, lang }) => authenticate(&init_data, &app.auth, now_unix())
-                .map(|s| (Session { lang: lang.filter(|l| ["uz", "ru", "en"].contains(&l.as_str())), ..s }, start))
-                .map_err(|e| e.to_string()),
+            Ok(ClientMsg::Hello { init_data, start, lang }) => {
+                let auth = if init_data == "yandex:new" || init_data.starts_with("yx1:") {
+                    let secret = std::env::var("YANDEX_GUEST_SECRET").unwrap_or_default();
+                    let token = if init_data == "yandex:new" {
+                        use rand::RngExt;
+                        crate::auth::yandex_token(-rand::rng().random_range(1_000_000_000_000i64..i64::MAX), &secret)
+                    } else {
+                        Ok(init_data.clone())
+                    };
+                    token.and_then(|token| {
+                        let session = crate::auth::yandex_session(&token, &secret)?;
+                        issued_token = Some(token);
+                        Ok(session)
+                    })
+                } else {
+                    authenticate(&init_data, &app.auth, now_unix())
+                };
+                auth.map(|s| (Session { lang: lang.filter(|l| ["uz", "ru", "en"].contains(&l.as_str())), ..s }, start))
+                    .map_err(|e| e.to_string())
+            }
             _ => Err("birinchi xabar hello bo'lishi kerak".to_string()),
         },
         _ => Err("kirish ma'lumoti kelmadi".to_string()),
@@ -109,6 +127,27 @@ async fn session(socket: WebSocket, app: Arc<AppState>) {
             return;
         }
     };
+    if let Some(token) = issued_token {
+        if sink.send(text(&ServerMsg::YandexSession { token })).await.is_err() {
+            return;
+        }
+    }
+    if crate::auth::is_yandex(session.player.id) {
+        match app.bank.yandex_name(session.player.id).await {
+            Ok(name) => {
+                if let Some(ref name) = name {
+                    session.player.name = name.clone();
+                }
+                if sink.send(text(&ServerMsg::YandexProfile { name })).await.is_err() {
+                    return;
+                }
+            }
+            Err(_) => {
+                let _ = sink.close().await;
+                return;
+            }
+        }
+    }
     let mut player = session.player.clone();
     tracing::debug!(player = player.id, "ulandi");
 
@@ -302,6 +341,7 @@ async fn admin_panel(app: &AppState, pid: i64, role: Role) -> Result<ServerMsg, 
         admins,
         channels: app.bank.channels().await?,
         ai_wait_s: app.registry.ai_wait().as_secs(),
+        ai_yandex_wait_s: app.bank.yandex_ai_wait().await?,
         ai_idle_s: app.social.inviter.idle().as_secs(),
         ai_power: app.registry.power_of(pid, chosen),
         ai_rooms: app.registry.ai_rooms(),
@@ -413,6 +453,10 @@ async fn handle(
     conn: &Conn,
     joined: &mut HashMap<String, mpsc::Sender<TableCmd>>,
 ) -> Result<(), ApiError> {
+    let yandex_table = crate::auth::is_yandex(session.player.id);
+    if matches!(&msg, ClientMsg::CreateYandexTable { .. }) && !yandex_table {
+        return Err(ApiError::new(ErrorCode::Forbidden, "Yandex session required"));
+    }
     let pid = session.player.id;
     let table = |joined: &HashMap<String, mpsc::Sender<TableCmd>>, code: &str| {
         joined.get(code).cloned().ok_or_else(|| ApiError::new(ErrorCode::NotSeated, "avval stolga kiring"))
@@ -424,6 +468,29 @@ async fn handle(
         crate::tour::normalize_id(raw).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "turnir topilmadi"))
     };
     match msg {
+        ClientMsg::YandexSetName { name } => {
+            if !crate::auth::is_yandex(pid) {
+                return Err(ApiError::new(ErrorCode::Forbidden, "Yandex session required"));
+            }
+            if !joined.is_empty() {
+                return Err(ApiError::new(ErrorCode::BadRequest, "Leave the table before changing your nickname"));
+            }
+            if !name.chars().any(char::is_alphanumeric) || name.trim().chars().count() < 2 || name.chars().count() > 24
+            {
+                return Err(ApiError::new(ErrorCode::BadRequest, "Nickname: 2–24 characters"));
+            }
+            let name = crate::auth::clean_name(&name);
+            if !(2..=24).contains(&name.chars().count()) || !name.chars().any(char::is_alphanumeric) {
+                return Err(ApiError::new(
+                    ErrorCode::BadRequest,
+                    "Nickname: 2–24 characters, including a letter or number",
+                ));
+            }
+            app.bank.set_yandex_name(pid, &name).await?;
+            session.player.name = name.clone();
+            conn.send(&ServerMsg::YandexProfile { name: Some(name) });
+            Ok(())
+        }
         ClientMsg::Shop => {
             app.bank.ensure_player(&session.player, session.lang.as_deref(), now_unix()).await?;
             conn.send(&ServerMsg::Shop { items: app.bank.shop(pid).await?, profile: app.bank.profile(pid).await? });
@@ -443,13 +510,17 @@ async fn handle(
             if app.bank.chat_banned(pid).await? {
                 return Err(ApiError::new(ErrorCode::Forbidden, "chat yopilgan"));
             }
-            let Some(text) = crate::progress::clean_chat(&text) else { return Ok(()) };
+            let Some(text) = crate::progress::clean_chat(&text) else {
+                return Ok(());
+            };
             let tx = table(joined, &code)?;
             tx.send(TableCmd::Chat { player_id: pid, text }).await.map_err(|_| closed())
         }
         // Stoldan endigina chiqqan odamning kechikkan suhbat xabarlari xato emas.
         ClientMsg::Voice { code, on, mic } => {
-            let Some(tx) = joined.get(&code) else { return Ok(()) };
+            let Some(tx) = joined.get(&code) else {
+                return Ok(());
+            };
             let left_s = if on && mic { app.bank.voice_ban_left(pid, now_unix() as i64).await? } else { 0 };
             if left_s > 0 {
                 conn.send(&ServerMsg::VoiceBan { left_s });
@@ -492,7 +563,9 @@ async fn handle(
             let tx = table(joined, &code)?;
             let (reply, wait) = oneshot::channel();
             tx.send(TableCmd::WhoSpoke { conn_id: conn.id, seat, reply }).await.map_err(|_| closed())?;
-            let Ok(Ok(Some(target))) = timeout(Duration::from_secs(5), wait).await else { return Ok(()) };
+            let Ok(Ok(Some(target))) = timeout(Duration::from_secs(5), wait).await else {
+                return Ok(());
+            };
             if target != pid && app.bank.voice_report(target, pid, now_unix() as i64).await? {
                 tracing::info!(player = target, "shikoyatlar sabab bir kun gapira olmaydi");
                 app.hub.send(target, &ServerMsg::VoiceBan { left_s: crate::voice::BAN });
@@ -681,6 +754,16 @@ async fn handle(
             tracing::info!(by = pid, player, amount, "ega tanga berdi");
             app.hub.send(player, &ServerMsg::Balance { balance });
             conn.send(&ServerMsg::Gifted { player, amount, balance });
+            Ok(())
+        }
+        ClientMsg::AdminAiYandexWait { seconds } => {
+            let r = need_role(app, pid, true).await?;
+            if seconds != 0 && !(5..=600).contains(&seconds) {
+                return Err(ApiError::new(ErrorCode::BadRequest, "5–600 seconds, or 0"));
+            }
+            app.bank.set_yandex_ai_wait(seconds).await?;
+            app.registry.set_yandex_ai_wait(Duration::from_secs(seconds));
+            conn.send(&admin_panel(app, pid, r).await?);
             Ok(())
         }
         ClientMsg::AdminAiWait { seconds } => {
@@ -957,7 +1040,9 @@ async fn handle(
             let tx = table(joined, &code)?;
             let (reply, wait) = oneshot::channel();
             tx.send(TableCmd::WhoIs { seat, reply }).await.map_err(|_| closed())?;
-            let Ok(Ok(Some(id))) = timeout(Duration::from_secs(5), wait).await else { return Ok(()) };
+            let Ok(Ok(Some(id))) = timeout(Duration::from_secs(5), wait).await else {
+                return Ok(());
+            };
             let game = app.registry.summary(&code).ok_or_else(closed)?.settings.game;
             card(app, conn, id, pid, game, code, seat).await
         }
@@ -966,7 +1051,10 @@ async fn handle(
             conn.send(&ServerMsg::Tables { tables: app.registry.open_tables(50), online: app.hub.players() });
             Ok(())
         }
-        ClientMsg::CreateTable { settings } => {
+        ClientMsg::CreateTable { settings } | ClientMsg::CreateYandexTable { settings } => {
+            if yandex_table && app.bank.yandex_name(pid).await?.is_none() {
+                return Err(ApiError::new(ErrorCode::BadRequest, "Choose a nickname first"));
+            }
             // Egasining qarori: onlayn stol (do'stlar yoki ochiq) faqat tikish bilan ochiladi,
             // bot bilan mashq tekin.
             if settings.mode != TableMode::Bot && settings.stake == 0 {
@@ -982,12 +1070,15 @@ async fn handle(
             if joined.len() >= MAX_TABLES_PER_CONN {
                 return Err(ApiError::new(ErrorCode::Limit, "bir vaqtda 4 tadan ortiq stol bo'lmaydi"));
             }
-            let (code, tx) = app.registry.create(settings, &session.player)?;
+            let (code, tx) = app.registry.create_for_platform(settings, &session.player, yandex_table)?;
             join(tx.clone(), session, conn).await?;
             joined.insert(code, tx);
             Ok(())
         }
         ClientMsg::JoinTable { code } => {
+            if yandex_table && app.bank.yandex_name(pid).await?.is_none() {
+                return Err(ApiError::new(ErrorCode::BadRequest, "Choose a nickname first"));
+            }
             let code = normalize_code(&code).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "kod noto'g'ri"))?;
             let tx =
                 app.registry.find(&code).await.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "stol topilmadi"))?;

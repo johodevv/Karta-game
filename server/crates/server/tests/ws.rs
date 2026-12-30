@@ -1464,7 +1464,9 @@ async fn stakes_return_when_nobody_takes_over() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stakes_return_when_nobody_takes_over_postgres() {
-    let Some((url, schema)) = pg_schema().await else { return };
+    let Some((url, schema)) = pg_schema().await else {
+        return;
+    };
     Bank::migrate(&url).await.unwrap();
     stop_without_an_heir(Bank::postgres(&url).unwrap()).await;
     drop_schema(&url, &schema).await;
@@ -1472,7 +1474,9 @@ async fn stakes_return_when_nobody_takes_over_postgres() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn games_continue_on_the_new_server_postgres() {
-    let Some((url, schema)) = pg_schema().await else { return };
+    let Some((url, schema)) = pg_schema().await else {
+        return;
+    };
     Bank::migrate(&url).await.unwrap();
     let bank = Bank::postgres(&url).unwrap();
     server_update(bank.clone(), 800).await;
@@ -1485,7 +1489,9 @@ async fn games_continue_on_the_new_server_postgres() {
 /// eskirgan stollarning tikishi qaytadi.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn early_return_and_unusable_tables_postgres() {
-    let Some((url, schema)) = pg_schema().await else { return };
+    let Some((url, schema)) = pg_schema().await else {
+        return;
+    };
     Bank::migrate(&url).await.unwrap();
     let old = Bank::postgres(&url).unwrap();
     let new = old.peer();
@@ -1543,7 +1549,9 @@ async fn early_return_and_unusable_tables_postgres() {
 /// Kirish paytida daftar ishlamay turibdi: o'yinchi baribir kiradi, balansi tayyor bo'lishi bilan o'zi keladi.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn balance_arrives_when_the_ledger_wakes_up_postgres() {
-    let Some((url, schema)) = pg_schema().await else { return };
+    let Some((url, schema)) = pg_schema().await else {
+        return;
+    };
     let addr = start_with(Duration::from_secs(10), Bank::postgres(&url).unwrap()).await;
     let (mut ali, wallet) = login_wallet(addr, 1, "Ali").await;
     assert!(wallet.is_null(), "{wallet}");
@@ -2160,5 +2168,59 @@ async fn voice_table_gets_a_relay() {
         let turn = json!({"urls": ["turn:t:3478?transport=udp"], "username": "u", "credential": "c"});
         assert_eq!(v, json!({"type": "voice_ice", "servers": [{"urls": ["stun:t:3478"]}, turn]}));
         recv_until(&mut ali, "suhbat", is("voice")).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn yandex_wait_is_separate() {
+    let bank = Bank::memory();
+    let (addr, app) = start_ai(Duration::from_secs(10), bank.clone(), Duration::from_secs(30)).await;
+    let (mut owner, _) = login_wallet(addr, 1, "Ega").await;
+    send(&mut owner, json!({"type":"admin_ai_face","on":true})).await;
+    recv_until(&mut owner, "admin", |v| v["type"] == "admin").await;
+    send(&mut owner, json!({"type":"admin_ai_yandex_wait","seconds":90})).await;
+    let panel = recv_until(&mut owner, "admin", |v| v["type"] == "admin").await;
+    assert_eq!(panel["ai_yandex_wait_s"], 90);
+    assert_eq!(panel["ai_wait_s"], 30);
+    assert_eq!(bank.yandex_ai_wait().await.unwrap(), 90);
+    assert_eq!(app.registry.ai_comes_for(true), Duration::from_secs(90));
+    assert_eq!(app.registry.ai_comes_for(false), Duration::from_secs(30));
+    let (mut user, _) = login_wallet(addr, 2, "Player").await;
+    send(&mut user, json!({"type":"admin_ai_yandex_wait","seconds":5})).await;
+    assert_eq!(recv_until(&mut user, "denied", |v| v["type"] == "error").await["code"], "forbidden");
+    let key = "local-test-only-guest-secret-32-characters";
+    std::env::set_var("YANDEX_GUEST_SECRET", key);
+    let token = kartaxona_server::auth::yandex_token(-1_000_000_000_123, key).unwrap();
+    let mut guest = connect(addr).await;
+    send(&mut guest, json!({"type":"hello","init_data":token,"lang":"en"})).await;
+    recv_until(&mut guest, "welcome", |v| v["type"] == "welcome").await;
+    send(&mut guest, json!({"type":"yandex_set_name","name":"  "})).await;
+    assert_eq!(recv_until(&mut guest, "invalid name", |v| v["type"] == "error").await["code"], "bad_request");
+    send(&mut guest, json!({"type":"yandex_set_name","name":"Maf Player"})).await;
+    let named = recv_until(&mut guest, "name saved", |v| v["type"] == "yandex_profile").await;
+    assert_eq!(named["name"], "Maf Player");
+    assert_eq!(bank.yandex_name(-1_000_000_000_123).await.unwrap().as_deref(), Some("Maf Player"));
+    send(&mut user, json!({"type":"yandex_set_name","name":"Telegram"})).await;
+    assert_eq!(recv_until(&mut user, "telegram denied", |v| v["type"] == "error").await["code"], "forbidden");
+    send(&mut guest, json!({"type":"create_yandex_table","game":"durak","players":2,"mode":"public","stake":100}))
+        .await;
+    let room = recv_until(&mut guest, "yandex table", is_state).await;
+    let room = &room["table"];
+    assert!((85000..=90000).contains(&room["ai_in_ms"].as_u64().unwrap()));
+    send(&mut user, json!({"type":"join_table","code":room["code"]})).await;
+    let joined = recv_until(&mut user, "crossplay", is_state).await;
+    assert_eq!(joined["table"]["code"], room["code"]);
+    send(&mut user, json!({"type":"leave","code":room["code"]})).await;
+    recv_until(&mut user, "left", |v| v["type"] == "left").await;
+    send(&mut guest, json!({"type":"leave","code":room["code"]})).await;
+    recv_until(&mut guest, "left", |v| v["type"] == "left").await;
+    for (kind, low, high) in [("create_table", 25000, 30000)] {
+        send(&mut user, json!({"type":kind,"game":"durak","players":2,"mode":"public","stake":100})).await;
+        let state = recv_until(&mut user, "table", is_state).await;
+        let t = &state["table"];
+        let ms = t["ai_in_ms"].as_u64().unwrap();
+        assert!((low..=high).contains(&ms), "{t}");
+        send(&mut user, json!({"type":"leave","code":t["code"]})).await;
+        recv_until(&mut user, "left", |v| v["type"] == "left").await;
     }
 }

@@ -318,6 +318,7 @@ pub struct TableState {
     quit: Vec<usize>,
     settings: TableSettings,
     timing: Timing,
+    yandex: bool,
     host: String,
     stage: Stage,
     rev: u64,
@@ -373,6 +374,8 @@ struct Saved {
     uid: String,
     round: u32,
     settings: TableSettings,
+    #[serde(default)]
+    yandex: bool,
     host: String,
     stage: Stage,
     rev: u64,
@@ -476,6 +479,7 @@ impl TableState {
             quit: Vec::new(),
             settings,
             timing,
+            yandex: false,
             host: host.name.clone(),
             stage: Stage::Waiting,
             rev: 0,
@@ -531,6 +535,7 @@ impl TableState {
             uid: self.uid.clone(),
             round: self.round,
             settings: self.settings,
+            yandex: self.yandex,
             host: self.host.clone(),
             stage: self.stage,
             rev: self.rev,
@@ -568,6 +573,7 @@ impl TableState {
             quit: s.quit,
             settings: s.settings,
             timing,
+            yandex: s.yandex,
             host: s.host,
             stage: s.stage,
             rev: s.rev,
@@ -632,6 +638,13 @@ impl TableState {
 
     pub fn walkover(&self) -> bool {
         self.walkover
+    }
+
+    pub fn is_yandex(&self) -> bool {
+        self.yandex
+    }
+    pub fn mark_yandex(&mut self) {
+        self.yandex = true;
     }
 
     pub fn code(&self) -> &str {
@@ -2090,6 +2103,27 @@ mod tests {
     }
 
     #[test]
+    fn yandex_origin_survives_handover() {
+        let mut table = TableState::new(
+            "YANDEX".into(),
+            settings(GameKind::Durak, 2, TableMode::Public),
+            &p(1, "One"),
+            fast(),
+            None,
+        )
+        .unwrap();
+        assert!(!table.is_yandex());
+        table.mark_yandex();
+        let saved = table.save().unwrap();
+        let restored = TableState::restore(&saved.state, fast(), Instant::now()).unwrap();
+        assert!(restored.is_yandex());
+        let mut old: serde_json::Value = serde_json::from_str(&saved.state).unwrap();
+        old.as_object_mut().unwrap().remove("yandex");
+        let restored = TableState::restore(&old.to_string(), fast(), Instant::now()).unwrap();
+        assert!(!restored.is_yandex());
+    }
+
+    #[test]
     fn friends_table_fills_and_starts() {
         let now = Instant::now();
         let (ali, vali, gani) = (p(1, "Ali"), p(2, "Vali"), p(3, "G'ani"));
@@ -2384,7 +2418,9 @@ mod tests {
             let found = pair.iter().find_map(|&a| {
                 g.hand(to).iter().find(|&&c| kartaxona_core::durak::beats(c, a, trump)).map(|&c| (a, c))
             });
-            let Some((attack, with)) = found else { continue };
+            let Some((attack, with)) = found else {
+                continue;
+            };
             seen += 1;
             let id = |seat: usize| seat as i64 + 1;
             let go = |action| GameMove::Durak { action };
@@ -2520,7 +2556,9 @@ mod tests {
                 if t.stage() != Stage::Playing {
                     break;
                 }
-                let Some(GameView::Bura(b)) = t.view(Some(1), now).play else { break };
+                let Some(GameView::Bura(b)) = t.view(Some(1), now).play else {
+                    break;
+                };
                 let me = t.view(Some(1), now).you.expect("o'rin");
                 if let Some(c) = b.deal.combination_lead {
                     assert_eq!(t.pending(), vec![c.seat], "seed {seed}: faqat kombinatsiya egasi kutiladi");

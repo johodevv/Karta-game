@@ -34,6 +34,7 @@
 
   // ---------- ovoz: hammasi shu yerda WebAudio bilan yasaladi (fayl yo'q) ----------
   let audio = null, hiss = null, master = null;
+  window.KXYAudio = paused => { if (audio) { if (paused) audio.suspend(); else if (soundOn) audio.resume().catch(() => {}); } };
   let soundOn = store.get("sound") !== false;
   function ac() {
     if (!audio) {
@@ -119,14 +120,21 @@
   if (window.FX) FX.onSound(sfx);
 
   // ---------- tillar ----------
-  const LANGS = ["uz", "ru", "en"];
+  const YANDEX = window.KARTAXONA_PLATFORM === "yandex";
+  const LANGS = YANDEX ? ["ru", "en"] : ["uz", "ru", "en"];
   function detectLang() {
     const saved = store.get("lang");
     if (LANGS.includes(saved)) return saved;
     const code = ((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || navigator.language || "").toLowerCase();
-    return code.startsWith("ru") ? "ru" : "uz";
+    return code.startsWith("ru") ? "ru" : YANDEX ? "en" : "uz";
   }
   let lang = detectLang();
+  const YX_TEXT = {
+    en: { name:"Choose a nickname", hint:"Use 2–24 characters. Your real name is not required.", save:"Save", rename:"Change nickname", auth:"Save to Yandex account", benefit:"Continue with your coins, level and items on another device. Signing in is optional.", saved:"Progress linked to Yandex", failed:"Could not save. Please try again.", conflict:"This account already has saved progress", conflictHint:"Choose which game to continue. Coins will not be combined. Your guest game stays on this device.", load:"Load saved game", cancel:"Continue as guest", backup:"Restore guest game", wait:"Saving…" },
+    ru: { name:"Выберите никнейм", hint:"От 2 до 24 символов. Настоящее имя не требуется.", save:"Сохранить", rename:"Изменить никнейм", auth:"Сохранить в аккаунт Яндекса", benefit:"Продолжайте с монетами, уровнем и предметами на другом устройстве. Вход необязателен.", saved:"Прогресс привязан к Яндексу", failed:"Не удалось сохранить. Попробуйте ещё раз.", conflict:"В аккаунте уже есть прогресс", conflictHint:"Выберите игру для продолжения. Монеты не суммируются. Гостевая игра останется на этом устройстве.", load:"Загрузить сохранённую игру", cancel:"Продолжить как гость", backup:"Вернуться к гостевой игре", wait:"Сохраняем…" }
+  };
+  const yxt = k => YX_TEXT[lang === "ru" ? "ru" : "en"][k];
+
   function t(key, vars) {
     const D = window.I18N || {};
     let s = (D[lang] && D[lang][key]) ?? (D.en && D.en[key]) ?? key;
@@ -429,7 +437,7 @@
       return true;
     }
     // Majburiy kanalga qo'shilgach shu so'rov qayta yuboriladi.
-    if (["create_table", "join_table", "join_tour", "ready"].includes(msg.type)) S.lastPlay = msg;
+    if (["create_table", "create_yandex_table", "join_table", "join_tour", "ready"].includes(msg.type)) S.lastPlay = msg;
     ws.send(JSON.stringify(msg));
     if (!due) due = Date.now() + patience(msg.type);
     return true;
@@ -499,6 +507,7 @@
   // Bot nomi: taklif havolasi shundan yasaladi. Javob kelmay qolsa yoki server endigina yonib uni hali
   // bilmasa kirishda yana so'raladi, bungacha oxirgi ma'lum nom ishlaydi.
   function askConfig(asked) {
+    if (YANDEX) return;
     (asked || fetch("api/config").then((r) => (r.ok ? r.json() : {}))).then((c) => {
       if (!c.bot) return;
       S.config = { bot: c.bot, app: c.app || null };
@@ -608,14 +617,26 @@
       pickRegion(true);
     } else S.screen = screen;
     if (S.screen === "battle") { S.btAt = Date.now(); S.btSel = null; }
-    askRegion();
+    if (!YANDEX) askRegion();
     refresh();
     render();
   }
 
   function onMessage(m) {
     switch (m.type) {
-      case "welcome": {
+      case "yandex_profile":
+        if (m.name && S.me && !S.yandexNamed && S.table) { location.reload(); return; }
+        S.yandexNamed = !!m.name;
+        if (m.name && S.me) { S.me.name = m.name; S.fresh = false; S.modal = null; }
+        S.yandexNameBusy = false;
+        render();
+        break;
+      case "yandex_session":
+        if (window.KXY) KXY.saveToken(m.token);
+        else try { localStorage.setItem("kx.yandex.token", m.token); } catch {}
+        break;
+      case "welcome":
+      {
         if (outdated(m.web)) return;
         S.me = m.player;
         S.live = true;
@@ -628,7 +649,7 @@
         S.voiceMode = m.voice || "off";
         if (V) V.lost();
         S.ref = m.ref || null;
-        if (!S.config.bot) askConfig();
+        if (!YANDEX && !S.config.bot) askConfig();
         retry = authFails = 0;
         const first = !linkUsed;
         linkUsed = true;
@@ -656,7 +677,7 @@
         // Jang bor-yo'qligi keyingi xabarda keladi; kelmay qolsa ham yangi odam kutib olinadi.
         if (S.fresh) setTimeout(() => { askRegion(true); render(); }, 2500);
         // Kirishni kutib turgan tugmalar. Uzoq kutilgani bajarilmaydi: odam allaqachon boshqa ishda.
-        S.opening = outbox.some((x) => x.msg.type === "create_table" && Date.now() - x.at < 10000) ? Date.now() : 0;
+        S.opening = outbox.some((x) => ["create_table", "create_yandex_table"].includes(x.msg.type) && Date.now() - x.at < 10000) ? Date.now() : 0;
         if (first) setTimeout(checkIcon, 2500);
         outbox.splice(0).forEach((x) => { if (Date.now() - x.at < 10000) send(x.msg); });
         render();
@@ -706,7 +727,7 @@
         S.keySent = false;
         fillInsta(m);
         // Admin yozib turgan bo'lsa tegilmaydi, saqlangan bo'lsa «Bajarildi».
-        for (const k of ["ai_wait", "ai_idle"]) {
+        for (const k of ["ai_wait", "ai_yandex_wait", "ai_idle"]) {
           const now = String(m[k + "_s"]), sent = S.aiSent && S.aiSent.k === k;
           if (sent && String(S.aiSent.n) === now) toast(t("task_done"));
           if (!S.panel || sent || S.form[k] === String(S.panel[k + "_s"])) S.form[k] = now;
@@ -837,7 +858,7 @@
         else if (S.modal && S.modal.kind === "player" && S.modal.seat === m.seat && S.table && S.table.code === m.code) S.modal.data = m;
         render();
         break;
-      case "error": onError(m); break;
+      case "error": S.yandexNameBusy = false; onError(m); break;
       default: break;
     }
   }
@@ -873,7 +894,7 @@
     if (S.opening && Date.now() - S.opening < 3000) return; // ikki marta bosildi
     S.opening = Date.now();
     const s = S.setup;
-    const msg = { type: "create_table", game, mode, players: s.players };
+    const msg = { type: window.KARTAXONA_PLATFORM === "yandex" ? "create_yandex_table" : "create_table", game, mode, players: s.players };
     if (game === "bura") Object.assign(msg, { penalty_limit: s.penalty_limit, closed_discards: s.closed_discards, teams: s.players === 4 && !!s.teams });
     else msg.passing = s.passing;
     if (S.voiceNew && canVoice(mode)) msg.voice = true;
@@ -1018,6 +1039,7 @@
   }
   // Havola: Telegram'da Mini App (yoki bot), oddiy brauzerda shu sahifa. Oxirida mening raqamim: kim chaqirgani shundan bilinadi.
   function appLink(kind, id) {
+    if (YANDEX) return "https://games.yandex.com/app/694443";
     const { bot, app } = S.config;
     const me = S.me ? S.me.id : "";
     const v = id ? `${kind}_${id}_${me}` : `${kind}_${me}`; // id yo'q: umumiy taklif (ref) yoki viloyatlar jangi
@@ -1166,7 +1188,7 @@
       if (!silent && !(m.code === "not_member" && S.gate)) toast(errText(m), true);
       // Taklif yoki guruhdagi e'lon bilan kelgan, joy esa band: boshqa ochiq stollarni ko'rsatamiz.
       if (!silent && !S.table && !S.modal && ["not_found", "full", "started"].includes(m.code)) { handlers["open-list"](); return; }
-      askRegion(); // stol topilmadi: bosh sahifada qolgan odamdan viloyati so'raladi
+      if (!YANDEX) askRegion(); // stol topilmadi: bosh sahifada qolgan odamdan viloyati so'raladi
       render();
       return;
     }
@@ -1701,6 +1723,7 @@
     renderModal();
     syncTelegram();
     tick();
+    if (window.KXY) KXY.frame(!!(S.table && S.table.stage === "playing" && !S.modal && S.conn === "open"), S.live && S.screen !== "splash");
   }
 
   // Kimdadir kombinatsiya bo'lsa (server `combination_lead` yuboradi), ikkala tomonga ham
@@ -1811,7 +1834,7 @@
   function homeScreen() {
     const p = S.profile, s = S.setup;
     const sw = (g) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(gameName(g))}</button>`;
-    const dk = (act, ico, label, dot, cls) => `<button class="dk" data-act="${act}"><i class="${cls || ""}">${ART.big(ico)}${dot ? `<span class="dot">${dot === true ? "" : dot}</span>` : ""}</i><span>${esc(label)}</span></button>`;
+    const dk = (act, ico, label, dot, cls) => YANDEX && ["tasks"].includes(act) ? "" : `<button class="dk" data-act="${act}"><i class="${cls || ""}">${ART.big(ico)}${dot ? `<span class="dot">${dot === true ? "" : dot}</span>` : ""}</i><span>${esc(label)}</span></button>`;
     const daily = S.wallet && S.wallet.daily_ready;
     const seats = `${s.players}${S.game === "bura" && s.players === 4 && s.teams ? " · 2×2" : ""}`;
     const tune = (v, text) => `<span class="tune" role="button" data-act="setup" data-v="${v}" aria-label="${esc(t("settings"))}">${text}${ART.icon("settings")}</span>`;
@@ -1928,7 +1951,7 @@
       if (S.fresh && !S.table) { S.fresh = false; S.modal = { kind: "hello" }; }
       else if (sheet && sheet.map && !S.table && !S.modal) return go("battle");
     } else if (S.screen === "battle" && btLive() && !b.me && !S.modal && !S.table) return go("battle"); // havoladan kirgan
-    askRegion();
+    if (!YANDEX) askRegion();
     render();
   }
   // Oldingi jangda tanlagan viloyatim: belgilab qo'yiladi, bir bosishda qo'shiladi.
@@ -1939,6 +1962,7 @@
   // Bosh sahifaga kirgan zahoti: jang ketyapti, viloyat esa tanlanmagan bo'lsa tanlash oynasi chiqadi. «Keyinroq»
   // bosilsa ertasiga yana, jami uch marta; banner esa doim turadi. Yangi kelgan odamga «Xush kelibsiz» shundan keyin.
   function askRegion(late) {
+    if (YANDEX) return;
     if (!S.live || S.table || S.pendingJoin || Date.now() - (S.opening || 0) < 8000 || S.modal || S.screen !== "home") return;
     const b = S.battle;
     if (S.fresh && b === undefined && !late) return; // jang bor-yo'qligi hali aytilmagan
@@ -2236,7 +2260,7 @@
     const ai = me ? `<div class="row fw"><div class="grow"><b>${esc(t("adm_ai"))}</b><small>${esc(t("adm_ai_hint", { name: nick(S.me.name, 14) }))}</small>${me.coins != null && me.coins < 1000 ? `<small class="warn">${esc(t("adm_ai_low"))}</small>` : ""}</div>
       <button class="btn slim ${me.ai ? "green" : ""}" data-act="ai-face" data-v="${me.ai ? 0 : 1}">${esc(t(me.ai ? "ai_on" : "ai_off"))}</button></div>` : "";
     const plays = p.admins.some((a) => a.ai);
-    const wait = !owner ? "" : ["ai_wait", "ai_idle"].map((k) => `<div class="box"><div class="lbl">${esc(t("adm_" + k))}</div>
+    const wait = !owner ? "" : ["ai_wait", "ai_yandex_wait", "ai_idle"].map((k) => `<div class="box"><div class="lbl">${esc(t("adm_" + k))}</div>
       <div class="inline">${input(k, t("adm_" + k), "number")}<button class="btn slim gold" data-act="ai-time" data-v="${k}">${esc(t("save"))}</button></div>
       <div class="muted small">${esc(t(plays || k === "ai_idle" ? `adm_${k}_hint` : "adm_ai_none"))}</div></div>`).join("");
     // AI kuchi: − pasaytiradi, + kuchaytiradi.
@@ -2915,6 +2939,9 @@
   // ---------- oynalar ----------
   // kind -> { cls: kenglik, html, lock: tashqarisi bosilsa yopilmaydi, x: false — yopish belgisi yo'q }
   function sheet(m) {
+    if (m.kind === "yx-name") return { lock:true, x:S.yandexNamed !== true ? false : undefined, html:`<h2>${esc(yxt("name"))}</h2><div class="body"><p>${esc(yxt("hint"))}</p><input type="text" autocomplete="nickname" maxlength="24" data-bind="yx_name" aria-label="${esc(yxt("name"))}" value="${esc(S.form.yx_name || "")}"><button class="btn gold" data-act="yx-name-save" ${S.yandexNameBusy ? "disabled" : ""}>${esc(yxt(S.yandexNameBusy ? "wait" : "save"))}</button></div>` };
+    if (m.kind === "yx-conflict") return { lock:true,x:false,html:`<h2>${esc(yxt("conflict"))}</h2><div class="body"><p>${esc(yxt("conflictHint"))}</p><div class="btns"><button class="btn gold" data-act="yx-use-saved">${esc(yxt("load"))}</button><button class="btn" data-act="yx-keep-guest">${esc(yxt("cancel"))}</button></div></div>` };
+
     switch (m.kind) {
       case "setup": return { html: setupSheet() };
       case "code": return { cls: "small", html: codeSheet() };
@@ -2937,12 +2964,12 @@
     }
   }
   function renderModal() {
-    const m = gateOn() ? Object.assign({ kind: "mustjoin" }, S.gate) : S.modal;
+    const m = YANDEX && S.live && S.yandexNamed === false ? { kind:"yx-name" } : gateOn() ? Object.assign({ kind: "mustjoin" }, S.gate) : S.modal;
     if (!m) { KXD.update($modal, "", ""); return; }
     const o = sheet(m);
     const x = o.x === false ? "" : `<button class="rbtn x" data-act="close" aria-label="${esc(t("close"))}">${ART.icon("close")}</button>`;
     const fresh = KXD.update($modal, `<div class="backdrop ${o.back || ""}" ${o.lock ? "" : `data-act="backdrop"`}><div class="sheet ${o.cls || ""}" role="dialog" aria-modal="true">${x}${o.html}</div></div>`, m.kind) === 2;
-    if (fresh && (m.kind === "code" || (m.kind === "ask" && m.input))) {
+    if (fresh && (m.kind === "yx-name" || m.kind === "code" || (m.kind === "ask" && m.input))) {
       const inp = $modal.querySelector("input");
       setTimeout(() => inp && inp.focus(), 60);
     }
@@ -3090,7 +3117,8 @@
   }
   function profileSheet() {
     const p = S.profile;
-    return `${cardBody(S.me, S.card)}${p ? `${bar(xpPart(p), t("xp_of", { a: fmt(p.xp - p.level_xp), b: fmt(p.next_xp - p.level_xp), l: p.level + 1 }), "xp")}` : ""}
+    const ya = !YANDEX ? "" : `<div class="body"><button class="btn" data-act="yx-name">${esc(yxt("rename"))}</button><p>${esc(yxt("benefit"))}</p>${KXY.linked() ? `<p>${esc(yxt("saved"))}</p>` : `<button class="btn gold" data-act="yx-auth" ${S.yandexAuthBusy ? "disabled" : ""}>${esc(yxt(S.yandexAuthBusy ? "wait" : "auth"))}</button>`}${KXY.hasBackup() ? `<button class="btn" data-act="yx-restore">${esc(yxt("backup"))}</button>` : ""}</div>`;
+    return `${ya}${cardBody(S.me, S.card)}${p ? `${bar(xpPart(p), t("xp_of", { a: fmt(p.xp - p.level_xp), b: fmt(p.next_xp - p.level_xp), l: p.level + 1 }), "xp")}` : ""}
       <div class="btns"><button class="btn" data-act="league">${Big("league")}${esc(t("league"))}</button><button class="btn" data-act="shop">${Big("shop")}${esc(t("shop"))}</button></div>`;
   }
 
@@ -3239,6 +3267,22 @@
     admin() { go("admin"); },
     tours() { go("tours"); },
     settings() { S.modal = { kind: "settings" }; render(); },
+    "yx-name"() { S.form.yx_name = S.me.name; S.modal={kind:"yx-name"}; render(); },
+    "yx-name-save"() {
+      const name=(S.form.yx_name || "").trim();
+      if ([...name].length < 2 || [...name].length > 24) { toast(yxt("hint"),true); return; }
+      S.yandexNameBusy = send({type:"yandex_set_name",name}); render();
+    },
+    async "yx-auth"() {
+      if (S.yandexAuthBusy) return;
+      S.yandexAuthBusy=true; render();
+      try { const result=await KXY.authorize(); if (result.conflict) S.modal={kind:"yx-conflict"}; else toast(yxt("saved")); }
+      catch { toast(yxt("failed"),true); }
+      finally { S.yandexAuthBusy=false; render(); }
+    },
+    "yx-use-saved"() { KXY.useSaved(); },
+    "yx-keep-guest"() { KXY.keepGuest(); S.modal={kind:"profile"}; render(); },
+    "yx-restore"() { KXY.restoreGuest(); },
     profile() { S.modal = { kind: "profile" }; send({ type: "me", game: S.game }); render(); },
     wallet() { S.modal = { kind: "wallet" }; S.history = null; send({ type: "history" }); render(); },
     daily() { S.modal = { kind: "calendar" }; render(); },
@@ -3402,7 +3446,7 @@
     leave() {
       if (S.table && S.table.stage === "playing") { S.modal = { kind: "leave" }; render(); } else handlers["leave-yes"]();
     },
-    "leave-yes"() { quitTable(); askRegion(); render(); },
+    "leave-yes"() { quitTable(); if (!YANDEX) askRegion(); render(); },
     "leave-tasks"() { quitTable(); go("tasks"); },
     ready() { if (S.table) send({ type: "ready", code: S.table.code }); haptic("light"); },
     // Avval Telegram'ning o'z oynasi (ilovadan chiqmasdan ruxsat beradi), o'tmasa bot chati ochiladi.
@@ -3542,7 +3586,7 @@
     },
     "ai-time"(k) {
       const n = parseInt(S.form[k], 10);
-      if (!((n === 0 && k === "ai_wait") || (n >= 5 && n <= 600))) { toast(t(`adm_${k}_hint`), true); return; }
+      if (!((n === 0 && (k === "ai_wait" || k === "ai_yandex_wait")) || (n >= 5 && n <= 600))) { toast(t(`adm_${k}_hint`), true); return; }
       S.aiSent = send({ type: "admin_" + k, seconds: n }) ? { k, n } : null;
     },
     "ai-key-add"() {
@@ -3892,6 +3936,7 @@
     if (Date.now() < noClickUntil) return;
     const el = ev.target.closest("[data-act]");
     if (!el || el.disabled) return;
+    if (YANDEX && ["tasks", "subscribe", "add-home", "task-open"].includes(el.dataset.act)) return;
     const fn = handlers[el.dataset.act];
     if (fn) fn(el.dataset.v, el, ev);
   });

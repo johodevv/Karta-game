@@ -476,6 +476,9 @@ async fn channel_tasks_pay_once_for_members() {
     send(&mut owner, json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 1000, "required": true}))
         .await;
     assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);
+    // Yandex exception does not modify the channel or the Telegram checks below.
+    let yandex = kartaxona_server::gate::missing(&watched, -1_000_000_000_123).await.unwrap();
+    assert!(!yandex.any());
     send(&mut guest, table.clone()).await;
     let must = recv(&mut guest, "must_join").await;
     assert_eq!(must["type"], "must_join");
@@ -1159,6 +1162,7 @@ async fn slow_telegram_does_not_hold_players() {
     let must = json!({"type": "admin_set_channel", "id": id, "active": true, "reward": 1000, "required": true});
     send(&mut owner, must).await;
     assert_eq!(recv(&mut owner, "admin").await["channels"][0]["required"], true);
+
     let asked = |calls: &Calls| calls.lock().unwrap().iter().filter(|(_, b)| b["user_id"] == -70).count();
     let member = async {
         let (mut ws, _) = login(addr, 70).await;

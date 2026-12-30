@@ -194,6 +194,7 @@
   // soniyagacha tezroq chiqadi. app.js tayyor bo'lgach shu ulanishni va kelib bo'lgan javoblarni oladi.
   function initData() {
     if (tg && tg.initData) return tg.initData;
+    if (window.KARTAXONA_PLATFORM === "yandex") { try { return localStorage.getItem("kx.yandex.token") || "yandex:new"; } catch { return "yandex:new"; } }
     const dev = q.get("dev");
     if (dev) {
       const [id, ...name] = dev.split(":");
@@ -208,7 +209,7 @@
   function open() {
     // Bot tugmasi orqali ochilganda taklif qilgan do'st sahifa manzilida keladi (?ref=15).
     const ref = parseInt(q.get("ref") || "", 10);
-    const s = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    const s = new WebSocket(window.KARTAXONA_WS || (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
     s.early = [];
     s.onopen = () => s.send(JSON.stringify({ type: "hello", init_data: initData(), start: ref ? "ref_" + ref : undefined, lang: chosenLang() }));
     s.onmessage = (e) => s.early.push(e.data);

@@ -189,6 +189,7 @@ type AiSettingsRow = (Option<i32>, bool, bool, bool, i32, i32);
 pub struct AiSettings {
     /// Bo'sh stolga necha soniyadan keyin kiradi (0: kirmaydi); hali belgilanmagan bo'lsa `None`.
     pub wait: Option<u64>,
+    pub yandex_wait: u64,
     /// Hech kim stol ochmagan bo'lsa o'zi ochib turadi.
     pub rooms: bool,
     /// O'yinchilarni o'z stoliga chaqiradi.
@@ -203,7 +204,15 @@ pub struct AiSettings {
 
 impl Default for AiSettings {
     fn default() -> Self {
-        AiSettings { wait: None, rooms: true, calls: true, announce: true, idle: AI_IDLE, voice: VoiceMode::default() }
+        AiSettings {
+            yandex_wait: 30,
+            wait: None,
+            rooms: true,
+            calls: true,
+            announce: true,
+            idle: AI_IDLE,
+            voice: VoiceMode::default(),
+        }
     }
 }
 
@@ -399,16 +408,41 @@ impl Bank {
                     sqlx::query_as("select wait_s, rooms, calls, announce, idle_s, voice from ai_settings")
                         .fetch_optional(pool)
                         .await?;
-                Ok(row.map_or_else(AiSettings::default, |(wait, rooms, calls, announce, idle, voice)| AiSettings {
-                    wait: wait.map(|s| s as u64),
-                    rooms,
-                    calls,
-                    announce,
-                    idle: idle as u64,
-                    voice: VoiceMode::from_code(voice.into()),
-                }))
+                let yandex_wait = self.yandex_ai_wait().await?;
+                Ok(row.map_or_else(
+                    || AiSettings { yandex_wait, ..AiSettings::default() },
+                    |(wait, rooms, calls, announce, idle, voice)| AiSettings {
+                        wait: wait.map(|s| s as u64),
+                        yandex_wait,
+                        rooms,
+                        calls,
+                        announce,
+                        idle: idle as u64,
+                        voice: VoiceMode::from_code(voice.into()),
+                    },
+                ))
             }
         }
+    }
+
+    pub async fn yandex_ai_wait(&self) -> Result<u64, BankError> {
+        match &self.store {
+            Store::Memory(m) => Ok(m.lock().expect("qulf").admin.ai.yandex_wait),
+            Store::Pg(pool) => Ok(sqlx::query_scalar::<_, i32>("select seconds from yandex_ai_settings where id = 1")
+                .fetch_optional(pool)
+                .await?
+                .unwrap_or(30) as u64),
+        }
+    }
+
+    pub async fn set_yandex_ai_wait(&self, seconds: u64) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => m.lock().expect("qulf").admin.ai.yandex_wait = seconds,
+            Store::Pg(pool) => {
+                sqlx::query("insert into yandex_ai_settings(id, seconds) values (1, $1) on conflict(id) do update set seconds = excluded.seconds").bind(seconds as i32).execute(pool).await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn set_ai_wait(&self, seconds: u64) -> Result<(), BankError> {

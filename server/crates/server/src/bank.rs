@@ -268,6 +268,33 @@ fn new_instance() -> Arc<str> {
 }
 
 impl Bank {
+    pub async fn yandex_name(&self, id: i64) -> Result<Option<String>, BankError> {
+        match &self.store {
+            Store::Memory(m) => Ok(m.lock().expect("qulf").players.get(&id).and_then(|p| p.yandex_name.clone())),
+            Store::Pg(pool) => Ok(sqlx::query_scalar("select name from yandex_profiles where player_id=$1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await?),
+        }
+    }
+    pub async fn set_yandex_name(&self, id: i64, name: &str) -> Result<(), BankError> {
+        match &self.store {
+            Store::Memory(m) => {
+                let mut m = m.lock().expect("qulf");
+                let p = m.players.get_mut(&id).ok_or(BankError::NotFound)?;
+                p.yandex_name = Some(name.to_owned());
+                p.name = name.to_owned();
+            }
+            Store::Pg(pool) => {
+                let mut tx = pool.begin().await?;
+                sqlx::query("insert into yandex_profiles(player_id,name) values ($1,$2) on conflict(player_id) do update set name=excluded.name").bind(id).bind(name).execute(&mut *tx).await?;
+                sqlx::query("update players set name=$2 where id=$1").bind(id).bind(name).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Xotiradagi daftar: server qayta ishga tushsa balanslar yo'qoladi.
     pub fn memory() -> Bank {
         Bank::with(Store::Memory(Arc::default()))
@@ -1064,6 +1091,7 @@ struct MemEscrow {
 
 #[derive(Default)]
 pub(crate) struct MemPlayer {
+    pub(crate) yandex_name: Option<String>,
     pub(crate) name: String,
     pub(crate) username: Option<String>,
     pub(crate) photo: Option<String>,
