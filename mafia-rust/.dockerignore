@@ -1,0 +1,12 @@
+target
+.git
+.env
+.env.*
+work
+yandex-kartaxona
+design-reference
+docs/mafia-reference/*.html
+
+dist
+node_modules
+.venv

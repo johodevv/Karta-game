@@ -1,0 +1,35 @@
+# Dedicated Mafia service only. Never attach this Blueprint to KartaXona.
+# Start HTTP first; enable the poller only after stopping the local Mafia poller.
+services:
+  - type: web
+    name: davra-mafia-rust
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/ready
+    autoDeploy: false
+    envVars:
+      - key: BIND_ADDRESS
+        value: 0.0.0.0
+      - key: MAFIA_STATIC_DIR
+        value: /app/web
+      - key: MAFIA_RUN_MIGRATIONS
+        value: "true"
+      - key: MAFIA_ROOMS_ENABLED
+        value: "true"
+      - key: MAFIA_BOT_ENABLED
+        value: "false"
+      - key: MAFIA_PAYMENTS_ENABLED
+        value: "false"
+      - key: MAFIA_DATABASE_URL
+        sync: false
+      - key: MAFIA_BOT_TOKEN
+        sync: false
+      - key: MAFIA_EXPECTED_BOT_ID
+        sync: false
+      - key: MAFIA_OWNER_IDS
+        sync: false
+      - key: MAFIA_BOT_USERNAME
+        sync: false
+      - key: MAFIA_BRAND_NAME
+        value: Mafia

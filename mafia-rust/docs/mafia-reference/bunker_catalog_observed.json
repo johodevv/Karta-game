@@ -1,0 +1,128 @@
+{
+  "revision": "observed-island-subset-v1",
+  "source_note": "Original botning xususiy QA partiyalaridan bevosita kuzatilgan qisman katalog: 4 kasb, Suvdagi orol ssenariysi, kuzatilgan karta qiymatlari va yoshlar. To‘liq original deck va yosh taqsimoti emas. Noma’lum matnlar qo‘shilmagan.",
+  "scenarios": [
+    {
+      "title": "Suvdagi orol",
+      "description": "Daryo o‘zanini o‘zgartirdi. Shaharning baland qismi orolga aylandi. Suv to‘qqiz oyda qaytadi. Tepalikdagi muzeyda suv yig‘gich, radioxona va ombor saqlanib qolgan.",
+      "tasks": {
+        "carpenter": {
+          "title": "Qutilar suvga tegmasligi uchun baland yog‘och supa yasash.",
+          "hint": "Omborda yog‘och qarsillagani eshitildi."
+        },
+        "tailor": {
+          "title": "Muzey ombori uchun suv o‘tkazmaydigan g‘iloflar tikish.",
+          "hint": "Himoya matolari yirtila boshladi."
+        },
+        "electrician": {
+          "title": "Radioxona va muzey yoritish tarmog‘ini tiklash.",
+          "hint": "Chiroqlar bir vaqtda miltillay boshladi."
+        },
+        "accountant": {
+          "title": "Qayiqlarda kelgan yuklar miqdorini qayta hisoblash.",
+          "hint": "Kirim va chiqim daftaridagi raqamlar bir-biriga mos kelmayapti."
+        }
+      }
+    }
+  ],
+  "professions": [
+    {
+      "code": "carpenter",
+      "name": "Duradgor",
+      "ability": "Yog‘och buyumlar yasash",
+      "task": "Qutilar suvga tegmasligi uchun baland yog‘och supa yasash.",
+      "hint": "Omborda yog‘och qarsillagani eshitildi."
+    },
+    {
+      "code": "tailor",
+      "name": "Tikuvchi",
+      "ability": "Matodan buyum tikish",
+      "task": "Muzey ombori uchun suv o‘tkazmaydigan g‘iloflar tikish.",
+      "hint": "Himoya matolari yirtila boshladi."
+    },
+    {
+      "code": "electrician",
+      "name": "Elektrik",
+      "ability": "Elektr tarmog‘ini sozlash",
+      "task": "Radioxona va muzey yoritish tarmog‘ini tiklash.",
+      "hint": "Chiroqlar bir vaqtda miltillay boshladi."
+    },
+    {
+      "code": "accountant",
+      "name": "Hisobchi",
+      "ability": "Zaxira hisobini yuritish",
+      "task": "Qayiqlarda kelgan yuklar miqdorini qayta hisoblash.",
+      "hint": "Kirim va chiqim daftaridagi raqamlar bir-biriga mos kelmayapti."
+    }
+  ],
+  "cards": [
+    {
+      "code": "cargo",
+      "label": "Yuk",
+      "values": [
+        "Mexanik soat",
+        "Asboblar qutisi",
+        "Bo‘sh kanistr",
+        "Urug‘lar to‘plami",
+        "Termos va choy",
+        "Tibbiy sumka"
+      ]
+    },
+    {
+      "code": "interest",
+      "label": "Qiziqish",
+      "values": [
+        "Yugurish",
+        "Tog‘ sayri",
+        "Musiqa",
+        "Teatr",
+        "Sayohat kundaligi",
+        "Asalarichilik"
+      ]
+    },
+    {
+      "code": "health",
+      "label": "Salomatlik",
+      "values": [
+        "Ko‘zoynak taqadi",
+        "Changga sezgir",
+        "Qorong‘ida yaxshi ko‘radi",
+        "Balandlikdan qo‘rqadi",
+        "Tizzasi og‘rib turadi",
+        "Uzoq piyoda yura oladi"
+      ]
+    },
+    {
+      "code": "experience",
+      "label": "Tajriba",
+      "values": [
+        "Lager boshqargan",
+        "Marafonda qatnashgan",
+        "Qutqaruvchilar bilan ishlagan",
+        "Yerosti yo‘lini biladi",
+        "Nonvoyxonada ishlagan",
+        "Issiqxona ochgan"
+      ]
+    },
+    {
+      "code": "secret",
+      "label": "Sir",
+      "values": [
+        "Xat yozishni yoqtiradi",
+        "Kuchli xotirasi bor",
+        "Suratga qarab joyni topadi",
+        "Sakkiz tilni biladi",
+        "Qorong‘ida qo‘shiq aytadi",
+        "Yashirin omborni biladi",
+        "Uyqusida gapiradi"
+      ]
+    }
+  ],
+  "min_age": 32,
+  "max_age": 60,
+  "age_values": [
+    32,
+    50,
+    60
+  ]
+}

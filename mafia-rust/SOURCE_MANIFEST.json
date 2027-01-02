@@ -1,0 +1,892 @@
+[
+  {
+    "path": ".dockerignore",
+    "bytes": 116,
+    "sha256": "dc83e22274b457b0ced50203b91e5c6008ea2d9b3ae581ae05667bdb30890abe"
+  },
+  {
+    "path": ".env.example",
+    "bytes": 372,
+    "sha256": "c3b88be085179df145f0400ecf4756159be781008b5dbd86651cc4990f0575da"
+  },
+  {
+    "path": ".gitignore",
+    "bytes": 262,
+    "sha256": "f5a194d3a44f97aa4f5bf5e61b6239a88c857a640bd4f181174b66f5002091bd"
+  },
+  {
+    "path": "AGENTS.md",
+    "bytes": 1407,
+    "sha256": "dcff14ce269cea27d71c714a1d97333c3b67b316a17d9d5429c1d6af219e8a5e"
+  },
+  {
+    "path": "Cargo.lock",
+    "bytes": 66575,
+    "sha256": "d051f9ef2105b0ba4fa32bc8a44f0745b56997fe2dd6cc70e456c26d19215b5d"
+  },
+  {
+    "path": "Cargo.toml",
+    "bytes": 262,
+    "sha256": "cd61e1e9b8275d3a71e4ad8d98a12d7cfd3911ac0d5facf2293448b6c73405a3"
+  },
+  {
+    "path": "CONTINUE_HERE.md",
+    "bytes": 3491,
+    "sha256": "5f1587568c8b310cd16937ebf4eba8c913e5e48317a9dca8663173dde9d54baf"
+  },
+  {
+    "path": "crates/mafia-core/Cargo.toml",
+    "bytes": 199,
+    "sha256": "9f5ae57e16ae114191de9f37a165e28800a4f5efaf2fbcb2935a35d142aca049"
+  },
+  {
+    "path": "crates/mafia-core/src/bunker.rs",
+    "bytes": 34509,
+    "sha256": "970eaa77d4d5e7b107f253636b50513811339b7f9d3275cc5fd7441077e0ac2d"
+  },
+  {
+    "path": "crates/mafia-core/src/catalog.rs",
+    "bytes": 3169,
+    "sha256": "ca9cae7e1bc7ee0ecf0adde8899728114e9746f8f1b42147489e2f10253219a0"
+  },
+  {
+    "path": "crates/mafia-core/src/city.rs",
+    "bytes": 65876,
+    "sha256": "46d5a2e53423d6dadc8b0e4e273eccad2837c24063e9ceb4686e73ce78100e03"
+  },
+  {
+    "path": "crates/mafia-core/src/city_tests.rs",
+    "bytes": 18553,
+    "sha256": "4dc1324cd5015ef20d839cbac1729c1fa1b04af47d51d836ff131aafa5bdc8f9"
+  },
+  {
+    "path": "crates/mafia-core/src/engine.rs",
+    "bytes": 22053,
+    "sha256": "fd135cd01f89f46794feeaeb771cb28335fbd3bf366aaf07c14d45cab6a378b5"
+  },
+  {
+    "path": "crates/mafia-core/src/lib.rs",
+    "bytes": 158,
+    "sha256": "1a5140688108d2cb99ce8e09ab5acb8e02b93b138cff40e5412091f20904d52d"
+  },
+  {
+    "path": "crates/mafia-core/src/shop.rs",
+    "bytes": 8108,
+    "sha256": "b1acf0322184ea720681627ceb6678d0b69f7e37df5d14a178a4caa38c69aac1"
+  },
+  {
+    "path": "crates/mafia-server/Cargo.toml",
+    "bytes": 1032,
+    "sha256": "b2dc1d3fc1e26eb8b7f091f053147416c9e00cdd104c9101c352a598e8804a6f"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0001_initial.sql",
+    "bytes": 2044,
+    "sha256": "165aba26939eb7611b6daba12568f7f2926b9c7640bf70c61a567e4d91bdc7ce"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0002_accounts_economy.sql",
+    "bytes": 5431,
+    "sha256": "d4b59714803f52edfc3338df1407fb79901e864cdb70109dd87f6897501510bc"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0003_rooms.sql",
+    "bytes": 2351,
+    "sha256": "62ee72d1065c11e65d0d0c209084ad79e99e8cd7ba4e9813bfa2bd2b55fda1b5"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0004_administration.sql",
+    "bytes": 1804,
+    "sha256": "d96b3dc816e55472c825b2b6ca8a89d2d9efac16ea71207dfc593734b47c0af9"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0005_payments.sql",
+    "bytes": 346,
+    "sha256": "0e503b5803c9583120df57f68c04ae5d1c1a1d6102f27a5bc3370123d308d86c"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0006_social.sql",
+    "bytes": 3846,
+    "sha256": "e6f5d229f06252326a12bf3c18f0d769c0b0752e0357d07d1d99ea698d193367"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0007_bunker.sql",
+    "bytes": 149,
+    "sha256": "ad92b2366bdb88324466bd01f99f0a862b8c03ae3ab37aa79045ca2baa5caf82"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0008_trades.sql",
+    "bytes": 175,
+    "sha256": "18f199642f6e209f597e50b5ee699ba3d6c31dd637f0b59ff69bfc86b398a8c0"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0009_groups.sql",
+    "bytes": 590,
+    "sha256": "ced7d3b6db95ba5d6b07f0e631aebd5a6c20074b91cc736ce8f0e1d085ce778f"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0010_telegram_games.sql",
+    "bytes": 1322,
+    "sha256": "1317ce1573bf9a28c963271f226324b391ef0569da01c7f1b871a7bb1b70c448"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0011_communications.sql",
+    "bytes": 1379,
+    "sha256": "5db4775102986407e131984642762f593345860af42488d245fdff10f5b96fdb"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0012_delivery_cooldowns.sql",
+    "bytes": 212,
+    "sha256": "e47890c8718f296c0f23f2a63a46a75b396103c7eeb3ae7784346f742b149b75"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0013_voice.sql",
+    "bytes": 338,
+    "sha256": "655954f905d18dc4d5b75f27bbefe8e2ddd54134375dac82b402d5aff18fcd5a"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0014_feature_flags.sql",
+    "bytes": 636,
+    "sha256": "4816058d0816e30bb4b0e7724ed9d9ac01f583c89dbd410282b0d290781544c7"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0015_room_chat.sql",
+    "bytes": 854,
+    "sha256": "30a6a3f5a0110f59fc6b16a0bb65fa8918d1d5b5d283b40233f36930591c2a1a"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0016_virtual_players.sql",
+    "bytes": 686,
+    "sha256": "e7b2b8535b86fe16bfd87233f5b87ad31c60dcfc186cd5852e015273d1a060b6"
+  },
+  {
+    "path": "crates/mafia-server/migrations/0017_refunds.sql",
+    "bytes": 555,
+    "sha256": "8233833e12b5ff5a20151ce4c0e6f105652512b2f9d710833636beed6d4f1840"
+  },
+  {
+    "path": "crates/mafia-server/src/admin.rs",
+    "bytes": 39353,
+    "sha256": "11b8e6e2a2b1fec401acb892ea0d0920d1c71800a7c2902ca026f8aec3fb6de9"
+  },
+  {
+    "path": "crates/mafia-server/src/api.rs",
+    "bytes": 32154,
+    "sha256": "61725abebf2ef58065813bbe84623878638ce3b2657e95f0a2cd693030203526"
+  },
+  {
+    "path": "crates/mafia-server/src/auth.rs",
+    "bytes": 9219,
+    "sha256": "a8e40f8fa27ef3b46b3457ffad10fef569ff56f9e8422df62888a0e0e70d6cd0"
+  },
+  {
+    "path": "crates/mafia-server/src/broadcast.rs",
+    "bytes": 3060,
+    "sha256": "bf2d352f2d9760ea7adedd674e1569355bb03a94c7fe7cdeb9f2b47bb9429556"
+  },
+  {
+    "path": "crates/mafia-server/src/bunker_catalog.rs",
+    "bytes": 9415,
+    "sha256": "a2313ec307d1418139f4db5963e066d34d4b49dd459b30e302ed2d27b6a878ba"
+  },
+  {
+    "path": "crates/mafia-server/src/chat.rs",
+    "bytes": 7268,
+    "sha256": "2f0da6050b334a20d49b462a30533982f3a90b94f71d1aadd938941effc72cda"
+  },
+  {
+    "path": "crates/mafia-server/src/couples.rs",
+    "bytes": 11690,
+    "sha256": "f99e6be6f855e5d012a73ed7f758683a55e695845e936f6880724ece1804e3ae"
+  },
+  {
+    "path": "crates/mafia-server/src/delivery.rs",
+    "bytes": 4693,
+    "sha256": "97780186f9b66e3c1db243c439466810496e6ded5c4e7eac73594ee62e8d7f60"
+  },
+  {
+    "path": "crates/mafia-server/src/economy.rs",
+    "bytes": 20064,
+    "sha256": "9ec4f1b8bce12199df593cb97f3c1ef4c386cfb169a2bc5b3b0037fd000bb84a"
+  },
+  {
+    "path": "crates/mafia-server/src/features.rs",
+    "bytes": 2406,
+    "sha256": "87daeba36abe40c71053f8fd96cf7fcaae4a10497aed962a24e42b6d3a9b415d"
+  },
+  {
+    "path": "crates/mafia-server/src/groups.rs",
+    "bytes": 9753,
+    "sha256": "aba826e30bc5d376f6cd40149c61cd509834d3a0463595b48562566c748c874f"
+  },
+  {
+    "path": "crates/mafia-server/src/i18n.rs",
+    "bytes": 4794,
+    "sha256": "ca19427a33a90fecf44bba7bf4d38642098b019f133a92f6c7227a9fc1335ade"
+  },
+  {
+    "path": "crates/mafia-server/src/league.rs",
+    "bytes": 24110,
+    "sha256": "593781ad7f2e30f7cf77215140dc4ecc6e3f82416e8cf8d63ba6ba5fbc764157"
+  },
+  {
+    "path": "crates/mafia-server/src/lib.rs",
+    "bytes": 438,
+    "sha256": "3a24196593af70e6089d69721ed9681182cc5470733ba56766fe37dad8bb0f70"
+  },
+  {
+    "path": "crates/mafia-server/src/main.rs",
+    "bytes": 7048,
+    "sha256": "449c85cccfd7990ace714c970dbd146f30497953f7626f407fc3a672242b1a73"
+  },
+  {
+    "path": "crates/mafia-server/src/payments.rs",
+    "bytes": 8187,
+    "sha256": "7a722ebf543c8f7b4863bae8017407b0f0fdf981efaf58f2fc5ba545deae6319"
+  },
+  {
+    "path": "crates/mafia-server/src/profiles.rs",
+    "bytes": 7961,
+    "sha256": "6a163c3d0b0ab423df48eea8bb4115f27d731ec6524533932e7e94d1afccfaeb"
+  },
+  {
+    "path": "crates/mafia-server/src/refunds.rs",
+    "bytes": 6763,
+    "sha256": "b0b7718a760281ce0033c786d3fcd9783f85657af65be673a91e991e7ff4aa42"
+  },
+  {
+    "path": "crates/mafia-server/src/robots.rs",
+    "bytes": 7867,
+    "sha256": "893b47363fd1a3f0883e43c3e8e1b784a0b54e1fd9ba1201de853c435e613a65"
+  },
+  {
+    "path": "crates/mafia-server/src/room_game.rs",
+    "bytes": 9515,
+    "sha256": "9bf13fe44cc0869f3450ee97bd5edfc8439dc1265fdb345a4cb0c4ad35a00293"
+  },
+  {
+    "path": "crates/mafia-server/src/rooms.rs",
+    "bytes": 37759,
+    "sha256": "d0baa602d2286315f15be7e7bdb84751455ac2a85d761ab595a9212798b0d533"
+  },
+  {
+    "path": "crates/mafia-server/src/settings.rs",
+    "bytes": 1924,
+    "sha256": "42c9b528c9ef8bc76979132c0e7d4445702504c08b656c4193a88c9869916e9a"
+  },
+  {
+    "path": "crates/mafia-server/src/store.rs",
+    "bytes": 5326,
+    "sha256": "90220a2a0859b7950e089313ce184f64b10fb391fd1b20055bc755b074f981bd"
+  },
+  {
+    "path": "crates/mafia-server/src/subscriptions.rs",
+    "bytes": 3543,
+    "sha256": "4dc2008cdd212ca89613d3a0ee99938afdb840060ae36e49d4dd1f92d824aabb"
+  },
+  {
+    "path": "crates/mafia-server/src/telegram.rs",
+    "bytes": 37458,
+    "sha256": "11abd85a275f8cdc2e4504f568173b51e90c08fd8e1b94ea9229a2ee0232503f"
+  },
+  {
+    "path": "crates/mafia-server/src/telegram_games.rs",
+    "bytes": 51026,
+    "sha256": "94db628a68cda33c085ad5e60435786f1421ec3945c2d3d80f5f3f296e982595"
+  },
+  {
+    "path": "crates/mafia-server/src/voice.rs",
+    "bytes": 15154,
+    "sha256": "ac087166ca9541a2029f797ddc1fc1e0b6154efcba79f6b2add5c989855f7132"
+  },
+  {
+    "path": "crates/mafia-server/tests/admin.rs",
+    "bytes": 14206,
+    "sha256": "9dc4c8ff543e34d4ae7c5e814621c065d9d9bea9410e4ffd62a240488ec0d949"
+  },
+  {
+    "path": "crates/mafia-server/tests/bunker.rs",
+    "bytes": 9856,
+    "sha256": "2fa9f21c298807db6c81f6b2596acf4564369ffcff9ecc266f21dc6bdae9ec37"
+  },
+  {
+    "path": "crates/mafia-server/tests/chat.rs",
+    "bytes": 6545,
+    "sha256": "c856a74dbabf99336c593a3bc799eb0a97694eca196b1200830bdd0f5f3fd1cd"
+  },
+  {
+    "path": "crates/mafia-server/tests/communications.rs",
+    "bytes": 9930,
+    "sha256": "c87a554414030d409d386ba4e8d76b7fa82171a9028c1dbc867afbfb93b4561b"
+  },
+  {
+    "path": "crates/mafia-server/tests/economy.rs",
+    "bytes": 9540,
+    "sha256": "4b5659ced1ae185306a1f91141f383a3f8b39d634ee0969a40018158d4f8fa1c"
+  },
+  {
+    "path": "crates/mafia-server/tests/features.rs",
+    "bytes": 6161,
+    "sha256": "c480e7c7befbefba75473c82acfc7fc3c9abdeab45a6dce07bf920cd3d32e11e"
+  },
+  {
+    "path": "crates/mafia-server/tests/groups.rs",
+    "bytes": 5583,
+    "sha256": "fe6cbfcd658b987f5258c44a4a096813572eb8a694c5b7dbfd5953288b821578"
+  },
+  {
+    "path": "crates/mafia-server/tests/payments.rs",
+    "bytes": 8973,
+    "sha256": "7ed5dbffce2a3ff95571dbc32161030c6652f8f303714c63fa6c72911508cdce"
+  },
+  {
+    "path": "crates/mafia-server/tests/postgres.rs",
+    "bytes": 3577,
+    "sha256": "1daffdbdfc8f54166cd64bea247ac8d1a6309471b1c8349f225f1620da46d2f2"
+  },
+  {
+    "path": "crates/mafia-server/tests/robots.rs",
+    "bytes": 7426,
+    "sha256": "7717affa9aabe9030e721a7716b350a479d47efc3f036a402a8dc715acb831d4"
+  },
+  {
+    "path": "crates/mafia-server/tests/rooms.rs",
+    "bytes": 11638,
+    "sha256": "3ce314b3df68da159300b15b79420efe847a187e1826a6510138a2c7f04a99c6"
+  },
+  {
+    "path": "crates/mafia-server/tests/social.rs",
+    "bytes": 10517,
+    "sha256": "ade003c4db6e7b7c9d3dc25bb4b874df4c4d9b59d18bbd0d4ca8e9ff8b72349a"
+  },
+  {
+    "path": "crates/mafia-server/tests/trades.rs",
+    "bytes": 5120,
+    "sha256": "b83ea5c452131de578188773e0b30eff085652c6590118bf382b8e810c6c5dbc"
+  },
+  {
+    "path": "crates/mafia-server/tests/voice.rs",
+    "bytes": 9986,
+    "sha256": "e42ab075a1674d10a275aa2be8797052727fb35b7a834af81d7de61ea5168122"
+  },
+  {
+    "path": "design-reference/README.md",
+    "bytes": 396,
+    "sha256": "b148cbe3d0d7dd3b701dc4166ae2722951df31de0e18507b61a65500b3a1e231"
+  },
+  {
+    "path": "Dockerfile",
+    "bytes": 921,
+    "sha256": "e15003fe850070afcc52ef4989a3d9d1a807521e69f0b67f69a63d2a5e5f55a0"
+  },
+  {
+    "path": "docs/ACCEPTANCE_CHECKLIST.md",
+    "bytes": 3957,
+    "sha256": "3c717eb2227bc6c3f607f08bcaf5acdfc68185f65ca5de3bc7c5d909298b8d0d"
+  },
+  {
+    "path": "docs/ADMINISTRATION.md",
+    "bytes": 5108,
+    "sha256": "fcd9877826ae9a9e0a0fe01be9e513929116ad4d5db9b54e277ea65305cb6a19"
+  },
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "bytes": 4605,
+    "sha256": "72d0776f4a04b882e9f1ba703e446d1e127d8f63f1c91f5205f548f5fbbb26e5"
+  },
+  {
+    "path": "docs/DEPLOY_HANDOFF.md",
+    "bytes": 2759,
+    "sha256": "201e2986e529daa5aa9fd1343e9406e2b79ed27d7bacf3c34e60612e8e7fbf35"
+  },
+  {
+    "path": "docs/designs/kartaxona/billiards-gameplay-v1.png",
+    "bytes": 1887992,
+    "sha256": "30ef894bd31e5aef1526c8ed923f91589333809b5b4257cc617050acb521609f"
+  },
+  {
+    "path": "docs/designs/kartaxona/BOARD_GAMES_FINAL_EDITS.json",
+    "bytes": 2395,
+    "sha256": "ef5394a20dcc6a2c62af30258a5b0e095828175c5cede9341317c91412a3471e"
+  },
+  {
+    "path": "docs/designs/kartaxona/bura-original-busy-table-voice-v3.png",
+    "bytes": 2259322,
+    "sha256": "2d5c3ce7d29cdb9d41ac66f0ebfad581913d122a27e407616752073bdfd6a07c"
+  },
+  {
+    "path": "docs/designs/kartaxona/bura-original-polished-4players-v2.png",
+    "bytes": 2514056,
+    "sha256": "f3788ba34c750e22e9e6a95139ccfce2247e6874c106d1d366499781ba914efb"
+  },
+  {
+    "path": "docs/designs/kartaxona/bura-portrait-optimized-v5.png",
+    "bytes": 2376421,
+    "sha256": "32a400429b03dac5f3f22805c0dbc26420fcc8fdf6c6792f22c0fe9b5185f1c6"
+  },
+  {
+    "path": "docs/designs/kartaxona/card-games-landscape-optimized-v5.png",
+    "bytes": 2582470,
+    "sha256": "0ed1bbe12bb3cb83bfd858460d4e58b0a1831b874c1f5ec92652921efcf43ac2"
+  },
+  {
+    "path": "docs/designs/kartaxona/card-mode-creation-and-join-v2.png",
+    "bytes": 1638087,
+    "sha256": "b8b69788d404a64c4d7923714e4fcfc8df44d403fce61591ece386a7ef43f4d9"
+  },
+  {
+    "path": "docs/designs/kartaxona/card-mode-next-screens-v1.png",
+    "bytes": 1884635,
+    "sha256": "8ba9d90bfe5814a9cad27c34b3936d6b32a6d0fce1343a5da8ee4a3fd00f7649"
+  },
+  {
+    "path": "docs/designs/kartaxona/CARD_ENTRY_AND_FLOW_V3_PROMPTS.json",
+    "bytes": 6292,
+    "sha256": "04680de5c84874511033a7928e49e22d46002aadd7ca49776d0dcb3f848ac56e"
+  },
+  {
+    "path": "docs/designs/kartaxona/CARD_FINAL_VARIANTS_V5_PROMPTS.json",
+    "bytes": 4209,
+    "sha256": "05f3e87be01f09ea4ae7c9f96b9f127702ccf4abfc778e842c947d2c37b8d0f5"
+  },
+  {
+    "path": "docs/designs/kartaxona/cards-portrait-fan-v7.png",
+    "bytes": 2254366,
+    "sha256": "843008347a3bf6269d0e27264aef89a6b9f3fa35c2f5d3476daeae72dcc2fbf3"
+  },
+  {
+    "path": "docs/designs/kartaxona/cards-portrait-optimized-v6.png",
+    "bytes": 2384917,
+    "sha256": "557766989f158e1e3f1b0917254d71a835dce9800eced8aacd3bdc5cbb7a8dbb"
+  },
+  {
+    "path": "docs/designs/kartaxona/cards-user-layout-v4.png",
+    "bytes": 2421957,
+    "sha256": "a491e2cc95dcc0fc7f1c491c49c86512d8e832814b27f87f86cd422043e8eb95"
+  },
+  {
+    "path": "docs/designs/kartaxona/CARDS_LAYOUT_V4_PROMPT.json",
+    "bytes": 3316,
+    "sha256": "115c556fca66749a5230fe1bc37ba9ab2b0a5fb4f6fe9e2a10970e97dc4ce936"
+  },
+  {
+    "path": "docs/designs/kartaxona/CARDS_PORTRAIT_V6_PROMPT.json",
+    "bytes": 2690,
+    "sha256": "23ccdf38a550a36b6d334a1eb6b415ce348039b60316e9a3bfed0a2c0ff84bfe"
+  },
+  {
+    "path": "docs/designs/kartaxona/CARDS_PORTRAIT_V7_PROMPT.json",
+    "bytes": 2125,
+    "sha256": "001e68dd5ad80a3d7e153fd76190ef5fee1234e66efe4476ba8b649a3f781210"
+  },
+  {
+    "path": "docs/designs/kartaxona/checkers-gameplay-v1.png",
+    "bytes": 1937891,
+    "sha256": "5c4b04c1969888b92e81e04339f731b5ea1a961602597264a03506ef8c5fe95c"
+  },
+  {
+    "path": "docs/designs/kartaxona/checkers-gameplay-v2.png",
+    "bytes": 1911442,
+    "sha256": "f0ac0082eb7905525ce3c3160233d3a637fc36f8752d5e9f0a1474062345bcc5"
+  },
+  {
+    "path": "docs/designs/kartaxona/chess-gameplay-v1.png",
+    "bytes": 1908785,
+    "sha256": "b960cf062b72ceb00f6fa5d34a1e626316cc7539a0eb6ed69b58108871b7c7cf"
+  },
+  {
+    "path": "docs/designs/kartaxona/chess-gameplay-v2.png",
+    "bytes": 1880058,
+    "sha256": "07dddfaf5d62400b87212e284be1a71d5f2410ef5ed1c17a6f8e5801fa4c115f"
+  },
+  {
+    "path": "docs/designs/kartaxona/durak-original-busy-table-voice-v3.png",
+    "bytes": 2285740,
+    "sha256": "580644cd861a955e194b466d467095fc9401d96fb2eebf98d516a49a4e1c8118"
+  },
+  {
+    "path": "docs/designs/kartaxona/durak-original-polished-4players-v2.png",
+    "bytes": 2455333,
+    "sha256": "c93cbeacade2042d46c1e599766d7abb02f783a1126558a25a5801675086ed28"
+  },
+  {
+    "path": "docs/designs/kartaxona/durak-portrait-optimized-v5.png",
+    "bytes": 2502974,
+    "sha256": "05a4ca2e1bb6ae84cfa1d4afc5edcc82f7a06284a43c3d7169b8fe99ee3d821a"
+  },
+  {
+    "path": "docs/designs/kartaxona/DURAK_OPTIMIZED_V5_PROMPT.json",
+    "bytes": 4278,
+    "sha256": "2af4dcf99c80eed3ec63f6e59a8c9987795e8417a84c6cfd645208b2db5678b0"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-billiards-v1.png",
+    "bytes": 1698555,
+    "sha256": "5f9ff8154ffae33c82cec69e6e611b91528674d56629780128c2763503bb9c14"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-bura-v1.png",
+    "bytes": 1705164,
+    "sha256": "1bf970d2874e173e9985330107a528ce72ce3eaae8aae735e2ee8ce2bccf7112"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-bura-v3.png",
+    "bytes": 1741860,
+    "sha256": "1614ad53daa757842208e91b675b5551d1620f1da51f2fabfa28cab1719cd6f3"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-bura-v4.png",
+    "bytes": 1721426,
+    "sha256": "259849f68398d0394e5e63c1f6848eaafb7fa5260a0dedb5db128c01b8214173"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-checkers-v1.png",
+    "bytes": 1721963,
+    "sha256": "84e3cdb616c3c6a9407d232ccc81d7ca3189c0641c16ed7cc9f9f8ca80c345b2"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-chess-v1.png",
+    "bytes": 1604461,
+    "sha256": "5a5bc6d2e3345a59634d697cf6b7189c156694a451b527c5dcfba6189a01caec"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-durak-v1.png",
+    "bytes": 1672788,
+    "sha256": "115b5ca66555343bcffb4a6c278850664a223e3dae8ca70218cb884f3f9b290b"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-durak-v3.png",
+    "bytes": 1624385,
+    "sha256": "48b254b301a022a501432e58734735b7ec9b37bb3152a7d85e11edb85805bace"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-durak-v4.png",
+    "bytes": 1663958,
+    "sha256": "51312a669e3e6dc9d103005c7da4e7a009f22c6e4e733e572e2d120d7b6c1725"
+  },
+  {
+    "path": "docs/designs/kartaxona/entry-mafia-v1.png",
+    "bytes": 1673399,
+    "sha256": "ab5699868af3898336ea8e0f9c0e7ecd1710557bf31e8a9232ea3ca9f5823c71"
+  },
+  {
+    "path": "docs/designs/kartaxona/ENTRY_AND_CREATION_ONLY_PROMPTS_V4.json",
+    "bytes": 6240,
+    "sha256": "238c0b8e13b5900a6b5dc03d9e239fa35b72406b6c1ab6ae4984f08470833c85"
+  },
+  {
+    "path": "docs/designs/kartaxona/ENTRY_CARD_CORRECTIONS_V2.json",
+    "bytes": 2129,
+    "sha256": "cd0448d1af862d7d60c20ae76868dae20fbe7fc6f2f45c0a949f1fec6d5b2b65"
+  },
+  {
+    "path": "docs/designs/kartaxona/ENTRY_CARDS_PORTRAIT_V4_PROMPT.json",
+    "bytes": 1985,
+    "sha256": "5778b50780f1ab1d1b7112f9af2e526559567be0f57c2c2f8a5527d3f4398d41"
+  },
+  {
+    "path": "docs/designs/kartaxona/ENTRY_REMAINING_FINAL_PROMPTS.json",
+    "bytes": 5666,
+    "sha256": "5c1f05482968052f5bf0221b60a1369538ff7fdbee3a489162d36db9823ef986"
+  },
+  {
+    "path": "docs/designs/kartaxona/ENTRY_SCREEN_PROMPTS.json",
+    "bytes": 17329,
+    "sha256": "b4953c897869013c86230957b55fb86650742de1f325540e2f8c0701c80ee719"
+  },
+  {
+    "path": "docs/designs/kartaxona/GAMEPLAY_PROMPTS.json",
+    "bytes": 21559,
+    "sha256": "8e0c69bb6b5a8a8edca96a5f7b8b7cc1a0fbd408d18fe325ae2cd2a052f92b2c"
+  },
+  {
+    "path": "docs/designs/kartaxona/GAMEPLAY_PROMPTS_V2.json",
+    "bytes": 21676,
+    "sha256": "96897596723ac4e20e1ce922308be132987ef79b19680a0b16cb45a71a0c09c6"
+  },
+  {
+    "path": "docs/designs/kartaxona/GAMEPLAY_PROMPTS_V3.json",
+    "bytes": 23324,
+    "sha256": "3acf3000c71874efff15791aeb64c2ebceed498fa30c3989e78ea1e0421a7e19"
+  },
+  {
+    "path": "docs/designs/kartaxona/hub-complete-v2.png",
+    "bytes": 1795489,
+    "sha256": "5e35aa96ac3d3685cd67bd9e51e1bd0884ff8581e7b33fcd53658aa2775569d2"
+  },
+  {
+    "path": "docs/designs/kartaxona/HUB_ASSETS_V1.md",
+    "bytes": 2689,
+    "sha256": "ccb5de5322d13f05c4d15bd32361e4b176b691caeb0f8be7237a162a1f56d6a3"
+  },
+  {
+    "path": "docs/designs/kartaxona/HUB_V2_PROMPT.json",
+    "bytes": 2624,
+    "sha256": "28cc22f0181f7bdba96afb5c97163c50e8cd7f9e94ae782483e31ec9e5697483"
+  },
+  {
+    "path": "docs/designs/kartaxona/implemented-entry-bura-portrait-v2.jpg",
+    "bytes": 36376,
+    "sha256": "743628d9eea7a1844822ecaaf7d4be559f582e7a9bbe6e322834f0b17c81c7ad"
+  },
+  {
+    "path": "docs/designs/kartaxona/implemented-entry-durak-landscape-v2.jpg",
+    "bytes": 36421,
+    "sha256": "bcd0fcb2a6877ee4a46d93cf378ab72983314d5f8652f8e71c13c4e477a46d98"
+  },
+  {
+    "path": "docs/designs/kartaxona/implemented-hub-portrait-v2.jpg",
+    "bytes": 55383,
+    "sha256": "455b358af46057a9546a227fd993a36bcc105121363dc984ba490685c3285f9d"
+  },
+  {
+    "path": "docs/designs/kartaxona/landscape-games-v1.png",
+    "bytes": 1702569,
+    "sha256": "e4700e75eca91e10717c698d30e7c1da891be4d4c74875591118c73a549c5717"
+  },
+  {
+    "path": "docs/designs/kartaxona/mafia-gameplay-v1.png",
+    "bytes": 1746423,
+    "sha256": "e61e296daebafae2fc82b008123acd926618db87c169091af1b744669fd5be34"
+  },
+  {
+    "path": "docs/designs/kartaxona/ORIENTATION_AND_KEYBOARD.md",
+    "bytes": 2093,
+    "sha256": "1cc3b54a9664dbbe2e34d3d461f50a92759cada93d0b137fb8d1abc91794aaa8"
+  },
+  {
+    "path": "docs/designs/kartaxona/portrait-onboarding-settings-v1.png",
+    "bytes": 1702259,
+    "sha256": "83aaf2fea94d42974fe62e67127b5eb527f77adf54eb8c1fb35079c9e3fdfcaa"
+  },
+  {
+    "path": "docs/designs/kartaxona/PROMPTS.md",
+    "bytes": 5736,
+    "sha256": "e9c7ab7a41b2aeea9c8d73f3f354d25826aaa784891f2aa48f71e01f8c90a4dd"
+  },
+  {
+    "path": "docs/designs/kartaxona/README.md",
+    "bytes": 7029,
+    "sha256": "bf0bb54773165b994b39e6f64aa163932a73ae42bb14b0993519ad8668c38860"
+  },
+  {
+    "path": "docs/designs/kartaxona/reference-user-card-layout.png",
+    "bytes": 1085709,
+    "sha256": "d9dbe15a0d53cc7f891e23f963676a1dd0c4d3eac5ee017b8569e4a4f8163b2d"
+  },
+  {
+    "path": "docs/designs/kartaxona/rejected-entry-before-v2.jpg",
+    "bytes": 21877,
+    "sha256": "e244314b35a9d7675cbe18dc828a7c0a88a2436c685d08237b4212cea3c12192"
+  },
+  {
+    "path": "docs/designs/kartaxona/UX_FLOW.md",
+    "bytes": 3085,
+    "sha256": "2f034c5e003ca473d4935624f9a388742561e0cf7e08cee90393bd0d928323d9"
+  },
+  {
+    "path": "docs/IMPLEMENTATION_STATUS.md",
+    "bytes": 10675,
+    "sha256": "2bf53ec1e34c46f9c13388bddaf4c5a75706cdc27ce83843464773070c094873"
+  },
+  {
+    "path": "docs/KARTAXONA_CAPACITY.md",
+    "bytes": 7018,
+    "sha256": "fbd8431c5f4676b10ec24263699882305b628578beaf0bb898dbe17b5b13cd8a"
+  },
+  {
+    "path": "docs/LOCALIZATION.md",
+    "bytes": 1764,
+    "sha256": "324feea8e32eaa85230fde779a81bda2562d97e309bfe5306d46e3b0119b5f90"
+  },
+  {
+    "path": "docs/mafia-reference/bunker_catalog_observed.json",
+    "bytes": 3766,
+    "sha256": "db481261d683e41059a133deb3aeebfa3c260ae6f2bfb34f55d5855498744b3c"
+  },
+  {
+    "path": "docs/mafia-reference/bunker_observations.json",
+    "bytes": 5595,
+    "sha256": "91c879b7ddd65fe2ba3c372faf0271adaab0da598b28d9176acf756fef32cf23"
+  },
+  {
+    "path": "docs/mafia-reference/catalog.json",
+    "bytes": 19000,
+    "sha256": "a877110c3661103c7452c90155011d14caff149bcdd4a18e72d73557674e1495"
+  },
+  {
+    "path": "docs/mafia-reference/MAFIA_BOT_TOLIQ_TOPLAM.html",
+    "bytes": 4592209,
+    "sha256": "96f6e7f55f13eb316882f68232b9fcbadf9cd1753130fccbfd67482624253692"
+  },
+  {
+    "path": "docs/mafia-reference/NOTES.md",
+    "bytes": 16023,
+    "sha256": "86a83c25008d29d2e83f816c66083aa369cd23e3ab7dcca268d2d647213e935c"
+  },
+  {
+    "path": "docs/mafia-reference/role_cards.json",
+    "bytes": 8436,
+    "sha256": "ef1b829e1e68e938605b6d1d183ed1175ae10652d6fd8f4e229cde9bea9d8c57"
+  },
+  {
+    "path": "docs/NEXT_STEPS.md",
+    "bytes": 12105,
+    "sha256": "0d112a6598642b5e7612b0e0edfb46ee4c720d3b23a2a10ee36b60be2f3596dc"
+  },
+  {
+    "path": "docs/PROJECT_NOTES.md",
+    "bytes": 1482,
+    "sha256": "1a9bd7b672a5b078a6cf80f25adea99f746a2c968c284158eb539608ebb17c0d"
+  },
+  {
+    "path": "docs/REFUNDS.md",
+    "bytes": 1835,
+    "sha256": "40bbd878ff59e1272a3504a103c2646fab5ff671ddd08ee07a190a31fdde8457"
+  },
+  {
+    "path": "docs/RUST_VALIDATION.md",
+    "bytes": 10756,
+    "sha256": "77bb810af03345fff3f1a8130c40c650b343f1e4aef03663565beaa3105ee175"
+  },
+  {
+    "path": "docs/USER_REQUESTS.md",
+    "bytes": 19510,
+    "sha256": "fc3f3285eb2ca74b317d556a7f2b9b31c4ce1170ea879cfba1b98a5b0ca9fae5"
+  },
+  {
+    "path": "docs/VOICE_AND_CHAT.md",
+    "bytes": 2417,
+    "sha256": "79f0fb96f22ced2dc27edbca527a26848637051391e87743062e45c4c93d6d63"
+  },
+  {
+    "path": "docs/WORK_LOG.md",
+    "bytes": 41655,
+    "sha256": "58dcebc1fb0b0559ceca0055fe6adfdb791553fa11bd0062cad24c9d5606fe2a"
+  },
+  {
+    "path": "README.md",
+    "bytes": 7106,
+    "sha256": "f264aacffb6de59202093d8f3cbc555782da45adda04bd72cf81d8e64ccc247b"
+  },
+  {
+    "path": "render.yaml",
+    "bytes": 980,
+    "sha256": "fc7e7165aa1231adf8a8237a00d95535cca7235b54fa332e8cc2fe2a0b3585ba"
+  },
+  {
+    "path": "scripts/build-i18n.py",
+    "bytes": 4246,
+    "sha256": "45300c3110d4f9b4c5b8c0cb034a6701267dc7c69ddcf28921845c0dc5f1f534"
+  },
+  {
+    "path": "scripts/build_mafia_reference.py",
+    "bytes": 21417,
+    "sha256": "fbed794c79d859db5225d3d34d3d405f37d5a2b6a94997ebde0e411426d32482"
+  },
+  {
+    "path": "scripts/localize-ui-source.py",
+    "bytes": 1827,
+    "sha256": "95e34e472f32fe2018c36d6dc1429d62d686de89a52cc9a2113b5ce720fb3758"
+  },
+  {
+    "path": "scripts/package-source.py",
+    "bytes": 2032,
+    "sha256": "432446bfd51f5e754565069e25d3187c5a3b20f9e09a5d3cfb755a008b59cca0"
+  },
+  {
+    "path": "scripts/qa-preview.cjs",
+    "bytes": 3909,
+    "sha256": "7f5502c2fbf7a48c54d8467a228d106070391723433ebf156ce2ce3670d7bc1b"
+  },
+  {
+    "path": "scripts/start-mafia.ps1",
+    "bytes": 2626,
+    "sha256": "6c9525415df1e6e7eabd7987b3930aa0e0a90cf87deb96aab9b5dd1e35f23934"
+  },
+  {
+    "path": "scripts/test-docker.ps1",
+    "bytes": 2004,
+    "sha256": "9d56223e8e1e08c75e43df50150447e139e11fb467a2bd0225604304532f4b5b"
+  },
+  {
+    "path": "scripts/test-http-flow.cjs",
+    "bytes": 8609,
+    "sha256": "842fc0151ec925495f38d18c5e4f96d6d892e1a9d1fe5b007eff242c1ae41817"
+  },
+  {
+    "path": "scripts/test-i18n.cjs",
+    "bytes": 6768,
+    "sha256": "c9d8e9e70aa40a2dfc57a35f5b87ea29f84273783450a949649cddc3c508843b"
+  },
+  {
+    "path": "scripts/test-recovery.ps1",
+    "bytes": 2455,
+    "sha256": "ba4c2187f1259bcc94cebd144f673a3d4c7d2c5b312e87f9f8830044863e52ad"
+  },
+  {
+    "path": "scripts/test-voice-codec.cjs",
+    "bytes": 2590,
+    "sha256": "1a6ae12f9b9df87bdb37f008a0c8125f59b9b076f35dcee95d357a8ac6b11e9d"
+  },
+  {
+    "path": "scripts/verify.ps1",
+    "bytes": 1783,
+    "sha256": "a66b019a6d54161e4b826be0ecbba6800a96bef719806b584d92eb9c8c2277df"
+  },
+  {
+    "path": "web/admin.js",
+    "bytes": 20099,
+    "sha256": "4b40f8b6158c10f66b1b5afd281a9efaf6c5679d0f64e7b3d4edb7b1ffb373ff"
+  },
+  {
+    "path": "web/app.js",
+    "bytes": 57060,
+    "sha256": "b769764d230b0c0eb2f6fd4ca477d13e90ae351b207e473e684dc559f6b97a40"
+  },
+  {
+    "path": "web/chat.js",
+    "bytes": 2945,
+    "sha256": "631989d3e3f5422e06869329d751891e8b76845eda9ec57460d9fe22d57ce095"
+  },
+  {
+    "path": "web/i18n.js",
+    "bytes": 110854,
+    "sha256": "e721813e69a2bd5840873dcc50aaed38a33d116629b0546b17506f9bbfbe9c59"
+  },
+  {
+    "path": "web/index.html",
+    "bytes": 876,
+    "sha256": "9ce5857c8cae6d66a1466b48b03e2844fbdcb16d1a85801821bca1ae8243394c"
+  },
+  {
+    "path": "web/locales/roles.json",
+    "bytes": 40472,
+    "sha256": "6ce4ca6e806c178b07e12a5c3fb365251973111f6ceb33814108d9c1ef2437cd"
+  },
+  {
+    "path": "web/locales/strings.json",
+    "bytes": 75205,
+    "sha256": "ab63dd4c4cde3dcb0805568645579dbb76007128711fd9735020ff527a61fbd1"
+  },
+  {
+    "path": "web/social.js",
+    "bytes": 20380,
+    "sha256": "4992c4b6dc81f3dc53ba616499df18530065ddcea349e3d7a0784c71264bec5e"
+  },
+  {
+    "path": "web/style.css",
+    "bytes": 19919,
+    "sha256": "ea69fa3e19fbc0f88f9a337a62fa0e6cc9c6c4c7357e08bea6edb6d9628a4a75"
+  },
+  {
+    "path": "web/voice-worklet.js",
+    "bytes": 1320,
+    "sha256": "a380775072d9f71b036d0d98c536a10c5dd7ba7dec21749ad139c1a037c9a59e"
+  },
+  {
+    "path": "web/voice.js",
+    "bytes": 7667,
+    "sha256": "21cd74ba99d33d3cc8f69173bb6f181a97fdd6b9b8807f68e7f78460c685de2f"
+  }
+]

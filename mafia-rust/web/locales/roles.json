@@ -1,0 +1,580 @@
+{
+  "mafia": {
+    "ru": {
+      "name": "Мафия",
+      "summary": "Каждую ночь атакует одного человека.",
+      "text": "Каждую ночь убивает одного человека. Знает союзников по Мафии и не может атаковать их. Победа: мафиози осталось не меньше, чем мирных жителей."
+    },
+    "en": {
+      "name": "Mafia",
+      "summary": "Attacks one person each night.",
+      "text": "Kills one person each night. Knows Mafia teammates and cannot attack them. Wins when Mafia members equal or outnumber civilians."
+    },
+    "source": {
+      "name": "Mafia",
+      "summary": "Har kecha bir kishiga hujum qiladi.",
+      "text": "Har tunda bir kishini o‘ldiradi. Mafia sheriklarini biladi va ularga hujum qila olmaydi. G‘alaba: mafia soni aholiga teng yoki undan ko‘p bo‘lganda."
+    }
+  },
+  "don": {
+    "ru": {
+      "name": "Дон",
+      "summary": "Глава Мафии; принимает окончательное решение и ищет Комиссара.",
+      "text": "Последнее слово в атаке Мафии остаётся за Доном: стреляют в выбранную им цель. Дополнительно каждую ночь проверяет одного человека и узнаёт, Комиссар ли он. Знает союзников по Мафии. Победа: мафиози осталось не меньше, чем мирных жителей."
+    },
+    "en": {
+      "name": "Don",
+      "summary": "Mafia leader; makes the final decision and searches for the Commissioner.",
+      "text": "Has the final say in the Mafia attack: the target chosen by the Don is shot. Also checks one person each night to learn whether they are the Commissioner. Knows Mafia teammates. Wins when Mafia members equal or outnumber civilians."
+    },
+    "source": {
+      "name": "Don",
+      "summary": "Mafia boshlig‘i; oxirgi qaror uniki, komissarni qidiradi.",
+      "text": "Mafia hujumida oxirgi so‘z Donniki: u tanlagan nishon otiladi. Qo‘shimcha ravishda har tunda bir odamni tekshirib, komissarmi-yo‘qmi biladi. Mafia sheriklarini biladi. G‘alaba: mafia soni aholiga teng yoki ko‘p bo‘lganda."
+    }
+  },
+  "journalist": {
+    "ru": {
+      "name": "Журналист",
+      "summary": "Узнаёт посетителей собеседника и их роли.",
+      "text": "На стороне Мафии. Каждую ночь берёт интервью у одного человека и видит имена и роли только тех, кто приходил к нему. Знает союзников по Мафии. Побеждает вместе с Мафией."
+    },
+    "en": {
+      "name": "Journalist",
+      "summary": "Learns who visited the interviewee and their roles.",
+      "text": "On the Mafia side. Interviews one person each night and sees the names and roles only of people who visited that person. Knows Mafia teammates. Wins with the Mafia."
+    },
+    "source": {
+      "name": "Jurnalist",
+      "summary": "Suhbatdoshiga kelgan odamlar va ularning rollarini biladi.",
+      "text": "Mafia tomonida. Har tunda bir odamdan intervyu oladi; faqat o‘sha odamning oldiga kelganlarning ismi va rolini ko‘radi. Mafia sheriklarini biladi. Mafia bilan yutadi."
+    }
+  },
+  "lawyer": {
+    "ru": {
+      "name": "Адвокат",
+      "summary": "Скрывает мафиози от проверки и защищает от приговора.",
+      "text": "Каждую ночь защищает одного мафиози. При проверке Комиссаром тот выглядит как Мирный житель. Знает союзников по Мафии. Побеждает с Мафией."
+    },
+    "en": {
+      "name": "Lawyer",
+      "summary": "Hides a Mafia member from investigation and protects against judgment.",
+      "text": "Protects one Mafia member each night. If the Commissioner investigates that person, the result shows Civilian. Knows Mafia teammates. Wins with the Mafia."
+    },
+    "source": {
+      "name": "Advokat",
+      "summary": "Mafiani tekshiruvdan yashiradi va hukmdan himoya qiladi.",
+      "text": "Har tunda bir mafia a’zosini himoyaga oladi. Komissar uni tekshirsa «Aholi» ko‘rinadi. Mafia sheriklarini biladi. G‘alaba: mafia bilan."
+    }
+  },
+  "hired_killer": {
+    "ru": {
+      "name": "Наёмный убийца",
+      "summary": "Атака, от которой нельзя спасти; магазин также указывает ночную неуязвимость.",
+      "text": "На стороне Мафии. Каждую ночь убивает одного человека; Доктор и Страж не могут спасти цель. Ночью его нельзя убить, но дневное голосование опасно. При атаке на Комиссара погибает сам. Побеждает с Мафией."
+    },
+    "en": {
+      "name": "Hired Killer",
+      "summary": "An attack that cannot be prevented; the shop also claims night immunity.",
+      "text": "On the Mafia side. Kills one person each night; the Doctor and Guard cannot save the target. Cannot be killed at night, but daytime voting is dangerous. Dies when attacking the Commissioner. Wins with the Mafia."
+    },
+    "source": {
+      "name": "Yollanma qotil",
+      "summary": "Qutqarib bo‘lmaydigan hujum; do‘kon matnida tunda o‘lmasligi yozilgan.",
+      "text": "Mafia tomonida. Har tunda bir kishini o‘ldiradi; Doktor va Qo‘riqchi qutqara olmaydi. Tunda o‘ldirib bo‘lmaydi, kunduzgi ovoz xavfli. Komissarga hujum qilsa o‘zi halok bo‘ladi. Mafia bilan yutadi."
+    }
+  },
+  "conspirator": {
+    "ru": {
+      "name": "Заговорщик",
+      "summary": "При проверке Комиссаром выставляет цель мафиози.",
+      "text": "Каждую ночь подставляет одного человека. Если Комиссар проверяет именно его в эту ночь, получает ложный результат Мафия. Побеждает с Мафией."
+    },
+    "en": {
+      "name": "Conspirator",
+      "summary": "Makes the target appear as Mafia to the Commissioner.",
+      "text": "Frames one person each night. If the Commissioner investigates that person on the same night, the result falsely shows Mafia. Wins with the Mafia."
+    },
+    "source": {
+      "name": "Fitnachi",
+      "summary": "Nishonni komissar tekshiruvida Mafia qilib ko‘rsatadi.",
+      "text": "Har tunda bir odamni qoraytiradi. Shu tunda Komissar aynan shu odamni tekshirsa yolg‘on «Mafia» natijasi ko‘rinadi. Mafia bilan yutadi."
+    }
+  },
+  "commissioner": {
+    "ru": {
+      "name": "Комиссар",
+      "summary": "Проверяет или стреляет.",
+      "text": "Каждую ночь проверяет или убивает одного человека. При проверке узнаёт роль; результат виден только ему. Победа: все мафиози выведены из игры."
+    },
+    "en": {
+      "name": "Commissioner",
+      "summary": "Investigates or shoots.",
+      "text": "Investigates or kills one person each night. An investigation reveals the role only to the Commissioner. Wins when all Mafia members are eliminated."
+    },
+    "source": {
+      "name": "Komissar",
+      "summary": "Tekshiradi yoki otadi.",
+      "text": "Har tunda bir kishini tekshiradi yoki o‘ldiradi. Tekshiruvda uning rolini biladi; natija faqat o‘ziga ko‘rinadi. G‘alaba: barcha mafiyalar chiqarilganda."
+    }
+  },
+  "doctor": {
+    "ru": {
+      "name": "Доктор",
+      "summary": "Защищает одного человека от атаки.",
+      "text": "Каждую ночь защищает одного человека. Не может лечить себя две ночи подряд: после самолечения следующей ночью нужно выбрать другого. Спасает от атаки Мафии. Победа: все мафиози выведены из игры."
+    },
+    "en": {
+      "name": "Doctor",
+      "summary": "Protects one person from an attack.",
+      "text": "Protects one person each night. Cannot protect themselves on consecutive nights: after self-protection, the next night must target someone else. Saves against a Mafia attack. Wins when all Mafia members are eliminated."
+    },
+    "source": {
+      "name": "Doktor",
+      "summary": "Bir kishini hujumdan asraydi.",
+      "text": "Har tunda bir kishini asraydi. O‘zini ketma-ket ikki tun asray olmaydi: o‘zini asragach keyingi tun boshqa odamni tanlashi kerak. Mafia hujumidan asraydi. G‘alaba: barcha mafiyalar chiqarilganda."
+    }
+  },
+  "lucky": {
+    "ru": {
+      "name": "Везунчик",
+      "summary": "Две жизни: переживает первую атаку.",
+      "text": "При ночной атаке выживает с вероятностью 50%. Днём играет как обычный мирный житель. Побеждает, когда все злодеи выведены из игры. ВАЖНО: магазин говорит о двух жизнях и первой атаке, но подробная карточка указывает 50%."
+    },
+    "en": {
+      "name": "Lucky",
+      "summary": "Two lives: survives the first attack.",
+      "text": "Has a 50% chance to survive a night attack. Plays as a normal civilian during the day. Wins when all evil players are eliminated. IMPORTANT: the shop mentions two lives and the first attack, but the detailed card specifies 50%."
+    },
+    "source": {
+      "name": "Omadli",
+      "summary": "Ikki jon: birinchi hujumdan omon qoladi.",
+      "text": "Tunda hujum qilinsa 50% ehtimol bilan omon qoladi. Kunduz oddiy aholi kabi o‘ynaydi. G‘alaba: barcha yovuzlar chiqarilganda. MUHIM: do‘konda «ikki jon/birinchi hujum» deyilgan, lekin batafsil kartada 50% yozilgan."
+    }
+  },
+  "wanderer": {
+    "ru": {
+      "name": "Странник",
+      "summary": "Блокирует ночное действие выбранного человека.",
+      "text": "Каждую ночь посещает одного человека и отменяет его ночное действие. Влияет на Мафию, Доктора, Комиссара и другие активные роли. На стороне мирных; побеждает, когда все злодеи выведены из игры."
+    },
+    "en": {
+      "name": "Wanderer",
+      "summary": "Blocks the chosen person’s night action.",
+      "text": "Visits one person each night and cancels that person’s night action. Affects the Mafia, Doctor, Commissioner, and other active roles. On the civilian side; wins when all evil players are eliminated."
+    },
+    "source": {
+      "name": "Kezuvchi",
+      "summary": "Tanlangan odamning tungi harakatini bloklaydi.",
+      "text": "Har tunda bir odamnikiga boradi va shu odamning tungi harakatini bekor qiladi. Mafia, Doktor, Komissar va boshqa faol rollarga ta’sir qiladi. G‘alaba: barcha yovuzlar chiqarilganda; aholi tomonida."
+    }
+  },
+  "sergeant": {
+    "ru": {
+      "name": "Сержант",
+      "summary": "Заменяет Комиссара после смерти или исключения за бездействие.",
+      "text": "Также получает результаты проверок Комиссара. Заменяет Комиссара, если тот погиб или исключён за AFK. Побеждает с мирными жителями."
+    },
+    "en": {
+      "name": "Sergeant",
+      "summary": "Replaces the Commissioner after death or an AFK elimination.",
+      "text": "Also receives the Commissioner’s investigation results. Takes over if the Commissioner dies or is removed for being AFK. Wins with the civilians."
+    },
+    "source": {
+      "name": "Serjant",
+      "summary": "Komissar o‘lsa yoki AFK bo‘lsa uning o‘rnini oladi.",
+      "text": "Komissar tekshiruvlari natijalarini ham oladi. Komissar o‘lsa yoki AFK sabab chiqarilsa o‘rnini egallaydi. Aholi bilan yutadi."
+    }
+  },
+  "kamikaze": {
+    "ru": {
+      "name": "Камикадзе",
+      "summary": "При смерти забирает с собой своего убийцу.",
+      "text": "Если группа исключает его дневным голосованием, взрывается и забирает одного игрока. На стороне мирных; побеждает после исключения всех злодеев. ВАЖНО: краткое описание магазина о мести убийце отличается от карточки."
+    },
+    "en": {
+      "name": "Kamikaze",
+      "summary": "Takes the killer along when eliminated.",
+      "text": "Explodes when eliminated by the group’s daytime vote, taking one player along. On the civilian side; wins when all evil players are eliminated. IMPORTANT: the shop summary about taking the killer along differs from the detailed card."
+    },
+    "source": {
+      "name": "Kamikadze",
+      "summary": "O‘lganda uni o‘ldirgan odamni ham olib ketadi.",
+      "text": "Guruh kunduzgi ovoz bilan chiqarsa portlaydi va bir o‘yinchini o‘zi bilan olib ketadi. Aholi tomonida; barcha yovuzlar chiqarilganda yutadi. MUHIM: do‘kondagi «o‘ldirganni olib ketadi» qisqa tavsifi kartadan farq qiladi."
+    }
+  },
+  "president": {
+    "ru": {
+      "name": "Председатель",
+      "summary": "Каждую ночь дарит выбранному человеку случайные монеты или алмазы.",
+      "text": "Каждую ночь выбирает человека и дарит случайный подарок: с вероятностью 90% — 1–300 SC, с вероятностью 10% — 1–2 алмаза. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Chairperson",
+      "summary": "Gives a chosen person a random coin or diamond gift each night.",
+      "text": "Chooses one person each night and gives a random gift: a 90% chance of 1–300 SC or a 10% chance of 1–2 diamonds. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Rais",
+      "summary": "Har tun tanlagan odamiga tasodifiy coin yoki olmos sovg‘asi beradi.",
+      "text": "Har tunda bir odamni tanlab tasodifiy sovg‘a beradi: 90% ehtimol bilan 1–300 SC, 10% ehtimol bilan 1–2 olmos. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "mayor": {
+    "ru": {
+      "name": "Мэр",
+      "summary": "Его голос считается за два.",
+      "text": "Дневной голос считается за два. Побеждает, когда все злодеи выведены из игры."
+    },
+    "en": {
+      "name": "Mayor",
+      "summary": "The Mayor’s vote counts twice.",
+      "text": "The daytime vote counts as two votes. Wins when all evil players are eliminated."
+    },
+    "source": {
+      "name": "Hokim",
+      "summary": "Ovozi ikki ovoz sifatida sanaladi.",
+      "text": "Kunduzgi ovozi ikki ovoz hisoblanadi. Barcha yovuzlar chiqarilganda yutadi."
+    }
+  },
+  "guard": {
+    "ru": {
+      "name": "Страж",
+      "summary": "Принимает на себя удар по защищаемому человеку.",
+      "text": "Каждую ночь охраняет одного человека. При атаке на него отражает удар, и ОБА выживают. Погибает только от прямой атаки на себя или дневного повешения. Побеждает с мирными. ВАЖНО: это не классический телохранитель, погибающий вместо цели."
+    },
+    "en": {
+      "name": "Guard",
+      "summary": "Takes the attack aimed at the protected person.",
+      "text": "Guards one person each night. When that person is attacked, deflects the blow and BOTH survive. Dies only from a direct attack or daytime hanging. Wins with civilians. IMPORTANT: this is not the classic bodyguard who dies in the target’s place."
+    },
+    "source": {
+      "name": "Qo‘riqchi",
+      "summary": "Himoya qilgan odamiga kelgan zarbani o‘ziga oladi.",
+      "text": "Har tunda bir odamni qo‘riqlaydi. O‘sha odamga hujum bo‘lsa zarbani qaytaradi va IKKALASI HAM omon qoladi. Faqat o‘ziga to‘g‘ridan-to‘g‘ri hujum yoki kunduzgi osilishda halok bo‘ladi. Aholi bilan yutadi. MUHIM: bu klassik o‘rniga o‘lib beradigan qo‘riqchi emas."
+    }
+  },
+  "observer": {
+    "ru": {
+      "name": "Бродяга",
+      "summary": "Видит, кто к кому приходил.",
+      "text": "Каждую ночь наблюдает за одним домом и узнаёт, кто его посещал. Побеждает после исключения всех злодеев."
+    },
+    "en": {
+      "name": "Observer",
+      "summary": "Sees who visited whom.",
+      "text": "Watches one house each night and learns who visited it. Wins when all evil players are eliminated."
+    },
+    "source": {
+      "name": "Daydi",
+      "summary": "Kim kimning oldiga borganini ko‘radi.",
+      "text": "Har tunda bir uyni kuzatadi va uning oldiga kimlar kelganini biladi. Barcha yovuzlar chiqarilganda yutadi."
+    }
+  },
+  "messenger": {
+    "ru": {
+      "name": "Вестник",
+      "summary": "Наблюдает за целью; если это мафиози, раскрывает её городу.",
+      "text": "Каждую ночь наблюдает за выбранным игроком. Если тот в команде Мафии, на следующий день его роль раскрывается всему городу. Сам Вестник остаётся в тайне. Карточка называет его нейтральным наблюдателем, но указывает победу с мирными."
+    },
+    "en": {
+      "name": "Messenger",
+      "summary": "Watches a target and exposes them to the city if they are Mafia.",
+      "text": "Watches a chosen player each night. If the target belongs to the Mafia, their role is revealed to the whole city the next day. The Messenger remains hidden. The card calls this a neutral observer but specifies a civilian victory."
+    },
+    "source": {
+      "name": "Xabarchi",
+      "summary": "Nishonni kuzatadi; Mafia chiqsa shaharga oshkor qiladi.",
+      "text": "Har tunda o‘zi tanlagan o‘yinchini kuzatadi. U mafia jamoasidan bo‘lsa, ertasi kuni roli butun shaharga oshkor bo‘ladi. Xabarchining o‘zi sirda qoladi. Kartada «neytral kuzatuvchi» deyilsa ham aholi bilan yutishi yozilgan."
+    }
+  },
+  "diplomat": {
+    "ru": {
+      "name": "Дипломат",
+      "summary": "Защищает одного человека, в том числе себя.",
+      "text": "Каждую ночь переговорами защищает одного человека от атаки. Карточка утверждает, что, в отличие от Доктора, он может защищать и себя. Побеждает с мирными. ВАЖНО: карточка Доктора тоже допускает условное самолечение; точная разница требует проверки."
+    },
+    "en": {
+      "name": "Diplomat",
+      "summary": "Protects one person, including themselves.",
+      "text": "Uses negotiations to protect one person from an attack each night. The card says self-protection is allowed, unlike the Doctor. Wins with civilians. IMPORTANT: the Doctor card also allows conditional self-protection; the exact difference requires verification."
+    },
+    "source": {
+      "name": "Diplomat",
+      "summary": "Bir odamni, jumladan o‘zini himoya qiladi.",
+      "text": "Har tunda bir odamni hujumdan muzokara bilan asraydi. Kartada Doktordan farqli o‘laroq o‘zini ham asrashi mumkinligi yozilgan. Aholi bilan yutadi. MUHIM: Doktor kartasi ham shartli o‘zini asrashga ruxsat beradi; aynan farq testda aniqlanadi."
+    }
+  },
+  "avenger": {
+    "ru": {
+      "name": "Мститель",
+      "summary": "Может стрелять по желанию; выстрел в невиновного убивает и его самого.",
+      "text": "Каждую ночь может выстрелить в одного человека или пропустить ход. Если стреляет не в мафиози, тоже погибает. Побеждает с мирными."
+    },
+    "en": {
+      "name": "Avenger",
+      "summary": "May shoot voluntarily; shooting an innocent also kills the Avenger.",
+      "text": "May shoot one person each night or skip. Shooting someone who is not Mafia also kills the Avenger. Wins with civilians."
+    },
+    "source": {
+      "name": "Qasoskor",
+      "summary": "Ixtiyoriy otadi; begunohni otsa o‘zi halok bo‘ladi.",
+      "text": "Har tunda ixtiyoriy ravishda bir odamni otishi yoki o‘tkazishi mumkin. Mafia bo‘lmagan odamni otsa o‘zi ham halok bo‘ladi. Aholi bilan yutadi."
+    }
+  },
+  "civilian": {
+    "ru": {
+      "name": "Мирный житель",
+      "summary": "Ищет Мафию обсуждением и голосованием; выдаётся при обычном распределении.",
+      "text": "Находит Мафию дневным обсуждением и голосованием. Победа: все мафиози выведены из игры."
+    },
+    "en": {
+      "name": "Civilian",
+      "summary": "Finds the Mafia through discussion and voting; assigned through normal distribution.",
+      "text": "Finds the Mafia through daytime discussion and voting. Wins when all Mafia members are eliminated."
+    },
+    "source": {
+      "name": "Aholi",
+      "summary": "Muhokama va ovoz bilan mafiani topadi; oddiy taqsimotda beriladi.",
+      "text": "Kunduzgi muhokama va ovoz bilan mafiani topadi. G‘alaba: barcha mafiyalar chiqarilganda."
+    }
+  },
+  "suicide": {
+    "ru": {
+      "name": "Самоубийца",
+      "summary": "Получает личную победу, если его повесят голосованием.",
+      "text": "Единственная цель — быть повешенным дневным голосованием. Получает личную победу только при исключении голосами группы."
+    },
+    "en": {
+      "name": "Suicide",
+      "summary": "Earns a personal win by being hanged through voting.",
+      "text": "The sole objective is to be hanged by the daytime vote. Earns a personal win only when the group votes them out."
+    },
+    "source": {
+      "name": "Suitsid",
+      "summary": "Ovoz berishda osilsa shaxsiy g‘alaba qiladi.",
+      "text": "Yagona maqsad: kunduzgi ovoz bilan o‘zini osdirish. Faqat guruh ovoz bilan chiqarsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "killer": {
+    "ru": {
+      "name": "Убийца",
+      "summary": "Убивает в одиночку и добивается личной победы.",
+      "text": "Каждую ночь убивает одного человека; и Мафия, и мирные — враги. Победа: остаётся один или ещё с одним человеком."
+    },
+    "en": {
+      "name": "Killer",
+      "summary": "Kills alone and pursues an individual victory.",
+      "text": "Kills one person each night. Both Mafia and civilians are enemies. Wins when alone or with just one other person remaining."
+    },
+    "source": {
+      "name": "Qotil",
+      "summary": "Yolg‘iz o‘ldiradi va yakka g‘alaba qiladi.",
+      "text": "Har tunda bir odamni o‘ldiradi; mafia ham, aholi ham dushman. G‘alaba: yolg‘iz o‘zi yoki yana bir kishi bilan qolsa."
+    }
+  },
+  "miner": {
+    "ru": {
+      "name": "Шахтёр",
+      "summary": "Выбирает пещеру или пропускает ночь.",
+      "text": "Каждую ночь выбирает пещеру или пропускает ход; без выбора не входит. Из 10 проходов 4 смертельные, 2 дают по алмазу, 4 дают 50–200 SC. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Miner",
+      "summary": "Chooses a cave or skips the night.",
+      "text": "Chooses a cave each night or skips; without a choice, does not enter. Of 10 passages, 4 are fatal, 2 give one diamond each, and 4 give 50–200 SC. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Konchi",
+      "summary": "G‘orni tanlaydi yoki tunni o‘tkazadi.",
+      "text": "Har tunda g‘or tanlaydi yoki o‘tkazadi; tanlamasa g‘orga kirmaydi. 10 yo‘lakdan 4 tasi o‘lim, 2 tasi bittadan olmos, 4 tasi 50–200 SC. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "seducer": {
+    "ru": {
+      "name": "Искуситель",
+      "summary": "Выбирает цель каждую ночь; при трёх живых целях может следующей ночью погибнуть вместе с ними и победить. На Убийцу не действует.",
+      "text": "Каждую ночь выбирает одного живого человека. Не действует на Наёмного убийцу. Когда собраны три живые цели, следующей ночью может выбрать себя, получить личную победу и погибнуть со всеми тремя. При ранней смерти цели выживают."
+    },
+    "en": {
+      "name": "Seducer",
+      "summary": "Chooses a target each night; with three living targets, may die with them on the next night to win. Does not affect the Killer.",
+      "text": "Chooses one living person each night. Does not affect the Hired Killer. After collecting three living targets, choosing themselves on the following night grants a personal win and kills all four. If the Seducer dies earlier, the targets survive."
+    },
+    "source": {
+      "name": "Vasvasachi",
+      "summary": "Har kecha bir nishon tanlaydi; uch nishon tirik bo‘lsa keyingi kecha ular bilan halok bo‘lib yutish sharti ko‘rsatilgan. Qotilga ta’sir qilmaydi.",
+      "text": "Har kecha bir tirik odamni tanlaydi. Yollanma qotilga ta’sir qilmaydi. Uchta tirik nishon yig‘ilgach keyingi tunda o‘zini tanlasa shaxsiy g‘alaba qiladi va uchala nishon bilan halok bo‘ladi. Erta o‘lsa nishonlar omon qoladi."
+    }
+  },
+  "mirror": {
+    "ru": {
+      "name": "Зеркало",
+      "summary": "Отражает ночную атаку обратно в нападающего.",
+      "text": "Ночная атака на Зеркало возвращается нападающему: тот погибает, Зеркало выживает. Не защищает от дневного голосования. Получает личную победу, если живо в конце игры."
+    },
+    "en": {
+      "name": "Mirror",
+      "summary": "Reflects a night attack back to the attacker.",
+      "text": "Reflects a night attack back to its attacker: the attacker dies and the Mirror survives. Does not protect against daytime voting. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Ko‘zgu",
+      "summary": "Tungi hujumni hujumchiga qaytaradi.",
+      "text": "Tunda o‘ziga kelgan hujum hujumchiga qaytadi: hujumchi halok bo‘ladi, Ko‘zgu omon qoladi. Kunduzgi ovozdan asramaydi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "santa": {
+    "ru": {
+      "name": "Дед Мороз",
+      "summary": "Тайно дарит подарок одному человеку.",
+      "text": "Каждую ночь тайно дарит одному человеку подарок: с вероятностью 50% — случайную активную роль на следующую игру, с вероятностью 50% — случайную защиту. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Santa",
+      "summary": "Gives one person a secret gift.",
+      "text": "Gives one person a secret gift each night: a 50% chance of a random active role for the next game, or a 50% chance of random protection. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Qorbobo",
+      "summary": "Bir odamga yashirin sovg‘a beradi.",
+      "text": "Har tunda bir odamga maxfiy sovg‘a beradi: 50% tasodifiy faol rol (keyingi o‘yin uchun), 50% tasodifiy himoya. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "grinch": {
+    "ru": {
+      "name": "Гринч",
+      "summary": "Крадёт подарок одного человека.",
+      "text": "Каждую ночь крадёт из инвентаря одного человека защиту или следующую активную роль. Если их нет, забирает алмазы или деньги. Украденная защита не срабатывает в ту же ночь. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Grinch",
+      "summary": "Steals one person’s gift.",
+      "text": "Steals protection or a queued active role from one person’s inventory each night. If neither is available, takes diamonds or money. Stolen protection cannot activate on that same night. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Grinch",
+      "summary": "Bir odamning sovg‘asini o‘g‘irlaydi.",
+      "text": "Har tunda bir odamning omboridan himoya yoki navbatdagi faol rolni o‘g‘irlaydi. Bular bo‘lmasa olmos yoki pul oladi. O‘g‘irlangan himoya shu kechaning o‘zida ishlamaydi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "werewolf": {
+    "ru": {
+      "name": "Оборотень",
+      "summary": "После атаки Мафии переходит к Мафии, после выстрела Комиссара — к мирным; Убийца убивает его. Побеждает с новой стороной.",
+      "text": "После атаки Мафии становится мафиози. После выстрела Комиссара становится обычным мирным. От атаки Убийцы погибает. Побеждает с той командой, к которой перешёл."
+    },
+    "en": {
+      "name": "Werewolf",
+      "summary": "Joins Mafia after a Mafia attack, or civilians after a Commissioner shot; the Killer kills them. Wins with the new side.",
+      "text": "Becomes Mafia when attacked by Mafia. Becomes an ordinary civilian when shot by the Commissioner. Dies when attacked by the Killer. Wins with the team they have joined."
+    },
+    "source": {
+      "name": "Bo‘ri odam",
+      "summary": "Mafia hujum qilsa mafiaga, komissar otsa aholiga o‘tadi; Qotil o‘ldirsa halok bo‘ladi. O‘tgan tomoni bilan yutadi.",
+      "text": "Mafia hujum qilsa mafiaga aylanadi. Komissar otsa oddiy aholiga aylanadi. Qotil o‘ldirsa halok bo‘ladi. Qaysi tomonga o‘tsa, o‘sha jamoa bilan yutadi."
+    }
+  },
+  "arsonist": {
+    "ru": {
+      "name": "Поджигатель",
+      "summary": "Побеждает, если сожжёт троих.",
+      "text": "Каждую ночь поджигает один дом. Получает личную победу, если сожжёт трёх или более человек, независимо от команд."
+    },
+    "en": {
+      "name": "Arsonist",
+      "summary": "Wins after burning three people.",
+      "text": "Sets one house on fire each night. Earns a personal win by burning three or more people, independently of teams."
+    },
+    "source": {
+      "name": "O‘t qo‘yuvchi",
+      "summary": "Uch kishini yoqsa g‘alaba qiladi.",
+      "text": "Har tunda bir uyga o‘t qo‘yadi. Uch yoki undan ko‘p kishini kuydirsa shaxsiy g‘alaba qiladi; jamoalarga bog‘liq emas."
+    }
+  },
+  "merchant": {
+    "ru": {
+      "name": "Торговец",
+      "summary": "За успешную сделку получает +5 SC; побеждает, если жив в конце игры.",
+      "text": "Каждую ночь выбирает предмет из каталога бота и предлагает другому игроку со скидкой 50%. Покупатель может принять или отказаться. Только за оплаченную сделку получает цену продажи плюс 5 Sales Coin. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Merchant",
+      "summary": "Receives +5 SC for a successful sale; wins by surviving to the end.",
+      "text": "Chooses an item from the bot catalog each night and offers it to another player at a 50% discount. The buyer may accept or decline. Receives the sale price plus 5 Sales Coin only for a paid sale. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Savdogar",
+      "summary": "Muvaffaqiyatli savdo uchun +5 SC; o‘yin oxirida tirik bo‘lsa g‘olib.",
+      "text": "Har tunda bot katalogidan bir buyumni tanlab, boshqa odamga 50% chegirmada taklif qiladi. Xaridor olishi yoki rad etishi mumkin. Faqat to‘langan savdo narxi ustiga +5 Sales Coin oladi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "magician": {
+    "ru": {
+      "name": "Маг",
+      "summary": "Магией переживает атаку и мстит.",
+      "text": "Магией переживает первую ночную атаку. Затем выбирает месть нападающему или прощение. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Magician",
+      "summary": "Survives an attack using magic and takes revenge.",
+      "text": "Magically survives the first night attack. Then chooses to take revenge on the attacker or forgive them. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Sehrgar",
+      "summary": "Sehr bilan hujumdan omon qoladi va qasos oladi.",
+      "text": "Birinchi tungi hujumdan sehr bilan omon qoladi. Keyin hujumchidan qasos olish yoki kechirishni tanlaydi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "fraudster": {
+    "ru": {
+      "name": "Мошенник",
+      "summary": "При голосовании отображается чужое имя.",
+      "text": "Когда голосует, группа видит имя другого игрока. Получает личную победу, если жив в конце игры."
+    },
+    "en": {
+      "name": "Fraudster",
+      "summary": "Another name appears when voting.",
+      "text": "When voting, another player’s name is shown to the group. Earns a personal win by surviving to the end."
+    },
+    "source": {
+      "name": "Firibgar",
+      "summary": "Ovoz berishda boshqa nom chiqadi.",
+      "text": "Ovoz berganda guruhda boshqa o‘yinchining nomi chiqadi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi."
+    }
+  },
+  "executioner": {
+    "ru": {
+      "name": "Палач",
+      "summary": "Личная победа связана с тайной целью. Автоперевод магазина повреждён; полное условие требует повторной проверки.",
+      "text": "В начале игры получает тайную цель среди мирных, указанную в личном чате. Если группа повесит эту цель дневным голосованием, Палач получает личную победу. Ночного действия нет. Если цель не повешена, считается на стороне мирных."
+    },
+    "en": {
+      "name": "Executioner",
+      "summary": "A personal victory tied to a secret target. The shop’s automatic translation is broken; the full condition needs verification.",
+      "text": "Receives a secret civilian target at the beginning of the game, shown in private chat. If the group hangs that target through the daytime vote, the Executioner earns a personal win. Has no night action. If the target is not hanged, counts as a civilian."
+    },
+    "source": {
+      "name": "Jallot",
+      "summary": "Yashirin nishon bilan bog‘liq shaxsiy g‘alaba. Do‘konning avtomatik tarjimasi buzilgan; to‘liq shart qayta tekshirilishi kerak.",
+      "text": "O‘yin boshida aholi orasidan maxfiy nishon beriladi va shaxsiy chatda ko‘rsatiladi. Guruh shu nishonni kunduzgi ovoz bilan ossa Jallot shaxsiy g‘alaba qiladi. Tungi harakati yo‘q. Nishon osilmasa aholi tomonida hisoblanadi."
+    }
+  },
+  "hacker": {
+    "ru": {
+      "name": "Хакер",
+      "summary": "Может узнать цель Мафии или роль, ограничить ночное действие или голос и заблокировать систему со штрафом 50 SC. Открывается во время игры.",
+      "text": "Указано, что три дня изучает тайную профессию как Мирный житель. Каждую ночь выбирает одно: Наблюдение — узнать цель Мафии; Кража данных — узнать настоящую роль; Обрыв связи — отменить ночное действие; Атака сервера — ограничить голос следующего дня; Блокировка системы — запретить ночное действие до уплаты 50 SC. Получает личную победу, если жив в конце игры. Точный триггер трёхдневного превращения и масштаб ограничения голосов требуют проверки."
+    },
+    "en": {
+      "name": "Hacker",
+      "summary": "Can learn the Mafia target or a role, restrict a night action or vote, or lock the system with a 50 SC fee. Unlocked during the game.",
+      "text": "The description says the Hacker studies a secret profession as a Civilian for three days. Each night chooses one: Observe — learn the Mafia target; Data theft — learn a true role; Disconnect — cancel that night’s action; Server attack — restrict the next daytime vote; System lock — prevent a night action until the target pays 50 SC. Earns a personal win by surviving to the end. The exact three-day transformation trigger and scope of vote restriction require verification."
+    },
+    "source": {
+      "name": "Hakker",
+      "summary": "Mafia nishoni yoki rolni bilish, tungi harakat/ovozni cheklash, tizimni 50 SC jarima bilan qulflash ko‘rsatilgan. O‘yin davomida ochiladi.",
+      "text": "Uch kun Aholi bo‘lib maxfiy kasb o‘rganishi yozilgan. Har tunda bittasini tanlaydi: Kuzatuv — mafia nishonini bilish; Ma’lumot o‘g‘irlash — haqiqiy rolni bilish; Aloqani uzish — shu tungi harakatni bekor qilish; Server hujumi — keyingi kunduzgi ovozni cheklash; Tizimni qulflash — nishon 50 SC to‘lamaguncha tungi harakat qila olmasligi. O‘yin oxirida tirik qolsa shaxsiy g‘alaba qiladi. Uch kunlik o‘zgarishning aniq triggeri va ovoz cheklovi ko‘lami sinovda aniqlanadi."
+    }
+  }
+}

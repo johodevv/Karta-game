@@ -1,0 +1,192 @@
+{
+  "status": "partial_observed_catalog_not_full_parity",
+  "source": "@True_Mafia_xbot, isolated private QA group with the account owner and three virtual players",
+  "timers_seconds": {
+    "reveal": 35,
+    "discussion": 45,
+    "vote": 35,
+    "revote": 20
+  },
+  "phases": [
+    "reveal",
+    "discussion",
+    "vote"
+  ],
+  "discussion_admin_button": "Ovoz berishga o‘tish · admin",
+  "cards_in_order": [
+    "Kasb",
+    "Vakolat",
+    "Yuk",
+    "Qiziqish",
+    "Salomatlik",
+    "Tajriba",
+    "Sir",
+    "Yosh",
+    "Jins"
+  ],
+  "initial_public_card": "Kasb",
+  "daily_reveal_count": 1,
+  "timeout_reveal": "random hidden card",
+  "own_packet_observed": {
+    "Kasb": "Radist",
+    "Vakolat": "Radioaloqani tiklash",
+    "Yuk": "Mexanik soat",
+    "Qiziqish": "Yugurish",
+    "Salomatlik": "Ko‘zoynak taqadi",
+    "Tajriba": "Lager boshqargan",
+    "Sir": "Xat yozishni yoqtiradi",
+    "Yosh": "32",
+    "Jins": "Erkak"
+  },
+  "other_professions_observed": [
+    "Asalarichi",
+    "Tikuvchi",
+    "Omborchi"
+  ],
+  "other_public_values_observed": [
+    "Uyqusi yengil",
+    "Tez tiklanadi",
+    "Asboblar qutisi",
+    "Suzish"
+  ],
+  "scenario": {
+    "title": "Uzoq tun",
+    "text": "Quyosh bo‘ronidan keyin vodiyda elektr tarmog‘i uzildi. Ta’mirlash brigadasi besh oyda keladi. Yerosti kutubxonasida velogenerator, qog‘oz xaritalar va tibbiyot xonasi bor."
+  },
+  "day_one": {
+    "hint": "Bir xil qutilar aralashib ketdi. Kerakli yukni topish qiyin.",
+    "morning_task": "Ehtiyot qismlarni javonlarga ajratib yorliq yopishtirish.",
+    "specialist": "Omborchi"
+  },
+  "day_two": {
+    "hint": "Qabul qilgichdan faqat shovqin eshitilyapti.",
+    "morning_task": "Vodiydagi ta’mirlash brigadasi bilan radioaloqani tiklash.",
+    "specialist": "Radist"
+  },
+  "unknown": [
+    "Full profession and card decks",
+    "Other scenarios",
+    "All specialist abilities and task texts",
+    "Exact age distribution"
+  ],
+  "final_observed": "Radist voted out; group lost, also reported single remaining gender",
+  "second_party": {
+    "participants": 11,
+    "virtual_players": 10,
+    "virtual_player_limit_observed": 10,
+    "scenario": {
+      "title": "Suvdagi orol",
+      "text": "Daryo o‘zanini o‘zgartirdi. Shaharning baland qismi orolga aylandi. Suv to‘qqiz oyda qaytadi. Tepalikdagi muzeyda suv yig‘gich, radioxona va ombor saqlanib qolgan."
+    },
+    "day_one_hint": "Omborda yog‘och qarsillagani eshitildi.",
+    "own_packet": {
+      "Kasb": "Dispetcher",
+      "Vakolat": "Aloqa va qatnovni muvofiqlashtirish",
+      "Yuk": "Asboblar qutisi",
+      "Qiziqish": "Tog‘ sayri",
+      "Salomatlik": "Changga sezgir",
+      "Tajriba": "Marafonda qatnashgan",
+      "Sir": "Kuchli xotirasi bor",
+      "Yosh": "60",
+      "Jins": "Ayol"
+    },
+    "professions": [
+      "Dispetcher",
+      "Asalarichi",
+      "Kulol",
+      "Elektrik",
+      "Veterinar",
+      "Santexnik",
+      "Duradgor",
+      "Kartograf",
+      "Tikuvchi",
+      "Hisobchi",
+      "Bog‘bon"
+    ],
+    "revealed_values": [
+      "Qutqaruvchilar bilan ishlagan",
+      "Yerosti yo‘lini biladi",
+      "Erkak",
+      "50 yosh",
+      "Suratga qarab joyni topadi",
+      "Bo‘sh kanistr",
+      "Musiqa",
+      "Teatr",
+      "Sakkiz tilni biladi"
+    ],
+    "state": "Finished: group survived, six winners",
+    "day_one_morning": {
+      "task": "Qutilar suvga tegmasligi uchun baland yog‘och supa yasash.",
+      "specialist": "Duradgor"
+    },
+    "day_two_hint": "Guruh qayd etgan yangi yo‘llar eski xaritada yo‘q.",
+    "verified_card_values": {
+      "cargo": [
+        "Bo‘sh kanistr",
+        "Urug‘lar to‘plami",
+        "Termos va choy",
+        "Tibbiy sumka"
+      ],
+      "interest": [
+        "Musiqa",
+        "Teatr",
+        "Sayohat kundaligi",
+        "Asalarichilik"
+      ],
+      "health": [
+        "Qorong‘ida yaxshi ko‘radi",
+        "Balandlikdan qo‘rqadi",
+        "Tizzasi og‘rib turadi",
+        "Uzoq piyoda yura oladi"
+      ],
+      "experience": [
+        "Qutqaruvchilar bilan ishlagan",
+        "Yerosti yo‘lini biladi",
+        "Nonvoyxonada ishlagan",
+        "Issiqxona ochgan"
+      ],
+      "secret": [
+        "Suratga qarab joyni topadi",
+        "Sakkiz tilni biladi",
+        "Qorong‘ida qo‘shiq aytadi",
+        "Yashirin omborni biladi",
+        "Uyqusida gapiradi"
+      ]
+    },
+    "profession_ability": {
+      "Veterinar": "Hayvonlarni davolash",
+      "Duradgor": "Yog‘och buyumlar yasash",
+      "Tikuvchi": "Matodan buyum tikish",
+      "Hisobchi": "Zaxira hisobini yuritish",
+      "Elektrik": "Elektr tarmog‘ini sozlash",
+      "Bog‘bon": "Ko‘chatlarni parvarishlash"
+    },
+    "day_two_morning": {
+      "task": "Orolning yangi qirg‘oq chizig‘ini xaritaga tushirish.",
+      "specialist": "Kartograf"
+    },
+    "day_three_hint": "Himoya matolari yirtila boshladi.",
+    "day_three_morning": {
+      "task": "Muzey ombori uchun suv o‘tkazmaydigan g‘iloflar tikish.",
+      "specialist": "Tikuvchi"
+    },
+    "day_four_hint": "Chiroqlar bir vaqtda miltillay boshladi.",
+    "day_four_morning": {
+      "task": "Radioxona va muzey yoritish tarmog‘ini tiklash.",
+      "specialist": "Elektrik"
+    },
+    "day_five_hint": "Kirim va chiqim daftaridagi raqamlar bir-biriga mos kelmayapti.",
+    "day_five_morning": {
+      "task": "Qayiqlarda kelgan yuklar miqdorini qayta hisoblash.",
+      "specialist": "Hisobchi"
+    },
+    "winners_professions": [
+      "Dispetcher",
+      "Asalarichi",
+      "Duradgor",
+      "Tikuvchi",
+      "Hisobchi",
+      "Bog‘bon"
+    ]
+  }
+}
