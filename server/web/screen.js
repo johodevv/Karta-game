@@ -13,8 +13,7 @@
   const q = new URLSearchParams(location.search);
   const ua = navigator.userAgent || "";
   const phone = tg ? /^(android|ios)$/.test(tg.platform) : /Android|iPhone|iPod/i.test(ua) && matchMedia("(pointer: coarse)").matches;
-  const multi = !!window.KXMulti && KXMulti.enabled();
-  const allowRot = !multi && (q.get("rot") === "1" || (q.get("rot") !== "0" && phone));
+  const allowRot = q.get("rot") === "1" || (q.get("rot") !== "0" && phone);
   const v8 = !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast("8.0"));
   const html = document.documentElement;
   const st = html.style;
@@ -43,19 +42,8 @@
   }
 
   let locked = false;
-  let keyboardBase = null;
-  html.classList.toggle("kx-multi", multi);
-  function editing() { return /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName); }
-  function visualSize() {
-    if (!multi) return;
-    const vv = window.visualViewport;
-    const visible = vv ? vv.height : innerHeight;
-    const base = keyboardBase && keyboardBase.W === innerWidth ? keyboardBase.H : innerHeight;
-    st.setProperty("--keyboard-inset", Math.max(0, base - visible - (vv ? vv.offsetTop : 0)) + "px");
-    st.setProperty("--visual-height", visible + "px");
-  }
   function layout() {
-    const W = innerWidth, H = multi && editing() && keyboardBase && keyboardBase.W === innerWidth ? keyboardBase.H : innerHeight;
+    const W = innerWidth, H = innerHeight;
     if (!W || !H) return;
     const rot = allowRot && H > W * 1.05;
     const w = rot ? H : W, h = rot ? W : H;
@@ -91,18 +79,8 @@
     // Telegram tugmalari ilovaning tepa burchaklarida: ular orasidagi yo'lakka sarlavha joylanadi.
     html.classList.toggle("tgtop", A.t > Y.t + 20);
     // Telefon haqiqatan yotiq: qulflaymiz, tasodifan tik bo'lib qolmasin.
-    const preferred = multi ? KXMulti.orientation() : "landscape";
-    const matches = preferred === "landscape" ? W > H : preferred === "portrait" && H >= W;
-    if (v8 && locked && multi && !matches && tg.unlockOrientation) {
-      try { tg.unlockOrientation(); locked = false; } catch { /* old client */ }
-    }
-    if (v8 && !rot && matches && !locked && tg.lockOrientation) {
+    if (v8 && !rot && W > H && !locked && tg.lockOrientation) {
       try { tg.lockOrientation(); locked = true; } catch { /* eski Telegram */ }
-    }
-    if (multi) {
-      if (!editing()) keyboardBase = { W, H };
-      visualSize();
-      window.dispatchEvent(new Event("kx-orientation"));
     }
     window.dispatchEvent(new Event("kx-layout"));
   }
@@ -132,11 +110,6 @@
   }
 
   window.KXV = { V, rect, pt, layout, w: () => V.w, h: () => V.h };
-  if (multi) {
-    document.addEventListener("focusin", () => { if (editing()) keyboardBase = { W: V.W, H: V.H }; });
-    document.addEventListener("focusout", () => setTimeout(() => { if (!editing()) { keyboardBase = null; layout(); } }, 120));
-    if (window.visualViewport) window.visualViewport.addEventListener("resize", visualSize);
-  }
 
   // Burilgan ilovada brauzer barmoq bilan surishni tanimaydi (sahifa 90° burilgan):
   // ro'yxatlarni o'zimiz suramiz, qo'yib yuborilganda inersiya bilan sekinlashadi.
