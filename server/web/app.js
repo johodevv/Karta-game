@@ -121,6 +121,24 @@
 
   // ---------- tillar ----------
   const YANDEX = window.KARTAXONA_PLATFORM === "yandex";
+  const MULTI = !!window.KXMulti && KXMulti.enabled();
+  const mt = key => esc(KXMulti.text(lang, key));
+  function syncOrientationPrompt() {
+    if (!MULTI) return;
+    let prompt = document.getElementById("kx-rotate");
+    const want = KXMulti.orientation();
+    const mobile = tg ? /^(android|ios)$/.test(tg.platform) : matchMedia("(pointer: coarse)").matches;
+    const mismatch = want && (want === "portrait") !== (KXV.V.h > KXV.V.w);
+    if (!prompt && mobile && mismatch) {
+      prompt = document.createElement("div"); prompt.id = "kx-rotate";
+      prompt.setAttribute("role", "dialog"); prompt.setAttribute("aria-modal", "true");
+      document.body.appendChild(prompt);
+    }
+    if (prompt) {
+      prompt.hidden = !(mobile && mismatch);
+      if (!prompt.hidden) prompt.innerHTML = `<i class="kx-phone ${want}" aria-hidden="true"></i><h2>${mt("rotate")}</h2><p>${mt("rotateHint")}</p><button data-act="orientation" data-v="${want === "portrait" ? "landscape" : "portrait"}">${mt(want === "portrait" ? "landscape" : "portrait")}</button>`;
+    }
+  }
   const LANGS = YANDEX ? ["ru", "en"] : ["uz", "ru", "en"];
   function detectLang() {
     const saved = store.get("lang");
@@ -252,6 +270,8 @@
     table: null,
     leftCode: null,
     screen: "home",
+    entryGame: "bura",
+    handPan: 0,
     game: store.get("game") === "durak" ? "durak" : "bura",
     setup: Object.assign({ players: 2, penalty_limit: 12, closed_discards: false, passing: false, teams: false, stake: 100 }, store.get("setup") || {}),
     priv: false,      // ochilayotgan stol faqat do'stlar uchun
@@ -886,6 +906,7 @@
   // Yopiq stol ochiladi (saqlangan sozlamalar bilan), keyin do'st chaqiriladi yoki ulashish oynasi chiqadi.
   function friendTable(after) {
     if (!myStake()) { noCoins(); return; }
+    if (MULTI && !S.table) { S.priv = true; go("create"); S.createAfter = after; return; }
     S.afterOpen = after;
     createTable("friends");
   }
@@ -1681,7 +1702,7 @@
     const tbl = S.table;
     if (tbl && tbl.stage === "waiting") return ["wait:" + tbl.code, waitingRoom(tbl)];
     if (tbl) return ["game:" + tbl.code, gameScreen(tbl)];
-    const f = { open: lobbyScreen, create: createScreen, shop: shopScreen, tasks: tasksScreen, league: leagueScreen, tours: toursScreen, tour: tourScreen, friends: friendsScreen, battle: battleScreen, admin: S.admin && adminScreen }[S.screen];
+    const f = { entry: entryScreen, friendmode: friendModeScreen, open: lobbyScreen, create: createScreen, shop: shopScreen, tasks: tasksScreen, league: leagueScreen, tours: toursScreen, tour: tourScreen, friends: friendsScreen, battle: battleScreen, admin: S.admin && adminScreen }[S.screen];
     return f ? [S.screen, f()] : ["home", homeScreen()];
   }
   const netbar = () => {
@@ -1695,6 +1716,7 @@
   function render() {
     document.documentElement.lang = lang;
     let [id, html] = view();
+    document.documentElement.classList.toggle("kx-hub-open", MULTI && ["home", "entry"].includes(id));
     const game = id.startsWith("game:");
     if (id === "splash" && !S.drawnOnce) return; // sahifadagi ochilish ekrani o'z holicha turadi (animatsiyasi uzilmaydi)
     S.drawnOnce = true;
@@ -1726,6 +1748,7 @@
     renderModal();
     syncTelegram();
     tick();
+    syncOrientationPrompt();
     if (window.KXY) KXY.frame(!!(S.table && S.table.stage === "playing" && !S.modal && S.conn === "open"), S.live && S.screen !== "splash");
   }
 
@@ -1835,6 +1858,7 @@
   // ---------- bosh sahifa ----------
   // Tepada men va hisobim, o'rtada o'yin tanlash va uchta katta tugma, pastda bo'limlar. O'ngda (joy bo'lsa) do'stlar.
   function homeScreen() {
+    if (MULTI) return hubScreen();
     const p = S.profile, s = S.setup;
     const sw = (g) => `<button class="${S.game === g ? "on" : ""}" data-act="game" data-v="${g}">${esc(gameName(g))}</button>`;
     const dk = (act, ico, label, dot, cls) => YANDEX && ["tasks"].includes(act) ? "" : `<button class="dk" data-act="${act}"><i class="${cls || ""}">${ART.big(ico)}${dot ? `<span class="dot">${dot === true ? "" : dot}</span>` : ""}</i><span>${esc(label)}</span></button>`;
@@ -1859,6 +1883,50 @@
         </div></div>${side}</div>
       <div class="dock">${dk("daily", "gift", t("d_gift"), daily, daily ? "wig" : "")}${dk("friends", "friends", t("friends"), S.news || false)}${dk("league", "league", t("league"))}${dk("tours", "trophy", t("tours"))}${dk("tasks", "tasks", t("tasks"), S.questReady || false)}${dk("shop", "shop", t("shop"))}${S.admin ? dk("admin", "admin", t("admin")) : ""}</div>
     </div>`;
+  }
+  function orientationOptions() {
+    return `<div class="kx-orientation">${["portrait", "landscape"].map(value => `<button class="${KXMulti.orientation() === value ? "on" : ""}" data-act="orientation" data-v="${value}" aria-pressed="${KXMulti.orientation() === value}"><i class="kx-phone ${value}" aria-hidden="true"></i><b>${mt(value)}</b></button>`).join("")}</div>`;
+  }
+  function hubScreen() {
+    const arrow = hubIcon("arrow");
+    const tile = g => {
+      return `<button class="kx-game ${g.id}" ${g.cards ? 'data-act="game-entry"' : 'disabled'} data-v="${g.id}" aria-label="${mt(g.id)}${g.cards ? "" : ` · ${mt("pending")}`}"><span class="kx-game-art">${hubGameArt(g)}</span><span class="kx-game-caption"><span class="kx-game-label"><b>${mt(g.id)}</b>${g.cards ? "" : `<small>${mt("pending")}</small>`}</span>${g.cards ? arrow : ""}</span></button>`;
+    };
+    const action = (act, icon, label) => `<button data-act="${act}">${hubIcon(icon)}<b>${esc(label)}</b></button>`;
+    return `<div class="kx-hub">${hubHeader()}${hubNavigation()}
+      <div class="kx-hub-main"><h1>${mt("hub")}</h1><button class="kx-battle" data-act="battle"><span class="kx-battle-text"><b>${mt("battle")}</b><small>${mt("battleHint")}</small></span>${arrow}</button>
+        <div class="kx-games">${KXMulti.games.map(tile).join("")}</div><div class="kx-hub-actions"><div class="kx-competitions">${action("league", "medal", t("league"))}${action("tours", "trophy", t("tours"))}</div><div class="kx-hub-utilities">${action("daily", "gift", t("d_gift"))}${action("tasks", "tasks", t("tasks"))}${action("shop", "cart", t("shop"))}</div></div>
+      </div></div>`;
+  }
+  function hubGameArt(g) {
+    return g.cards ? `<span class="kx-card-fan" aria-hidden="true">${(g.id === "bura" ? ["AS", "KH", "QD", "JC"] : ["6C", "7S", "8D", "9H", "AS"]).map((card, i, all) => `<img src="${cardSrc(card, true)}" alt="" draggable="false" style="--fan-i:${i};--fan-mid:${(all.length - 1) / 2}">`).join("")}</span>` : `<img src="assets/hub/${g.id}-v1.webp" alt="" width="1672" height="941" decoding="async" draggable="false">`;
+  }
+  function hubHeader() {
+    return `<header class="kx-hub-header"><button class="kx-brand" data-act="home" aria-label="KartaXona">${hubIcon("cards")}<b>KartaXona</b></button><button class="kx-display" data-act="settings">${hubIcon("rotate")}<span>${mt(KXV.V.w >= KXV.V.h ? "landscape" : "portrait")}</span></button><div class="kx-hub-account"><button class="kx-hub-balance" data-act="wallet" aria-label="${esc(t("wallet"))}">${hubIcon("coins")}<span data-bal><span class="coins">${S.wallet ? money(S.wallet.balance) : "—"}</span></span></button><button class="kx-hub-avatar" data-act="profile" aria-label="${esc(t("profile"))}: ${esc(S.me.name)}">${face(S.me)}</button></div></header>`;
+  }
+  function hubNavigation() {
+    const nav = [["home", "cards", KXMulti.text(lang, "hub")], ["friends", "users", t("friends")], ["profile", "user", t("profile")], ["settings", "settings", t("settings")]].concat(S.admin ? [["admin", "admin", t("admin")]] : []);
+    return `<nav class="kx-hub-nav" aria-label="${mt("hub")}">${nav.map(([act, icon, label]) => `<button data-act="${act}" ${act === "home" ? 'class="on" aria-current="page"' : ""}>${hubIcon(icon)}<span>${esc(label)}</span></button>`).join("")}</nav>`;
+  }
+  function hubIcon(name) {
+    const paths = {
+      cards: '<rect x="8" y="3" width="12" height="17" rx="2" transform="rotate(12 14 12)"/><path d="M7 5l-3 1 2 16 11-1M4 8l-2 1 4 12"/><path d="M13 8l-3 4h6l-3-4zm0 4v3"/>',
+      cart: '<path d="M2 4h3l3 12h11l3-9H6M10 20h.01M18 20h.01"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+      medal: '<circle cx="12" cy="9" r="6"/><path d="M8 14l-3 8 5-2 2 2 2-8M16 14l3 8-4-2"/><path d="M12 5.5l1 2 2 .4-1.5 1.5.4 2.1-1.9-1-1.9 1 .4-2.1L9 7.9l2-.4z"/>',
+      coins: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v4c0 4 16 4 16 0V6M4 11v4c0 4 16 4 16 0v-4M4 16v3c0 4 16 4 16 0v-3"/>',
+      arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    };
+    return paths[name] ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>` : ART.icon(name);
+  }
+  function entryScreen() {
+    const game = KXMulti.games.find(g => g.id === S.entryGame) || KXMulti.games[0];
+    const mode = (act, key, icon, hint) => `<button class="kx-entry-mode" data-act="${act}" ${game.cards ? "" : "disabled"}><span class="kx-mode-icon">${hubIcon(icon)}</span><span class="kx-mode-text"><b>${mt(key)}</b><small>${mt(hint)}</small></span><span class="kx-mode-arrow">${hubIcon("arrow")}</span></button>`;
+    return `<div class="kx-hub kx-game-entry" data-entry-game="${game.id}">${hubHeader()}${hubNavigation()}<section class="kx-entry-main"><div class="kx-entry-toolbar"><button data-act="home" aria-label="${mt("back")}">${hubIcon("back")}</button><h1>${mt(game.id)}</h1><button data-act="settings" aria-label="${esc(t("settings"))}">${hubIcon("settings")}</button></div>
+      <div class="kx-entry-cover ${game.id}">${hubGameArt(game)}</div><div class="kx-entry-modes">${mode("play-bot", "bot", "bot", "practice")}${mode("open-list", "online", "globe", "openTables")}${mode("friend-mode", "friends", "users", "privateRoom")}</div>
+      ${game.cards ? `<nav class="kx-entry-shortcuts">${[["league", "medal"], ["tours", "trophy"], ["shop", "bag"]].map(([key, icon]) => `<button data-act="${key}">${hubIcon(icon)}<b>${mt(key)}</b></button>`).join("")}</nav>` : `<p class="kx-pending" role="status">${mt("pendingInfo")}</p>`}</section></div>`;
+  }
+  function friendModeScreen() {
+    return `<div class="page">${head(t("m_friend"), { back: "entry-back" })}<div class="panel col"><p>${mt("friendHint")}</p><button class="btn gold big" data-act="setup" data-v="friends">${mt("create")}</button><button class="btn big" data-act="code">${esc(t("join_code"))}</button></div></div>`;
   }
   // Taklif bilan kelganga: birinchi o'yindan keyin va shart bajarilganda qancha tanga.
   const refText = (r) => (r.first ? t("ref_box1", { a: coin(r.first), n: r.goal, c: coin(r.reward - r.first) }) : t("ref_box", { n: r.goal, c: coin(r.reward) }));
@@ -1952,7 +2020,7 @@
       if (window.FX) FX.confetti(70);
       S.btSel = null;
       if (S.after.battle && !S.after.battle.region) S.after.battle = { region: wait, picked: true };
-      if (S.fresh && !S.table) { S.fresh = false; S.modal = { kind: "hello" }; }
+      if (S.fresh && !S.table) { S.fresh = false; if (!MULTI) S.modal = { kind: "hello" }; }
       else if (sheet && sheet.map && !S.table && !S.modal) return go("battle");
     } else if (S.screen === "battle" && btLive() && !b.me && !S.modal && !S.table) return go("battle"); // havoladan kirgan
     if (!YANDEX) askRegion();
@@ -1974,7 +2042,7 @@
       const was = asked();
       if (!was || (was.n < 3 && Date.now() - was.at > 20 * 3600000)) return pickRegion();
     }
-    if (S.fresh) { S.fresh = false; S.modal = { kind: "hello" }; }
+    if (S.fresh) { S.fresh = false; if (!MULTI) S.modal = { kind: "hello" }; }
   }
   // Tanlash oynasi. `map`: odam jangni o'zi ochgan, tanlagach xaritani ko'radi.
   function pickRegion(map) {
@@ -2087,7 +2155,7 @@
   }
   function lobbyScreen() {
     const tab = S.lobbyTab === "tours" || S.lobbyTab === "people" ? S.lobbyTab : "tables";
-    const list = S.openList, tl = S.tours;
+    const list = MULTI && S.openList ? S.openList.filter(x => x.game === S.game) : S.openList, tl = S.tours;
     const body = tab === "tours"
       ? !tl ? spin() : tl.length ? tourRows(tl) : `<div class="empty"><i class="art">${ART.big("trophy")}</i>${esc(t("tours_empty"))}</div>`
       : tab === "people" ? peopleRows() : !list ? spin() : list.length ? list.map(tableRow).join("") : `<div class="empty"><i class="art">${ART.big("swords")}</i>${esc(t("no_open"))}</div>`;
@@ -2126,7 +2194,7 @@
   function createScreen() {
     const s = S.setup, stake = myStake();
     const pay = prizes(S.game, s.players, S.game === "bura" && s.players === 4 && s.teams, stake || STAKES[0]);
-    return `<div class="page">${head("", { back: S.priv ? "home" : "open-list", mid: `<div class="mid">${gameTabs(S.game, "game")}</div>`, extra: `<button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` })}
+    return `<div class="page">${head("", { back: S.priv ? (MULTI ? "friend-mode" : "home") : "open-list", mid: `<div class="mid">${MULTI ? esc(gameName(S.game)) : gameTabs(S.game, "game")}</div>`, extra: `<button class="rbtn" data-act="rules" aria-label="${esc(t("rules"))}">${ART.icon("help")}</button>` })}
       <div class="cols create"><div class="panel col">${stakeSlider(stake)}${playerCards()}${limitRow()}</div>
         <div class="panel col"><div class="opts">${toggle("priv", S.priv, t("only_friends"), t("only_friends_hint"))}${canVoice("friends") ? toggle("voice", !!S.voiceNew && canVoice(S.priv ? "friends" : "public"), t("vo_table"), t("vo_table_hint")) : ""}${gameOpts()}</div>
           <div class="col-foot"><div class="pays"><span>${esc(t("prizes_t"))}</span>${pay.map(([c, k], i) => `<span class="pay">${k > 1 ? `<b>${k}×</b>` : pay.length > 1 ? rankMark(i + 1) : ""}${coinShort(c)}</span>`).join("")}</div>
@@ -2422,7 +2490,7 @@
     const fan = k ? `<div class="ofan ${pos}" data-key="f${i}" data-fan="${i}">${`<i class="card back"></i>`.repeat(k)}</div>` : "";
     const think = tbl.stage === "playing" && (tbl.pending || []).includes(i) && (s.bot || s.connected) ? `<span class="think" aria-hidden="true"><i></i><i></i><i></i></span>` : "";
     const marks = (meta.partner ? `<span class="mk ok" title="${esc(t("partner"))}">${ART.icon("hands")}</span>` : "")
-      + (meta.count && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
+      + ((meta.count || MULTI && KXV.V.w < KXV.V.h) && counts > 0 ? `<span class="cnt">${counts}</span>` : "") + roleMark(meta.out ? (tbl.game === "durak" ? "free" : "lost") : meta.role)
       + (meta.pen ? `<span class="pen" title="${esc(t("penalty"))}">${meta.pen}</span>` : "") + voiceMark(tbl, i) + think;
     return `${fan}<div class="opp ${pos}${meta.partner ? " partner" : ""}" data-key="s${i}" data-seat="${i}" data-n="${counts}" data-act="seat" data-v="${i}">${avatar(tbl, i, meta.out ? "gone" : "", marks)}
       <div class="name"${seatSized(s, nick(s.name, 11))}>${seatHtml(s, nick(s.name, 11))}</div></div>`;
@@ -2496,6 +2564,7 @@
       ${o.me}
       ${micButton(tbl)}
       ${canChat ? `<button class="rbtn say" data-act="chat-open" aria-label="${esc(t("chat"))}">${ART.icon("smile")}</button>` : ""}
+      ${MULTI ? `<div class="kx-table-tools"><button data-act="chat-open" ${canChat && !S.chatOff ? "" : "disabled"} aria-label="${mt("chat")}">${ART.icon("smile")}<span>${mt("chat")}</span></button><button data-act="${tbl.voice && V ? "mic" : "mic-unavailable"}" aria-pressed="${!!(V && V.mic)}">${ART.icon(V && V.mic ? "mic" : "micoff")}<span>${mt("mic")}</span></button><button data-act="table-sound" aria-pressed="${soundOn && !store.get("voiceOff")}">${ART.icon(soundOn && !store.get("voiceOff") ? "sound" : "mute")}<span>${mt("sound")}</span></button></div>` : ""}
       ${bubbles(tbl, opps, pos)}
       ${!tutor(tbl) ? "" : o.chip && !o.tip ? finger("felt") : o.main && !o.tip ? finger("main") : ""}
       ${S.chatOpen ? chatPanel() : ""}
@@ -2525,16 +2594,19 @@
   function handHtml(cards, opts) {
     const n = cards.length, cw = KXV.V.cw;
     const avail = S.geo ? S.geo.hw : KXV.w() * 0.55;
-    const step = n > 1 ? Math.min(cw * 0.76, (avail - cw - 8) / (n - 1)) : 0;
-    const mid = (n - 1) / 2, deg = n > 1 ? Math.min(4, 22 / n) : 0;
+    const portrait = MULTI && KXV.V.w < KXV.V.h;
+    const geometry = MULTI ? KXMulti.handLayout(n, cw, portrait ? KXV.w() - 16 : avail, portrait) : { overflow: 0, deg: n > 1 ? Math.min(4, 22 / n) : 0 };
+    const step = portrait ? geometry.step : n > 1 ? Math.min(cw * .76, (avail - cw - 8) / (n - 1)) : 0;
+    const mid = (n - 1) / 2, deg = geometry.deg;
+    S.handPan = Math.max(-geometry.overflow / 2, Math.min(geometry.overflow / 2, S.handPan || 0));
     // Yoy chuqurligi chegaralangan: ko'p kartada chetdagilar pastga tushib ketmaydi.
     const depth = cw * Math.min(0.16, 0.012 * mid * mid);
     const tip = cards.indexOf(opts.tip);
-    return `<div class="hand ${opts.wait ? "wait" : ""}" data-hand>${cards.map((c, i) => {
+    return `<div class="hand ${opts.wait ? "wait" : ""}" data-hand data-overflow="${portrait ? geometry.overflow : 0}" aria-label="${portrait ? mt("hand") : ""}">${cards.map((c, i) => {
       const k = i - mid, u = mid ? k / mid : 0;
       const on = S.sel.includes(c), sent = !!S.busy && S.busy.cards.includes(c);
       const cls = `${sent ? "sent" : on ? "sel" : ""} ${opts.dim && opts.dim(c) ? "dim" : ""} ${opts.can && opts.can(c) ? "can" : ""} ${suit(c) === opts.trump ? "trump" : ""}${noImg(c)}`;
-      return `<button class="card ${cls}" data-key="h:${c}" data-act="card" data-v="${c}" aria-pressed="${on}" style="--x:${(k * step).toFixed(1)}px;--y:${(u * u * depth).toFixed(1)}px;--rot:${(k * deg).toFixed(2)}deg">${cardImg(c)}</button>`;
+      return `<button class="card ${cls}" data-key="h:${c}" data-act="card" data-v="${c}" aria-label="${esc(c)}" aria-pressed="${on}" style="--x:${(k * step + (portrait ? S.handPan : 0)).toFixed(1)}px;--y:${(u * u * depth).toFixed(1)}px;--rot:${(k * deg).toFixed(2)}deg">${cardImg(c)}</button>`;
     }).join("")}${tip < 0 ? "" : finger("hand", `--x:${((tip - mid) * step).toFixed(1)}px`)}</div>`;
   }
 
@@ -2904,6 +2976,7 @@
   const EMOJI = ["😀", "😎", "😮", "😢", "😡", "👍", "👏", "🔥"];
   function chatPanel() {
     return `<div class="chatp panel">
+      ${MULTI ? `<div class="inline"><b class="grow">${mt("chat")}</b><button class="rbtn" data-act="chat-open" aria-label="${esc(t("close"))}">${ART.icon("close")}</button></div>` : ""}
       <div class="emo">${EMOJI.map((e) => `<button data-act="chat-say" data-v="${e}">${e}</button>`).join("")}</div>
       <div class="phr">${Array.from({ length: 8 }, (_, i) => `<button data-act="chat-say" data-v="p:${i}">${esc(t("p" + i))}</button>`).join("")}</div>
       <div class="inline"><input class="code-input small-input" data-chat-input maxlength="100" placeholder="${esc(t("chat_ph"))}" autocomplete="off">
@@ -2947,6 +3020,7 @@
     if (m.kind === "yx-conflict") return { lock:true,x:false,html:`<h2>${esc(yxt("conflict"))}</h2><div class="body"><p>${esc(yxt("conflictHint"))}</p><div class="btns"><button class="btn gold" data-act="yx-use-saved">${esc(yxt("load"))}</button><button class="btn" data-act="yx-keep-guest">${esc(yxt("cancel"))}</button></div></div>` };
 
     switch (m.kind) {
+      case "orientation": return { lock: true, x: false, html: `<h2>${mt("orientation")}</h2><p>${mt("orientationHint")}</p>${orientationOptions()}` };
       case "setup": return { html: setupSheet() };
       case "code": return { cls: "small", html: codeSheet() };
       case "settings": return { html: settingsSheet() };
@@ -2968,7 +3042,7 @@
     }
   }
   function renderModal() {
-    const m = YANDEX && S.live && S.yandexNamed === false ? { kind:"yx-name" } : gateOn() ? Object.assign({ kind: "mustjoin" }, S.gate) : S.modal;
+    const m = YANDEX && S.live && S.yandexNamed === false ? { kind:"yx-name" } : gateOn() ? Object.assign({ kind: "mustjoin" }, S.gate) : MULTI && S.me && !S.table && !KXMulti.orientation() ? { kind: "orientation" } : S.modal;
     if (!m) { KXD.update($modal, "", ""); return; }
     const o = sheet(m);
     const x = o.x === false ? "" : `<button class="rbtn x" data-act="close" aria-label="${esc(t("close"))}">${ART.icon("close")}</button>`;
@@ -2997,7 +3071,7 @@
     const f = S.friends;
     return `<h2>${esc(t("settings"))}</h2><div class="body">${langSwitch()}
       ${toggle("sound", soundOn, t("sound"), "", "sound")}${toggle("chat", !S.chatOff, t("chat"), "", "chat-off")}
-      ${f ? toggle("calls", f.calls, t("fr_calls_on"), "", "calls") : ""}</div>
+      ${f ? toggle("calls", f.calls, t("fr_calls_on"), "", "calls") : ""}${MULTI ? `<div class="kx-settings-orientation"><h3>${mt("orientation")}</h3>${orientationOptions()}</div>` : ""}</div>
       <div class="btns"><button class="btn" data-act="rules">${I("rules")}${esc(t("rules"))}</button><button class="btn" data-act="code">${I("key")}${esc(t("join_code"))}</button></div>`;
   }
 
@@ -3012,7 +3086,7 @@
   // Bot bilan o'yin sozlamasi: saqlanadi, keyingi safar bir bosishda shu bilan boshlanadi.
   function setupSheet() {
     return `<h2>${esc(t("m_bot"))} · ${esc(gameName(S.game))}</h2><div class="body">${playerCards()}${limitRow()}${gameOpts()}</div>
-      <button class="btn green big" data-act="play-bot">${I("play")}${esc(t("play"))}</button>`;
+      <button class="btn green big" data-act="${MULTI ? "start-bot" : "play-bot"}">${I("play")}${esc(t("play"))}</button>`;
   }
 
   function codeSheet() {
@@ -3218,27 +3292,43 @@
     if (S.table) { handlers.leave(); return; }
     if (S.screen === "create" && !S.priv) { handlers["open-list"](); return; }
     if (S.screen === "tour") { handlers.tours(); return; }
+    if (MULTI && ["open", "friendmode", "create"].includes(S.screen)) { go("entry"); return; }
     go("home");
   }
 
   // ---------- bosishlar ----------
   const handlers = {
+    "game-entry"(v) {
+      const game = KXMulti.games.find(g => g.id === v);
+      if (!MULTI || !game) return;
+      S.entryGame = v;
+      if (game.cards) { S.game = S.leagueGame = v; store.set("game", v); }
+      go("entry");
+    },
+    "entry-back"() { go("entry"); },
+    "friend-mode"() { go("friendmode"); },
+    orientation(v) { if (KXMulti.setOrientation(v)) { if (S.modal && S.modal.kind === "orientation") S.modal = null; KXV.layout(); render(); } },
+    "mic-unavailable"() { toast(KXMulti.text(lang, "micUnavailable")); },
+    "table-sound"() { const on = !(soundOn && !store.get("voiceOff")); soundOn = on; store.set("sound", on); if (on) store.del("voiceOff"); else store.set("voiceOff", 1); syncVoice(); render(); },
+    "start-bot"() { haptic("light"); createTable("bot"); },
     lang(v) { lang = v; store.set("lang", v); render(); },
     game(v) { S.game = S.leagueGame = v; store.set("game", v); haptic("select"); render(); },
     // Bot uchun sozlama oynada, tikishli stol uchun alohida ekranda.
     setup(v) {
+      S.createAfter = null;
       if (v === "bot") { S.modal = { kind: "setup" }; render(); return; }
       S.priv = v === "friends";
       go("create");
     },
-    "play-bot"() { haptic("light"); createTable("bot"); },
+    "play-bot"() { haptic("light"); if (MULTI) { S.modal = { kind: "setup" }; render(); } else createTable("bot"); },
     // «Odam kutaman»: AI joyini bo'shatadi va bu stolga boshqa kelmaydi.
     "no-ai"() { if (S.table) { haptic("light"); send({ type: "allow_ai", code: S.table.code, on: false }); } },
-    "wait-bot"() { if (S.table && S.table.stage === "waiting") { haptic("light"); createTable("bot", S.table.game); } },
+    "wait-bot"() { if (S.table && S.table.stage === "waiting") { haptic("light"); if (MULTI) { S.game = S.table.game; S.modal = { kind: "setup" }; render(); } else createTable("bot", S.table.game); } },
     // Do'st bilan: yopiq stol bir bosishda ochiladi. Do'stlari yo'q bo'lsa ulashish oynasi ham o'zi chiqadi.
-    "play-friend"() { haptic("light"); friendTable(friendList().length ? null : { share: true }); },
+    "play-friend"() { haptic("light"); if (MULTI) go("friendmode"); else friendTable(friendList().length ? null : { share: true }); },
     create() {
-      S.afterOpen = S.priv && !friendList().length ? { share: true } : null;
+      S.afterOpen = S.createAfter || (S.priv && !friendList().length ? { share: true } : null);
+      S.createAfter = null;
       createTable(S.priv ? "friends" : "public");
     },
     "move-seat"(v) {
@@ -3293,6 +3383,7 @@
     "daily-claim"() { send({ type: "claim_daily" }); haptic("light"); },
     "hello-pick"(v) {
       S.modal = null;
+      if (MULTI) { handlers["game-entry"](v); return; }
       S.screen = "home"; // birinchi o'yindan keyin bosh sahifaga tushadi
       handlers.game(v);
       S.setup.players = 2;
@@ -3357,6 +3448,7 @@
       if (S.table) return;
       if (!myStake()) { noCoins(); return; }
       S.setup.players = 2;
+      if (MULTI) { S.priv = false; go("create"); S.createAfter = { call: parseInt(v, 10) }; return; }
       S.afterOpen = { call: parseInt(v, 10) };
       createTable("public");
     },
@@ -3826,6 +3918,7 @@
 
   // Kartani stolga sudrab tashlash (bosish ham ishlaydi).
   let drag = null;
+  let pan = null;
   let noClickUntil = 0;
   // true: yurish yuborildi (yoki navbatga qo'yildi); aks holda karta qo'lga qaytadi.
   function dropCard(c, x, y) {
@@ -3900,11 +3993,20 @@
     // Yangi barmoq tegdi, demak oldingi surish tugagan (qo'yib yuborilgani kelmay qolgan bo'lsa ham).
     if (drag && ev.isPrimary) endDrag(false, ev);
     const el = ev.target.closest(".hand .card");
+    const hand = ev.target.closest("[data-hand]");
+    if (MULTI && KXV.V.w < KXV.V.h && hand && Number(hand.dataset.overflow) > 0 && ev.isPrimary) {
+      pan = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: S.handPan, limit: Number(hand.dataset.overflow) / 2, active: false };
+    }
     if (!el || !S.table || S.busy || S.queued || drag) return;
     const p = KXV.pt(ev.clientX, ev.clientY);
     drag = { el, c: el.dataset.v, x: p.x, y: p.y, id: ev.pointerId, moved: false };
   });
   document.addEventListener("pointermove", (ev) => {
+    if (pan && ev.pointerId === pan.id) {
+      const dx = ev.clientX - pan.x, dy = ev.clientY - pan.y;
+      if (!pan.active && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.25 && !(drag && drag.moved)) { pan.active = true; drag = null; }
+      if (pan.active) { ev.preventDefault(); S.handPan = Math.max(-pan.limit, Math.min(pan.limit, pan.start + dx)); noClickUntil = Date.now() + 350; render(); return; }
+    }
     const d = drag;
     if (!d || ev.pointerId !== d.id) return;
     const p = KXV.pt(ev.clientX, ev.clientY);
@@ -3935,6 +4037,9 @@
   });
   document.addEventListener("pointerup", (ev) => { if (drag && ev.pointerId === drag.id) endDrag(true, ev); });
   document.addEventListener("pointercancel", (ev) => { if (drag && ev.pointerId === drag.id) endDrag(false, ev); });
+  const stopPan = ev => { if (pan && pan.id === ev.pointerId) { if (pan.active) noClickUntil = Date.now() + 350; pan = null; } };
+  document.addEventListener("pointerup", stopPan);
+  document.addEventListener("pointercancel", stopPan);
 
   document.addEventListener("click", (ev) => {
     if (Date.now() < noClickUntil) return;
@@ -3961,7 +4066,8 @@
 
   // Ekran o'lchami o'zgardi (telefon aylandi, Telegram paneli ochildi): stol qayta o'lchanadi.
   let resizeTimer = 0;
-  window.addEventListener("kx-layout", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { S.geo = null; if (S.table) render(); }, 60); });
+  window.addEventListener("kx-layout", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { S.geo = null; if (S.table || MULTI && S.me && ["home", "entry"].includes(S.screen)) render(); }, 60); });
+  window.addEventListener("kx-orientation", syncOrientationPrompt);
 
   // ---------- taymer ----------
   function tick() {
