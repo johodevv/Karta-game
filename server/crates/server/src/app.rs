@@ -30,6 +30,7 @@ use crate::writer::Writer;
 use crate::ws;
 
 pub struct AppState {
+    pub mafia: Option<Arc<crate::mafia_bridge::MafiaBridge>>,
     pub auth: AuthConfig,
     pub registry: Arc<Registry>,
     pub telegram: Option<Arc<Telegram>>,
@@ -76,6 +77,7 @@ pub fn state_with_bank(config: &Config, bank: Bank) -> Arc<AppState> {
         start_in: config.timing.tour_start,
     });
     Arc::new(AppState {
+        mafia: crate::mafia_bridge::MafiaBridge::from_env(),
         auth: config.auth.clone(),
         registry,
         telegram,
@@ -137,6 +139,36 @@ async fn webhook(State(app): State<Arc<AppState>>, headers: HeaderMap, body: axu
     let given = headers.get("x-telegram-bot-api-secret-token").and_then(|v| v.to_str().ok()).unwrap_or("");
     if !same_secret(given, tg.secret()) {
         return StatusCode::UNAUTHORIZED;
+    }
+    if let Some(bridge) = app.mafia.as_ref() {
+        if let Ok(raw) = serde_json::from_slice::<serde_json::Value>(&body) {
+            use crate::mafia_bridge::{self, Route};
+            match mafia_bridge::route(&raw, tg.username().as_deref()) {
+                Route::Choose => {
+                    mafia_bridge::choose(&app, &raw).await;
+                    return StatusCode::OK;
+                }
+                Route::CardChoice(game) => {
+                    mafia_bridge::card_choice(&app, &raw, game).await;
+                    return StatusCode::OK;
+                }
+                Route::Mafia => {
+                    return if bridge.forward(&raw, false).await.is_ok() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    }
+                }
+                Route::Passive => {
+                    // A Mafia outage must not delay card subscription/contact updates.
+                    let bridge = Arc::clone(bridge);
+                    tokio::spawn(async move {
+                        let _ = bridge.forward(&raw, true).await;
+                    });
+                }
+                Route::Cards => {}
+            }
+        }
     }
     if let Ok(mut update) = serde_json::from_slice::<Update>(&body) {
         tokio::spawn(async move {
@@ -249,7 +281,11 @@ pub fn router(app: Arc<AppState>, config: &Config) -> Router {
         .route("/ws", get(ws::handler))
         .route("/api/config", get(client_config))
         .route("/telegram-web-app.js", get(web_app_js))
-        .route("/telegram/webhook", post(webhook).layer(DefaultBodyLimit::max(256 * 1024)));
+        .route("/telegram/webhook", post(webhook).layer(DefaultBodyLimit::max(256 * 1024)))
+        .route(
+            "/internal/mafia/{bot}/{method}",
+            post(crate::mafia_bridge::proxy).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
+        );
     match &config.static_dir {
         Some(dir) => router = router.fallback_service(ServeDir::new(dir)),
         None => router = router.route("/", get(|| async { "KartaXona server ishlayapti. Holat: /health" })),

@@ -18,6 +18,7 @@ pub mod hub;
 pub mod insight;
 pub mod inviter;
 pub mod league;
+pub mod mafia_bridge;
 pub mod progress;
 pub mod promo;
 pub mod protocol;

@@ -252,7 +252,7 @@
     table: null,
     leftCode: null,
     screen: "home",
-    game: store.get("game") === "durak" ? "durak" : "bura",
+    game: ["bura", "durak"].includes(query.get("game")) ? query.get("game") : (store.get("game") === "durak" ? "durak" : "bura"),
     setup: Object.assign({ players: 2, penalty_limit: 12, closed_discards: false, passing: false, teams: false, stake: 100 }, store.get("setup") || {}),
     priv: false,      // ochilayotgan stol faqat do'stlar uchun
     openList: null,

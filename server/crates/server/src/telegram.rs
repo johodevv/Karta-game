@@ -806,6 +806,27 @@ impl Telegram {
         self.call("sendMessage", body).await.map(|_| ())
     }
 
+    pub(crate) async fn proxy_raw(
+        &self,
+        method: &str,
+        content_type: &str,
+        body: axum::body::Bytes,
+    ) -> Result<(axum::http::StatusCode, Value), ()> {
+        let url = format!("{}/bot{}/{method}", self.config.api_base.trim_end_matches('/'), self.config.token);
+        let response = self
+            .http
+            .post(url)
+            .timeout(Duration::from_secs(20))
+            .header("content-type", content_type)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| ())?;
+        let status = response.status();
+        let value = response.json::<Value>().await.map_err(|_| ())?;
+        Ok((status, value))
+    }
+
     async fn request(&self, http: &reqwest::Client, method: &str, body: &Value, wait: Duration) -> Result<Value, Fail> {
         let url = format!("{}/bot{}/{method}", self.config.api_base.trim_end_matches('/'), self.config.token);
         let lost = |e: reqwest::Error| {
@@ -956,7 +977,9 @@ impl Telegram {
             json!({
                 "url": format!("{base}/telegram/webhook"),
                 "secret_token": self.secret,
-                "allowed_updates": ["message", "chat_member", "callback_query"],
+                "allowed_updates": if crate::mafia_bridge::MafiaBridge::from_env().is_some() {
+                    json!(["message", "chat_member", "callback_query", "pre_checkout_query"])
+                } else { json!(["message", "chat_member", "callback_query"]) },
                 "max_connections": 20,
             }),
         )
@@ -976,6 +999,9 @@ impl Telegram {
             if let Some(l) = lang {
                 body["language_code"] = json!(l);
             }
+            if crate::mafia_bridge::MafiaBridge::from_env().is_some() {
+                crate::mafia_bridge::commands(&mut body);
+            }
             self.call("setMyCommands", body).await?;
         }
         // Guruhlarda birinchi o'rinda stol ochish turadi.
@@ -992,6 +1018,9 @@ impl Telegram {
             ]});
             if let Some(l) = lang {
                 body["language_code"] = json!(l);
+            }
+            if crate::mafia_bridge::MafiaBridge::from_env().is_some() {
+                crate::mafia_bridge::commands(&mut body);
             }
             self.call("setMyCommands", body).await?;
         }

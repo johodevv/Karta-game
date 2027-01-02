@@ -532,6 +532,21 @@ impl GroupTables {
 
     /// `/oyna`: o'yinni tanlash so'rovi. Tanlanmasa o'zi o'chadi.
     pub async fn ask(self: &Arc<Self>, chat: i64, who: i64, lang: Lang, reply_to: Option<i64>) {
+        self.ask_face(chat, who, lang, reply_to, None).await;
+    }
+
+    pub async fn ask_game(self: &Arc<Self>, chat: i64, who: i64, lang: Lang, reply_to: Option<i64>, game: GameKind) {
+        self.ask_face(chat, who, lang, reply_to, Some(game)).await;
+    }
+
+    async fn ask_face(
+        self: &Arc<Self>,
+        chat: i64,
+        who: i64,
+        lang: Lang,
+        reply_to: Option<i64>,
+        game: Option<GameKind>,
+    ) {
         let Some(tg) = self.telegram.clone() else { return };
         let old: Vec<i64> = {
             let mut asks = self.asks.lock().expect("qulf");
@@ -546,7 +561,18 @@ impl GroupTables {
         for id in old {
             erase(&tg, chat, id).await;
         }
-        let mut body = games(lang, who).body(chat);
+        let mut face = games(lang, who);
+        if let Some(game) = game {
+            let prefix = match game {
+                GameKind::Bura => "b",
+                GameKind::Durak => "d",
+            };
+            face.keys = json!([(2..=4)
+                .map(|n| json!({"text":format!("{n} kishi"),"callback_data":format!("gp:s:{who}:{prefix}{n}")}))
+                .collect::<Vec<_>>()]);
+            face.text = format!("🃏 {} — necha kishi o‘ynaydi?", game_name_in(lang, game));
+        }
+        let mut body = face.body(chat);
         if let Some(id) = reply_to {
             body["reply_parameters"] = json!({"message_id": id, "allow_sending_without_reply": true});
         }
